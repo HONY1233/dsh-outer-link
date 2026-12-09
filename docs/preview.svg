@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300">
+  <!-- PC：本机 dsh -->
+  <rect x="60" y="110" width="140" height="80" rx="12" fill="none" stroke="#5C8DD6" stroke-width="4"/>
+  <!-- 门禁节点（3082） -->
+  <circle cx="200" cy="150" r="14" fill="none" stroke="#3E6FC1" stroke-width="4"/>
+  <circle cx="200" cy="150" r="5" fill="#5C8DD6"/>
+  <!-- 云：Cloudflare 隧道 -->
+  <g fill="none" stroke="#7FA8E0" stroke-width="4">
+    <path d="M 285 115 a 22 22 0 0 1 20 -14 a 26 26 0 0 1 48 8 a 18 18 0 0 1 -6 34 l -56 0 a 20 20 0 0 1 -6 -28 z"/>
+  </g>
+  <!-- 手机 -->
+  <rect x="440" y="90" width="84" height="150" rx="14" fill="none" stroke="#5C8DD6" stroke-width="4"/>
+  <circle cx="482" cy="222" r="5" fill="#5C8DD6"/>
+  <!-- 上路：经云（实线） -->
+  <path d="M 214 138 L 292 108 M 348 106 L 440 122" fill="none" stroke="#7FA8E0" stroke-width="4" stroke-linecap="round"/>
+  <!-- 下路：Tailcat P2P（虚线弧） -->
+  <path d="M 214 168 Q 330 250 440 178" fill="none" stroke="#3E6FC1" stroke-width="4" stroke-dasharray="10 10" stroke-linecap="round"/>
+</svg>

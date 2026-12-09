@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH outer link",
+    "description": "Exposes local DSH through a token-gated reverse proxy on port 3082, with one-time pairing tickets and an optional Tailcat P2P line.",
+    "detail": "docs/DETAIL.md"
+  }
+}
