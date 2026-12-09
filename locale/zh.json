@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH 外连",
+    "description": "把本机 DSH 通过 3082 上的 bearer token 门禁反向代理暴露出去，提供一次性配对票据与可选的 Tailcat P2P 线路。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

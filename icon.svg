@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+  <!-- 右环（后层）：外连通道 -->
+  <circle cx="23" cy="18" r="7.5" fill="none" stroke="#3E6FC1" stroke-width="3"/>
+  <!-- 左环（前层）：本机 dsh -->
+  <circle cx="13" cy="18" r="7.5" fill="none" stroke="#5C8DD6" stroke-width="3"/>
+  <!-- 门禁节点：两个世界唯一的交界 -->
+  <circle cx="18" cy="18" r="3" fill="#86ACED"/>
+</svg>

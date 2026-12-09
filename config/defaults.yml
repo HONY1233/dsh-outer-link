@@ -1,0 +1,41 @@
+# dsh-outer-link 默认配置（说明文件）
+#
+# 注意：插件**不解析**这个文件。唯一生效的默认值在 `lib/defaults.js`，
+# 要改配置请改 `cordis.patch.yml` 里的 `config:` 块，或安装后在 profile 里覆盖。
+# 这里保留一份人类可读的副本，只为一眼看清默认值。
+
+# ── 代理 ──────────────────────────────────────────────────────────
+proxyPort: 3082           # 代理监听端口；隧道 / 公网 / 局域网都打这里（唯一入口）
+bindHost: 127.0.0.1       # 只绑回环：Cloudflare 与 Tailcat 都从本机进，不需要对外监听
+targetHost: ''            # dsh 本体地址；空 = 自动跟随宿主 webServer（旧配置写 127.0.0.1 也仍可用）
+targetPort: 0             # dsh 本体端口；0 = 自动跟随 ctx.webServer.port（旧配置写 3080 也仍可用）
+upstreamTimeoutMs: 10000  # 上游「连接 + 响应头」阶段超时，防 DROP 场景永久挂住
+sseKeepaliveMs: 25000     # SSE 保活帧间隔（Cloudflare 实测约 125s 回收空闲流）
+sseKeepalive: true        # 保活总开关
+
+# ── 门禁（P1） ────────────────────────────────────────────────────
+authEnabled: true         # 默认开（安全默认）。设 false = 把 dsh 敞开给任何能连 3082 的人
+pairTtlSec: 120           # 配对票据有效期（秒）；方案 §3.2 的 pair(ttl) 默认 120
+tokenTtlSec: 0            # bearer token 有效期（秒）；0 = 不过期，靠 reset-auth / revoke 控制
+pairRateLimitWindowMs: 60000
+pairRateLimitMax: 10      # 配对端点限流：每分钟最多 10 次
+stateDirName: dsh-outer-link  # 状态目录（相对 ~/.dsh/）：tokens.json、reset-auth
+apiEnabled: true          # 自有 API（/dsh-outer-link/v1/*）总开关
+
+# ── 线路（P1 归一，P2 起由 Tailcat 助手写入） ──────────────────────
+# 键名与 lib/lines.js 的 providerLinesOf 一致。
+# ★ Cloudflare 固定域名不写这里（方案 §4.5：它是 APK 默认入口，不进动态清单）。
+lineSources: {}
+
+# ── Tailcat（P2） ─────────────────────────────────────────────────
+# 与 lib/defaults.js 的 DEFAULTS 一一对应；插件不解析本文件，改值请改 cordis.patch.yml。
+tailcatEnabled: true
+tailcatMode: serve                 # serve = 上游 tailcat serve <proxyPort>；host = dsh-mobile-plugin 助手
+tailcatCli: ''                     # 空 = 自动找（配置 → 环境变量 → ~/.cache/dsh-flab/tailcat）
+tailcatKey: dsh-flab               # 非空 = 固定身份，地址跨重启稳定
+tailcatBinary: ''                  # 助手二进制路径（仅 host 模式）；空 = 自动找
+tailcatName: ''                    # 手机配对时显示的电脑名；空 = 主机名
+tailcatStateFile: tailcat.json
+tailcatPairSwitch: tailcat-pair
+tailcatPairFile: tailcat-pairing.json
+tailcatPairTtlSec: 300

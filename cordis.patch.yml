@@ -1,0 +1,18 @@
+# dsh-outer-link bundle patch
+#
+# 挂载本插件自己这一行。没有 insert 行 = 插件装了但永远不被载入：不报错、只是没效果。
+# 格式照现网 dsh-mobile-plugin / ds-harness-remote 的实际写法：
+# 顶层是数组，元素是 { insert: [ { id, name, config? } ] }。
+#
+# ★ 不要写死 targetHost / targetPort。
+#   写死 targetPort: 3080 后，宿主起在别的端口（桌面端就是 127.0.0.2:45453）时
+#   代理永远连 3080 → 502，status 也会把上游显示成 3080。
+#   留空（'' / 0）= 跟随 ctx.webServer 的 host/port，宿主换端口不用改配置。
+- insert:
+    - id: dsh-outer-link
+      name: 'dsh-outer-link'
+      config:
+        proxyPort: 3082
+        targetHost: ''
+        targetPort: 0
+        sseKeepaliveMs: 25000

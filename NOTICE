@@ -1,0 +1,26 @@
+DSH-Flab Third-Party Notices
+============================
+
+本仓库为新建实现，不复用现网工作副本（~/dsh-workspaces/DSH）的任何代码。
+以下项目仅作只读参考，或按各自许可并入；本仓库 LICENSE 仅覆盖原创部分。
+
+1. just-a-FA-for-name/DSHgo — MIT
+   用途：Android WebView + 原生转发层母版（MainActivity / LocalForwarder /
+         Discovery），按 MIT 二改并保留署名。
+   状态：母版已定（方案 v7.5）；源码经 gh api 只读拉取，不并入仓库历史。
+
+2. dsh-mobile-plugin — MIT
+   用途：Tailcat IPC 客户端 host-process.cjs 的帧格式与事件名参考；
+         IPC 客户端代码自写进 plugin/lib/lines/tailcat.cjs 并保留署名。
+
+3. tailscale/tailcat — BSD-3-Clause
+   用途：cmd/libtailcat C ABI，编译为 libtailcat.so 供 JNI 动态链接；
+         不并入本仓库源码，产物由 .gitignore 排除。
+
+4. wenbin-wb/dsh-bridge — 许可证未核（仅只读参考，不搬代码）
+   用途：固定 HTTP 反向代理、WS upgrade 鉴权、SSE keepalive 的实现依据。
+
+5. npm dsh-mobile-tailcat-linux-x64@1.1.11 — MIT
+   用途：PC 侧 Tailcat Go 助手二进制（可选依赖，运行时安装，不进仓库）。
+
+MIT / BSD-3-Clause 全文见各上游仓库。
