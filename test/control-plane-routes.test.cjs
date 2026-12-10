@@ -1337,17 +1337,17 @@ test('最坏载荷下仍能出码：二维码不会被重复投递的地址撑�
 test('每次装载都补登记冷静期排除项：市场装进来的版本不会挡住别插件的安装', () => {
   const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-cp-exclude-'));
   const nodeModules = path.join(profileDir, 'node_modules');
-  const pkgDir = path.join(nodeModules, 'dsh-mobile-plugin');
+  const pkgDir = path.join(nodeModules, 'dsh-outer-link');
   fs.mkdirSync(pkgDir, { recursive: true });
   fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({
-    name: 'dsh-mobile-plugin', version: '0.5.166',
+    name: 'dsh-outer-link', version: '0.5.166',
     optionalDependencies: { 'dsh-mobile-tailcat-linux-x64': '1.1.10', 'dsh-mobile-tailcat-win32-x64': '1.1.10' },
   }));
   const workspace = path.join(profileDir, 'pnpm-workspace.yaml');
   fs.writeFileSync(workspace, 'packages:\n  - .\nminimumReleaseAge: 1440\n');
   controlRoutes({ state: {}, getPluginRuntime: () => ({ status: () => ({ profileNodeModules: nodeModules }) }) });
   const yaml = fs.readFileSync(workspace, 'utf8');
-  assert.match(yaml, /^\s+- dsh-mobile-plugin@0\.5\.166$/m, '本体要登记');
+  assert.match(yaml, /^\s+- dsh-outer-link@0\.5\.166$/m, '本体要登记');
   assert.match(yaml, /^\s+- dsh-mobile-tailcat-linux-x64@1\.1\.10$/m, '本机平台包要登记');
   assert.match(yaml, /^\s+- dsh-mobile-tailcat-win32-x64@1\.1\.10$/m, '没装到本机的平台变体也要登记');
 

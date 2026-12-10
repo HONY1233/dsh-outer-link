@@ -53,7 +53,7 @@ import {
  */
 const WEB_PROFILE_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
 
-const BIN_NAME = 'dsh-mobile-plugin'
+const BIN_NAME = 'dsh-outer-link'
 const PROFILE_NAME = process.env.DSH_MOBILE_PROFILE || 'mobile'
 const PACKAGE_DIR = dirname(fileURLToPath(import.meta.url))
 // The bundle layer fallback resolves plugins out of the installing package's

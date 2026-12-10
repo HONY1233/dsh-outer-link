@@ -33,7 +33,7 @@ const DSH_HOME = path.join(TMP, 'dsh-home');
 process.env.DSH_MOBILE_PROFILE_NODE_MODULES = PROFILE_NM;
 process.env.DSH_HOME = DSH_HOME;
 
-const PLUGIN = 'dsh-mobile-plugin';
+const PLUGIN = require('../package.json').name;
 
 /** 造一代（自包含：package.json + lib/impl.js），并把它接到 profile 的链接上。 */
 function install(version) {
@@ -90,7 +90,7 @@ test('判新版与装包同源：优先问 npm，市场说没新版也拦不住'
   // 盘上那一代带真实形态的查询模块：查 npm 注册表（本地假源），带出更新说明。
   fs.writeFileSync(path.join(pkgDir, 'lib', 'update-registry.cjs'), `
     exports.checkForUpdate = async ({ installedVersion, base, source }) => {
-      const res = await fetch(base + '/dsh-mobile-plugin/latest');
+      const res = await fetch(base + '/dsh-outer-link/latest');
       const manifest = await res.json();
       const cmp = (a, b) => {
         const x = String(a).split('-')[0].split('.').map(Number);
@@ -193,9 +193,9 @@ test('OPERATION_BUSY / AGENTS_RUNNING 这类失败标成可重试，不当故障
   assert.equal(outcome.failure.code, 'AGENTS_RUNNING');
 });
 
-test('自动更新未设置时默认开启，显式关闭与坏配置仍不自动安装', async () => {
+test('自动更新未设置时默认关闭（二改：避免被官方 npm 版覆盖），显式开启与坏配置的行为', async () => {
   const updater = await loadUpdater();
-  assert.equal(updater.autoUpdateEnabled(), true, '未设置时自动安装正式版');
+  assert.equal(updater.autoUpdateEnabled(), false, '未设置时默认不自动安装：二改仓库不接受官方新版换代');
   assert.equal(updater.autoUpdateFilePath(), path.join(DSH_HOME, 'storages', 'mobile-plugin', 'auto-update.json'));
   assert.equal(updater.setAutoUpdate(true), true);
   assert.equal(updater.autoUpdateEnabled(), true);
