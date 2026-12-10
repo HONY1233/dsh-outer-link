@@ -385,7 +385,7 @@ export function ConnectionCard({ status, addressBook, busy, port, portAdjusted, 
             label={t('panel.tailcat.title')}
             tone={tailcatTone(tailcat)}
             labelExtra={(!tailcat.available || tailcat.error)
-              ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.tailcat.title'), detail: !tailcat.available ? t('panel.tailcat.unavailable') : apiMessageText(tailcat.error) }} />
+              ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.tailcat.title'), detail: !tailcat.available ? t('panel.tailcat.unavailable') : apiMessageText(tailcat) }} />
               : undefined}
           >
             <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
@@ -424,7 +424,7 @@ export function ConnectionCard({ status, addressBook, busy, port, portAdjusted, 
             label={t('panel.connection.frp')}
             tone={frpTone}
             labelExtra={frp?.error
-              ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.connection.frp'), detail: frp.error ? apiMessageText(frp.error) : '' }} />
+              ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.connection.frp'), detail: frp.error ? apiMessageText(frp) : '' }} />
               : frpDown
                 ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.connection.frp'), detail: frpDown }} />
                 : undefined}
@@ -442,7 +442,7 @@ export function ConnectionCard({ status, addressBook, busy, port, portAdjusted, 
             label={t('panel.cloudflare.title')}
             tone={cloudflareTone(cloudflare)}
             labelExtra={cloudflare.error
-              ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.cloudflare.title'), detail: apiMessageText(cloudflare.error) }} />
+              ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.cloudflare.title'), detail: apiMessageText(cloudflare) }} />
               : undefined}
           >
             <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
@@ -460,7 +460,7 @@ export function ConnectionCard({ status, addressBook, busy, port, portAdjusted, 
             label={t('panel.connection.zeronews')}
             tone={zeroNewsTone(zeroNews)}
             labelExtra={zeroNews.error || zeroNews.phase === 'error'
-              ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.connection.zeronews'), detail: zeroNews.error ? apiMessageText(zeroNews.error) : '' }} />
+              ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.connection.zeronews'), detail: zeroNews.error ? apiMessageText(zeroNews) : '' }} />
               : zeroNewsDown
                 ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.connection.zeronews'), detail: zeroNewsDown }} />
                 : undefined}
@@ -478,7 +478,7 @@ export function ConnectionCard({ status, addressBook, busy, port, portAdjusted, 
             label={t('panel.cfNamed.title')}
             tone={cfNamedTone(cfNamed)}
             labelExtra={cfNamed.error
-              ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.cfNamed.title'), detail: apiMessageText(cfNamed.error) }} />
+              ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.cfNamed.title'), detail: apiMessageText(cfNamed) }} />
               : cfNamedDown
                 ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.cfNamed.title'), detail: cfNamedDown }} />
                 : undefined}
