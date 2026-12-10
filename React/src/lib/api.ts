@@ -38,6 +38,8 @@ export type TailcatStatus = {
   address: string
   paired: number
   error: string
+  /** 统一错误形状（带错误码与「值不值得重试」）；老宿主没有这一格。 */
+  errorInfo?: ErrorInfo | null
   /** 内部转发代理当前监听端口；老门面可能不返回。 */
   targetPort?: number
 }
@@ -98,6 +100,8 @@ export type FrpStatus = {
   running: boolean
   pid: number | null
   error: string
+  /** 统一错误形状（带错误码与「值不值得重试」）；老宿主没有这一格。 */
+  errorInfo?: ErrorInfo | null
   startedAt: number
   configPresent: boolean
   /** frpc 连上后服务端实际分给这条隧道的公网地址（`host:port`）；没读到是空串。 */
@@ -118,6 +122,8 @@ export type CloudflareStatus = {
   /** 建好隧道后 cloudflared 报出的公网地址（`https://xxx.trycloudflare.com`）；还没建好是空串。 */
   url: string
   error: string
+  /** 统一错误形状（带错误码与「值不值得重试」）；老宿主没有这一格。 */
+  errorInfo?: ErrorInfo | null
   /** 开始运行的时刻（毫秒，0 = 还没跑起来过）。 */
   startedAt: number
   starting: boolean
@@ -146,6 +152,8 @@ export type ZeroNewsStatus = {
   phase: string
   url: string
   error: string
+  /** 统一错误形状（带错误码与「值不值得重试」）；老宿主没有这一格。 */
+  errorInfo?: ErrorInfo | null
   /** 这个错误还值不值得自动重试；false 表示配额满 / 被拒 / token 冲突这类确定性错误。 */
   retryable?: boolean
   /** 这台机器的客户端有没有账户身份（token 写过 / 以前登录过）：面板据此决定还显不显示粘贴框。 */
@@ -345,6 +353,18 @@ export type LineHealthEntry = {
 }
 
 export type LineHealthMap = Record<string, LineHealthEntry>
+
+/**
+ * 通道错误的统一形状（控制面各通道状态里的 `errorInfo`，见宿主 `relay/error-shape.cjs`）。
+ *
+ * 老的 `error` 字符串仍在（App 与老面板都读它），这一格是给「按错误码取文案」用的：
+ * `retryable` 区分「等会儿再试」与「改配置才有用」。老宿主没有这一格，按 null 处理。
+ */
+export type ErrorInfo = {
+  code: string
+  message: string
+  retryable: boolean
+}
 
 export type StatusView = {
   enabled: boolean
@@ -990,10 +1010,12 @@ export function panelApiUrl(path: string): string {
  * 回显服务）；不传就沿用原有语义，别把首屏状态那套时限套到别处去。
  */
 export async function apiGet<T>(path: string, options?: { timeoutMs?: number }): Promise<T> {
-  const pairingRequest = path.split('?')[0] === '/api/relay/pairing'
+  // 比较一律用去掉查询串的路径：`/api/relay/status?fast=1` 也要落进状态那条时限。
+  const barePath = path.split('?')[0]
+  const pairingRequest = barePath === '/api/relay/pairing'
   // 配对助手自身最多等待 20 秒，再留出生成二维码与转发回程的时间。
   const wanted = options?.timeoutMs ?? 0
-  const timeout = wanted > 0 ? wanted : pairingRequest ? 30000 : path === '/api/relay/status' ? 12000 : 0
+  const timeout = wanted > 0 ? wanted : pairingRequest ? 30000 : barePath === '/api/relay/status' ? 12000 : 0
   const controller = timeout ? new AbortController() : null
   const timer = controller ? window.setTimeout(() => controller.abort(), timeout) : null
   try {
@@ -1113,6 +1135,8 @@ export type CloudflareNamedStatus = {
   pid: number | null
   url: string
   error: string
+  /** 统一错误形状（带错误码与「值不值得重试」）；老宿主没有这一格。 */
+  errorInfo?: ErrorInfo | null
   startedAt: number
   starting: boolean
   retrying: boolean
@@ -1240,10 +1264,35 @@ export function replyErrorText(payload: { error?: unknown } | null | undefined, 
   return fallback
 }
 
-/** 宿主状态里的单条错误文案（tunnel / lan / tailcat / p2p / frp 的 error 字段）。 */
+/**
+ * 把「字符串」与「通道状态对象」都摊成 `{message, code}`。
+ *
+ * 通道状态对象优先读宿主新补的 `errorInfo`（带错误码），没有就退回老的 `error` 字符串 ——
+ * 两种都在 `apiMessageText` 里统一走本地化出口，界面不用各自判断形状。
+ */
+function flattenError(input: unknown): { message: string; code?: string } {
+  if (typeof input === 'string') return { message: input }
+  if (!input || typeof input !== 'object') return { message: '' }
+  const info = (input as { errorInfo?: unknown }).errorInfo
+  if (info && typeof info === 'object') {
+    const detail = info as { code?: unknown; message?: unknown }
+    const message = typeof detail.message === 'string' ? detail.message : ''
+    const code = typeof detail.code === 'string' ? detail.code : ''
+    if (message || code) return { message: message || t('panel.error.unknown'), code }
+  }
+  const raw = (input as { error?: unknown }).error
+  return { message: typeof raw === 'string' ? raw : '' }
+}
+
+/**
+ * 宿主状态里的单条错误文案（tunnel / lan / tailcat / p2p / frp 的 error 字段）。
+ *
+ * 也可以直接把**通道状态对象**丢进来：宿主新补的 `errorInfo` 带错误码，按码取文案比按
+ * 中文原文硬认准得多（外文界面也不用再收成一句笼统的失败）。
+ */
 export function apiMessageText(text: unknown, fallback = ''): string {
-  if (typeof text !== 'string' || !text) return fallback
-  return localizedError(text)
+  const flat = flattenError(text)
+  return flat.message ? localizedError(flat.message, flat.code) : fallback
 }
 
 /** 宿主代测一组地址（`POST /api/relay/probe-relays`）：中转回 service=dsh-mobile-relay + version，

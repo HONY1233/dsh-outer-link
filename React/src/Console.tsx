@@ -181,9 +181,11 @@ export function Console() {
     return () => observer.disconnect()
   }, [status])
 
-  const loadStatus = useCallback(async () => {
+  const loadStatus = useCallback(async (fast = false) => {
     try {
-      setStatus(await apiGet<StatusView>('/api/relay/status'))
+      // 周期轮询走 `?fast=1`：宿主不再每次 spawn 一次 tailscale，缓存放宽到 60 秒；
+      // 动作之后（连接、断开、换端口）仍走完整档，读数不许落后。
+      setStatus(await apiGet<StatusView>(fast ? '/api/relay/status?fast=1' : '/api/relay/status'))
       setFatal('')
     } catch (err) {
       setFatal(errorText(err))
@@ -220,9 +222,9 @@ export function Console() {
   useEffect(() => {
     const tick = () => {
       if (!pageVisible()) return
-      void loadStatus()
+      void loadStatus(true)
     }
-    tick()
+    void loadStatus()
     let timer = 0;
     const offset = window.setTimeout(() => {
       timer = window.setInterval(tick, 3000)
