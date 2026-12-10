@@ -211,7 +211,9 @@ function tailnetTone(tailnet: TailnetStatus): Tone {
 function autoLinesTextKey(auto: AutoLinesSnapshot): string {
   if (auto.decisions.some((d) => d.action === 'write' || d.action === 'start')) return 'panel.connection.autoConnected'
   if (auto.decisions.some((d) => d.action === 'keep')) return 'panel.connection.autoKept'
-  if (auto.decisions.length > 0 && auto.decisions.every((d) => d.reason === 'disabled')) return 'panel.connection.autoOff'
+  // 拉起失败后的退避窗口：这一轮故意不动，别把它说成「没有可接入的线路」。
+  if (auto.decisions.some((d) => d.reason === 'backoff')) return 'panel.connection.autoRetrying'
+  if (auto.decisions.length > 0 && auto.decisions.every((d) => d.reason === 'disabled' || d.reason === 'user-stopped')) return 'panel.connection.autoOff'
   return 'panel.connection.autoNone'
 }
 
