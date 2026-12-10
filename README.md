@@ -48,6 +48,8 @@ dsh-outer-link-ctl doctor
 ```bash
 dsh-outer-link-ctl pair            # 终端里画二维码
 dsh-outer-link-ctl pair --svg qr.svg
+dsh-outer-link-ctl pair --tailnet --compact   # 只带 tailnet 一条，码更小更好扫
+dsh-outer-link-ctl pair --check               # 先看这张码里有哪些线路
 ```
 
 ## 命令行：`dsh-outer-link-ctl`
@@ -59,7 +61,7 @@ dsh-outer-link-ctl pair --svg qr.svg
 | `status` | 当前启用状态、局域网代理、上报线路、tailnet / Cloudflare 概况 |
 | `config get` | 打印生效配置（密钥打码） |
 | `config set k=v ...` | 改配置；需要宿主在跑 |
-| `pair [--svg <路径>]` | 打印配对二维码 |
+| `pair [--svg <路径>] [--tailnet] [--save] [--compact] [--check]` | 打印配对二维码；`--tailnet` 自动带 tailnet 地址，`--compact` 瘦身码 |
 | `tailnet setup [--serve]` | 写 tailnet 线路：默认直连 IP，`--serve` 走固定域名 |
 | `tailnet status` | 探测 Tailscale 与当前生效的 tailnet 线路 |
 | `tailnet remove` | 清掉 tailnet 线路（有固定域名时顺带 `serve reset`） |

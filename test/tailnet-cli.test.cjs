@@ -123,6 +123,37 @@ test('cf api：listAccounts / listZones 只打固定子路径', async () => {
   assert.match(seen[1][1], /^https:\/\/api\.cloudflare\.com\/client\/v4\/zones\?per_page=50$/);
 });
 
+test('pairing-compact：瘦身码只留一条，优先 tailnet，否则退回中转', () => {
+  const { compactPayload } = require('../lib/relay/pairing-compact.cjs');
+  const { pairingHasAddress, pairingText } = require('../lib/relay/pairing-payload.cjs');
+  const payload = {
+    type: 'dsh-pair', version: 1, name: 'host', instanceId: 'inst', code: '123456', proto: 2, ticket: 't',
+    relayUrl: 'https://relay.example',
+    lanUrls: ['http://192.168.0.101:51887', 'http://100.66.8.3:51887'],
+    ipv6Candidates: ['http://[240e::1]:51887'],
+    tcpUrl: 'host.example:51887',
+    directUrl: 'http://direct.example',
+    routes: [
+      { url: 'http://100.66.8.3:51887', name: 'Tailscale', transport: 'http' },
+      { url: 'wss://broker.example:8084/mqtt', name: 'MQTT', transport: 'mqtt' },
+    ],
+  };
+
+  const tailnet = compactPayload(payload, { preferTailnet: true });
+  assert.deepEqual(tailnet.lanUrls, ['http://100.66.8.3:51887']);
+  assert.equal(tailnet.relayUrl, undefined);
+  assert.equal(tailnet.routes, undefined);
+  assert.equal(tailnet.ipv6Candidates, undefined);
+  assert.equal(tailnet.tcpUrl, undefined);
+  assert.equal(tailnet.directUrl, undefined);
+  assert.equal(pairingHasAddress(tailnet), true, '瘦身后仍要有可用地址');
+  assert.ok(pairingText(tailnet).length < pairingText(payload).length, '瘦身码必须更短');
+
+  const relay = compactPayload(payload);
+  assert.equal(relay.relayUrl, 'https://relay.example');
+  assert.equal(relay.lanUrls, undefined);
+});
+
 test('CLI：--help 出用法，未知命令非零退出', () => {
   const help = spawnSync(process.execPath, [CLI, '--help'], { encoding: 'utf8' });
   assert.equal(help.status, 0, help.stderr);

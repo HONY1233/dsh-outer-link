@@ -76,7 +76,8 @@ const USAGE = `用法：
   status                              当前线路与运行状态
   config get                          打印生效配置（密钥打码）
   config set <键>=<值> [<键>=<值>...]  改配置（需要宿主在跑）
-  pair [--svg <路径>]                 打印配对二维码
+  pair [--svg <路径>] [--tailnet] [--save] [--compact] [--check] [--json]
+                                      打印配对二维码（--tailnet 自动带 tailnet 地址）
   tailnet setup [--serve]             tailnet 线路：默认直连 IP，--serve 走固定域名
   tailnet status                      探测 Tailscale 与当前生效的 tailnet 线路
   tailnet remove                      清掉 tailnet 线路
@@ -275,6 +276,9 @@ async function cmdConfig(flags, positionals) {
 function cmdPair(flags) {
   const args = [path.join(PKG_DIR, 'lib', 'cli', 'pair.cjs')];
   if (typeof flags.svg === 'string' && flags.svg) args.push('--svg', flags.svg);
+  for (const name of ['tailnet', 'save', 'compact', 'check', 'json']) {
+    if (flags[name] === true) args.push(`--${name}`);
+  }
   const result = spawnSync(process.execPath, args, { stdio: 'inherit' });
   return result.status === 0 ? 0 : 1;
 }
