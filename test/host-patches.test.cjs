@@ -34,7 +34,9 @@ const HOST = readSource('host.js');
 const IMPL = readSource('lib/impl.js');
 const BRIDGE = readSource('lib/mobile/host-bridge.js');
 
-const BIN = 'dsh-mobile-plugin';
+// 2026-12-10：包名从 package.json 现取。二改已改名为 dsh-outer-link，写死旧名会让这条
+// 守卫在改名后假红（真正的判据是「patch 里那一行与包名一致」）。
+const BIN = JSON.parse(readSource('package.json')).name;
 
 // ---------------------------------------------------------------------------
 // 一、摘掉裸包名自挂载行
