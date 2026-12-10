@@ -160,7 +160,17 @@ async function fetchJson(url, { method = 'GET', body, timeout = 3000 } = {}) {
 async function applyRuntime(patch, flags) {
   const port = hostPortOf(flags);
   const result = await fetchJson(`http://127.0.0.1:${port}/api/relay/config`, { method: 'POST', body: patch, timeout: 1500 });
-  if (result.ok) return { applied: true, via: 'host', port };
+  if (result.ok) {
+    // 宿主答了 200 不等于认识这些字段：旧版插件会静默丢掉不认识的键。回读落盘确认，
+    // 没写进去就退回直接落盘（并标记需要重启），不制造「CLI 说成功、实际没变」。
+    const persisted = fs.existsSync(core.STATE_FILE) ? core.loadState() : null;
+    const written = persisted && Object.keys(patch).every((key) => JSON.stringify(persisted[key]) === JSON.stringify(patch[key]));
+    if (written) return { applied: true, via: 'host', port };
+    const state = core.loadState();
+    Object.assign(state, patch);
+    core.saveState(state);
+    return { applied: false, via: 'file', restartRequired: true, reason: 'host-ignored' };
+  }
   if (result.status > 0) {
     // 宿主答了但拒绝：把它的错误如实带出来，不要再偷偷落盘绕过校验。
     const message = result.json?.error?.message || `宿主拒绝了这次写入（HTTP ${result.status}）`;
