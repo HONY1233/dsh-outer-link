@@ -35,7 +35,7 @@ import { MANIFEST_PATH, readManifest, sha256Hex, unpackTarGz, verifyManifest } f
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PACKAGE_ROOT = path.resolve(HERE, '..')
-const PACKAGE_NAME = 'dsh-mobile-plugin'
+const PACKAGE_NAME = 'dsh-outer-link'
 
 function parseArgs(argv) {
   const args = { platform: process.platform, channel: 'stable', out: null, publish: null, token: null }

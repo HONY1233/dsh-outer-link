@@ -1,7 +1,7 @@
 {
-  "name": "dsh-mobile-plugin",
+  "name": "dsh-outer-link",
   "version": "0.5.177",
-  "description": "Mobile API (/api/mobile/v1) and relay client for the DSH mobile app — desktop profile build (dsh 0.2.x, peers resolved by the host)",
+  "description": "DSH 外连插件（dsh-mobile-plugin 二改）：手机 App 远程接入、Cloudflare 固定域名隧道、tailnet 线路，全部可用 CLI 驱动。",
   "license": "MIT",
   "icon": "./icon.png",
   "engines": {
@@ -10,8 +10,8 @@
   "type": "module",
   "main": "lib/index.js",
   "bin": {
-    "dsh-mobile-plugin": "host.js",
-    "dsh-mobile-plugin-pair": "lib/cli/pair.cjs"
+    "dsh-outer-link": "host.js",
+    "dsh-outer-link-pair": "lib/cli/pair.cjs"
   },
   "exports": {
     ".": "./lib/index.js",
@@ -21,7 +21,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/WNLUO/dsh-mobile-plugin.git"
+    "url": "git+https://github.com/HONY1233/dsh-outer-link.git"
   },
   "keywords": [
     "dsh",
