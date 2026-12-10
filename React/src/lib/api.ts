@@ -328,6 +328,24 @@ export type AutoLinesSnapshot = {
   actions: string[]
 }
 
+/**
+ * 一条上报线路的健康账（控制面 `/api/relay/status` 的 `lineHealth`，键是线路地址）。
+ *
+ * `ok` 是最近一次探测结论（`null` = 还没探过）；`fails` 是连续失败次数 ——
+ * 宿主用它决定这条线路要不要在手机侧沉底（阈值 3 次）。老宿主没有这一格，按 null 处理。
+ */
+export type LineHealthEntry = {
+  ok: boolean | null
+  latencyMs: number
+  fails: number
+  lastOkAt: number
+  lastFailAt: number
+  checkedAt: number
+  detail: string
+}
+
+export type LineHealthMap = Record<string, LineHealthEntry>
+
 export type StatusView = {
   enabled: boolean
   instanceId: string
@@ -354,6 +372,8 @@ export type StatusView = {
   tailnet?: TailnetStatus | null
   /** 启动时自动编排的结果（自动写 tailnet 地址、自动拉起命名隧道）；老宿主没有这一格，按 null 处理。 */
   auto?: AutoLinesSnapshot | null
+  /** 每条上报线路的健康账（键是线路地址）；老宿主没有这一格，按 null 处理。 */
+  lineHealth?: LineHealthMap | null
   /**
    * 手机↔本机这条连接的真实字节累计（上下行）；面板那张流速图按相邻取样差算速率。
    * 老宿主没有这一格，读成 undefined 时当作暂无流量数据。
