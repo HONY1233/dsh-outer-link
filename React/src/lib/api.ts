@@ -286,6 +286,48 @@ export function lanFallbackReason(status: StatusView | null): LanFallbackReason 
   return status?.lan.fallbackReason ?? ''
 }
 
+/**
+ * Tailscale（tailnet）线路此刻的状态（控制面 `/api/relay/status` 的 `tailnet` 字段）。
+ *
+ * 两档地址对应 Cloudflare 那两档：`directUrl` 是直连 tailnet IP（零配置、纯 http），
+ * `serveUrl` 是 `tailscale serve` 给出的固定域名（https）。`effective` 是宿主编排之后
+ * 真正会上报的那一条（固定域名优先），空串 = 还没接入。
+ * 老宿主没有这一格时按 null 处理。
+ */
+export type TailnetStatus = {
+  available: boolean
+  running: boolean
+  /** tailscaled 报的后端状态（`Running` / `Stopped` …）；读不到是空串。 */
+  backendState: string
+  /** MagicDNS 名；serve 档用它拼地址。 */
+  dnsName: string
+  /** tailnet 里这台机器的 IPv4；直连档用它拼地址。 */
+  ipv4: string
+  directUrl: string
+  serveUrl: string
+  /** 当前生效的线路地址；空串 = 还没接入。 */
+  effective: string
+  /** 生效的是哪一档：`direct` / `serve` / 空串。 */
+  mode: string
+  /** 自动编排的两颗开关（用户关掉之后宿主编排不再写地址 / 不自动拉起隧道）。 */
+  autoTailnet: boolean
+  autoCloudflare: boolean
+}
+
+/**
+ * 启动时那一次自动线路编排的结果（控制面 `/api/relay/status` 的 `auto` 字段）。
+ *
+ * `at` 是这次的毫秒时刻；`decisions` 每条回答「这条线路做了什么、为什么」，
+ * `actions` 是要宿主顺手拉起的动作（目前只有 `start-cloudflare-named`）。
+ * 老宿主没有这一格时按 null 处理。
+ */
+export type AutoLinesSnapshot = {
+  at: number
+  patch: Record<string, string>
+  decisions: Array<{ line: string; action: string; reason?: string; url?: string }>
+  actions: string[]
+}
+
 export type StatusView = {
   enabled: boolean
   instanceId: string
@@ -308,6 +350,10 @@ export type StatusView = {
   tailcat?: TailcatStatus | null
   /** 点对点隧道（P2P）的状态；老宿主没有这个字段时按「不可用」处理。 */
   p2p?: P2PStatus | null
+  /** Tailscale 线路：可用 / 运行 / 两档地址 / 当前生效哪一档；老宿主没有这一格，按 null 处理。 */
+  tailnet?: TailnetStatus | null
+  /** 启动时自动编排的结果（自动写 tailnet 地址、自动拉起命名隧道）；老宿主没有这一格，按 null 处理。 */
+  auto?: AutoLinesSnapshot | null
   /**
    * 手机↔本机这条连接的真实字节累计（上下行）；面板那张流速图按相邻取样差算速率。
    * 老宿主没有这一格，读成 undefined 时当作暂无流量数据。

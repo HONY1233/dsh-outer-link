@@ -1,3 +1,4 @@
+// 2026-12-10：连接卡补 Tailscale 线路与启动时自动编排两行：零配置接入做了什么，面板上看得见。
 // 2026-12-07：通道行改成「配过 / 真在跑」才画——没配置的通道不再拿「未配置 / 不可用 / 可用」
 // 占一行；配过的公网线路（ZeroNews、命名隧道）补上自己的行。
 // 2026-12-04：手填 TCP 地址那行挂纯文案提示，引导用户自己清陈旧地址（不自动清）。
@@ -21,11 +22,13 @@ import { Card } from '@appica/ui-react/card'
 
 import type {
   AddressBook,
+  AutoLinesSnapshot,
   CloudflareNamedStatus,
   CloudflareStatus,
   P2PStatus,
   StatusView,
   TailcatStatus,
+  TailnetStatus,
   ZeroNewsStatus,
 } from '../lib/api.ts'
 import { apiMessageText } from '../lib/api.ts'
@@ -183,6 +186,43 @@ function cfNamedTone(cf: CloudflareNamedStatus): Tone {
 }
 
 /**
+ * Tailscale 那一行字：有生效地址才算「接入了」，其余按「能不能接」分两档。
+ *
+ * 这一行只在宿主报了 `tailnet`、且它可用或已有生效地址时才画：没装 Tailscale 的机器上
+ * 它既没有地址也没有动作，摆一行「不可用」只是占位置。
+ */
+function tailnetTextKey(tailnet: TailnetStatus): string {
+  if (tailnet.effective) return 'panel.connection.tailnetOn'
+  if (tailnet.running) return 'panel.connection.tailnetIdle'
+  return 'panel.connection.tailnetStopped'
+}
+
+function tailnetTone(tailnet: TailnetStatus): Tone {
+  if (!tailnet.running) return tailnet.effective ? 'error' : 'off'
+  return tailnet.effective ? 'ok' : 'warn'
+}
+
+/**
+ * 自动编排那一行字：这一次启动到底做了什么。
+ *
+ * 判据按「真做了事」优先：写过地址 / 拉起过隧道 → 已自动接入；沿用已有地址 → 使用已有；
+ * 两条都被用户关掉 → 已关闭；其余（没装 Tailscale、没有命名隧道凭据）→ 没有可自动接入的线路。
+ */
+function autoLinesTextKey(auto: AutoLinesSnapshot): string {
+  if (auto.decisions.some((d) => d.action === 'write' || d.action === 'start')) return 'panel.connection.autoConnected'
+  if (auto.decisions.some((d) => d.action === 'keep')) return 'panel.connection.autoKept'
+  if (auto.decisions.length > 0 && auto.decisions.every((d) => d.reason === 'disabled')) return 'panel.connection.autoOff'
+  return 'panel.connection.autoNone'
+}
+
+function autoLinesTone(auto: AutoLinesSnapshot): Tone {
+  const key = autoLinesTextKey(auto)
+  if (key === 'panel.connection.autoConnected' || key === 'panel.connection.autoKept') return 'ok'
+  if (key === 'panel.connection.autoOff') return 'off'
+  return 'warn'
+}
+
+/**
  * 连接状态：把「概览」「连接状态」合成一张卡。
  *
  * **只画用户配过、或者真在跑的东西**（2026-12-07 用户要求）：这条通道没配、也不在动，就不
@@ -206,6 +246,9 @@ export function ConnectionCard({ status, addressBook, busy, port, portAdjusted, 
   const tunnel = status.tunnel
   const tailcat = status.tailcat ?? null
   const p2p = status.p2p ?? null
+  // Tailscale 线路与启动时的自动编排结果（老宿主没有这两格，按 null 处理）。
+  const tailnet = status.tailnet ?? null
+  const auto = status.auto ?? null
   const cloudflare = status.cloudflare ?? null
   const zeroNews = status.zeroNews ?? null
   const cfNamed = status.cloudflareNamed ?? null
@@ -298,6 +341,20 @@ export function ConnectionCard({ status, addressBook, busy, port, portAdjusted, 
         >
           <ToneValue tone={tunnelTone(tunnel.state)} text={tunnelText(tunnel.state)} />
         </InfoRow>
+        {tailnet && (tailnet.available || tailnet.effective) ? (
+          <InfoRow label={t('panel.connection.tailnet')} tone={tailnetTone(tailnet)}>
+            <ToneValue
+              tone={tailnetTone(tailnet)}
+              text={t(tailnetTextKey(tailnet))}
+              {...(tailnet.effective ? { detail: tailnet.effective } : {})}
+            />
+          </InfoRow>
+        ) : null}
+        {auto && auto.at > 0 ? (
+          <InfoRow label={t('panel.connection.autoLines')} tone={autoLinesTone(auto)}>
+            <ToneValue tone={autoLinesTone(auto)} text={t(autoLinesTextKey(auto))} detail={timeText(auto.at)} />
+          </InfoRow>
+        ) : null}
         {tailcat ? (
           <InfoRow
             label={t('panel.tailcat.title')}
