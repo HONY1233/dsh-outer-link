@@ -224,6 +224,9 @@ function autoLinesTone(auto: AutoLinesSnapshot): Tone {
   return 'warn'
 }
 
+/** 连续失败几次算「这条线路不能用了」：与宿主 `relay/line-health.cjs` 的 DOWN_AFTER_FAILS 同一个数。 */
+const LINE_DOWN_FAILS = 3
+
 /**
  * 连接状态：把「概览」「连接状态」合成一张卡。
  *
@@ -251,6 +254,14 @@ export function ConnectionCard({ status, addressBook, busy, port, portAdjusted, 
   // Tailscale 线路与启动时的自动编排结果（老宿主没有这两格，按 null 处理）。
   const tailnet = status.tailnet ?? null
   const auto = status.auto ?? null
+  // 每条上报线路的健康账（键是线路地址）。宿主连续探测失败到阈值就把这条在手机侧沉底，
+  // 面板同一个阈值标一颗感叹号 —— 两边对「这条不能用了」的判断必须是同一个数。
+  const lineHealth = status.lineHealth ?? null
+  const downOf = (url: string): string | null => {
+    const entry = url ? lineHealth?.[url] : null
+    if (!entry || entry.ok !== false || entry.fails < LINE_DOWN_FAILS) return null
+    return entry.detail ? `${t('panel.connection.lineDown')} · ${entry.detail}` : t('panel.connection.lineDown')
+  }
   const cloudflare = status.cloudflare ?? null
   const zeroNews = status.zeroNews ?? null
   const cfNamed = status.cloudflareNamed ?? null
@@ -303,6 +314,12 @@ export function ConnectionCard({ status, addressBook, busy, port, portAdjusted, 
     frpText = t('panel.connection.tcpSet')
   }
 
+  // 各条线路此刻的健康结论（地址与宿主上报的那条逐字比对）：判定不通才标，未知不标。
+  const tailnetDown = downOf(tailnet?.effective ?? '')
+  const frpDown = downOf(frp?.remoteAddress ?? '')
+  const zeroNewsDown = downOf(zeroNews?.url ?? '')
+  const cfNamedDown = downOf(cfNamed?.url ?? '')
+
   return (
     <Card frame="solid">
       <InfoList>
@@ -344,7 +361,13 @@ export function ConnectionCard({ status, addressBook, busy, port, portAdjusted, 
           <ToneValue tone={tunnelTone(tunnel.state)} text={tunnelText(tunnel.state)} />
         </InfoRow>
         {tailnet && (tailnet.available || tailnet.effective) ? (
-          <InfoRow label={t('panel.connection.tailnet')} tone={tailnetTone(tailnet)}>
+          <InfoRow
+            label={t('panel.connection.tailnet')}
+            tone={tailnetTone(tailnet)}
+            labelExtra={tailnetDown
+              ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.connection.tailnet'), detail: tailnetDown }} />
+              : undefined}
+          >
             <ToneValue
               tone={tailnetTone(tailnet)}
               text={t(tailnetTextKey(tailnet))}
@@ -400,7 +423,11 @@ export function ConnectionCard({ status, addressBook, busy, port, portAdjusted, 
           <InfoRow
             label={t('panel.connection.frp')}
             tone={frpTone}
-            labelExtra={frp?.error ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.connection.frp'), detail: frp.error ? apiMessageText(frp.error) : '' }} /> : undefined}
+            labelExtra={frp?.error
+              ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.connection.frp'), detail: frp.error ? apiMessageText(frp.error) : '' }} />
+              : frpDown
+                ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.connection.frp'), detail: frpDown }} />
+                : undefined}
           >
             <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
               <ToneValue tone={frpTone} text={frpText} />
@@ -434,7 +461,9 @@ export function ConnectionCard({ status, addressBook, busy, port, portAdjusted, 
             tone={zeroNewsTone(zeroNews)}
             labelExtra={zeroNews.error || zeroNews.phase === 'error'
               ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.connection.zeronews'), detail: zeroNews.error ? apiMessageText(zeroNews.error) : '' }} />
-              : undefined}
+              : zeroNewsDown
+                ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.connection.zeronews'), detail: zeroNewsDown }} />
+                : undefined}
           >
             <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
               <ToneValue tone={zeroNewsTone(zeroNews)} text={t(zeroNewsTextKey(zeroNews))} />
@@ -450,7 +479,9 @@ export function ConnectionCard({ status, addressBook, busy, port, portAdjusted, 
             tone={cfNamedTone(cfNamed)}
             labelExtra={cfNamed.error
               ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.cfNamed.title'), detail: apiMessageText(cfNamed.error) }} />
-              : undefined}
+              : cfNamedDown
+                ? <IssueMark issue={{ facts: connectionFeedbackFacts(status), title: t('panel.cfNamed.title'), detail: cfNamedDown }} />
+                : undefined}
           >
             <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
               <ToneValue tone={cfNamedTone(cfNamed)} text={t(cfNamedTextKey(cfNamed))} />
