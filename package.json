@@ -11,6 +11,7 @@
   "main": "lib/index.js",
   "bin": {
     "dsh-outer-link": "host.js",
+    "dsh-outer-link-ctl": "bin/outer-link-ctl.mjs",
     "dsh-outer-link-pair": "lib/cli/pair.cjs"
   },
   "exports": {
@@ -41,6 +42,7 @@
   ],
   "files": [
     "host.js",
+    "bin/**/*.mjs",
     "cordis.patch.yml",
     "cordis.mobile-host.yml",
     "config/**/*.yml",

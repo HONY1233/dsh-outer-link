@@ -123,7 +123,7 @@ test('二维码不带重复的那份局域网候选（App 不读，白占码点�
 
 test('命令随包发布：bin 注册了它，files 也带得上', () => {
   const pkg = JSON.parse(fs.readFileSync(PACKAGE_JSON, 'utf8'));
-  assert.equal(pkg.bin['dsh-mobile-plugin-pair'], 'lib/cli/pair.cjs');
+  assert.equal(pkg.bin['dsh-outer-link-pair'], 'lib/cli/pair.cjs');
   assert.ok(fs.existsSync(CLI));
   // `files` 里带着 lib/**/*.cjs，这条断言是「以后有人收窄 files 时会被绊住」的那一颗。
   assert.ok(pkg.files.includes('lib/**/*.cjs'), `files 里没有 lib/**/*.cjs：${pkg.files.join(', ')}`);
