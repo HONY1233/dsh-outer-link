@@ -1,0 +1,301 @@
+# dsh-mobile-gateway
+
+DSH Host 内的移动网关：对原生 Android 客户端提供版本化的 REST + SSE 契约。
+
+**状态：P0 宿主侧完成，会话核心 P1 已补。** 已实现配对、设备凭据、设备管理与撤销；会话列表/详情/分页、SSE 实时流、prompt、cancel、改名、正文检索、模型目录与选择；工作区列表与只读文件浏览；图片/文件附件；审批/提问卡片；消息页的消息/上下文/工具节点并集与实时 `tool/call` / `tool/result` / `context`；只读 Git 状态/差异/日志、会话统计与持久终端。`capabilities.features` 只列出已完成的能力。
+
+## 契约
+
+- `../contract/PROTOCOL.md` — 信封、签名、AAD、SSE、错误、版本演进（规范性）
+- `../contract/openapi.yaml` — 逻辑 JSON 端点与 schema
+- `../contract/events.schema.json` — SSE 事件联合类型
+- `../contract/fixtures/` — 黄金样例；`python3 ../contract/validate.py` 校验
+
+## 已注册端点
+
+| 方法 | 路径 | 认证 | 说明 |
+|---|---|---|---|
+| GET/HEAD | `{basePath}/health` | 匿名 | 探活；隧道与 App 连接页使用 |
+| GET/HEAD | `{basePath}/capabilities` | 匿名 | 版本与能力协商 |
+| POST | `{basePath}/pair/claim` | 匿名（一次性票据） | 解封配对请求，签发设备凭据 |
+| GET | `{basePath}/devices` | 设备（≥ operator） | 列出已配对设备 |
+| PATCH | `{basePath}/devices/{id}` | 设备（自己改名 ≥ operator；改作用域/改他人 ≥ admin） | 改名或调整作用域 |
+| DELETE | `{basePath}/devices/{id}` | 设备（自己 ≥ operator；他人 ≥ admin） | 撤销设备，凭据立即失效 |
+| GET | `{basePath}/sessions` | 设备（≥ viewer） | 会话列表；标题取自 Host 投影 |
+| POST | `{basePath}/sessions` | 设备（= admin） | 新建会话；`workspaceId` / `cwd` 二选一，缺省用 Host 默认目录 |
+| GET | `{basePath}/sessions/search?q=` | 设备（≥ viewer） | 消息正文检索；宿主未开启索引时回 503，不伪造空结果 |
+| GET | `{basePath}/sessions/{id}` | 设备（≥ viewer） | 会话摘要与当前水位 |
+| GET | `{basePath}/sessions/{id}/messages` | 设备（≥ viewer） | 消息分页；`before` / `after` / `limit` |
+| GET | `{basePath}/sessions/{id}/stream` | 设备（≥ viewer） | SSE：baseline + 文本增量 + 落定消息 + 回合边界 + 心跳 |
+| POST | `{basePath}/sessions/{id}/rename` | 设备（≥ operator） | 改名；回传宿主导航化后的标题与 `seq` |
+| POST | `{basePath}/sessions/{id}/stop` | 设备（≥ operator） | `/cancel` 的别名，额外回 `accepted` |
+| GET | `{basePath}/sessions/{id}/models` | 设备（≥ viewer） | 模型目录 + 本会话当前模型；0.2.3 宿主经 `typertGateway` 读取 |
+| POST | `{basePath}/sessions/{id}/model` | 设备（≥ operator） | 只改本会话的模型选择 |
+| GET | `{basePath}/workspaces` | 设备（≥ viewer） | 宿主注册的工作区；只读 |
+| GET | `{basePath}/workspaces/{id}/files?path=` | 设备（≥ viewer） | 工作区内目录列表；越界路径 403 |
+| GET | `{basePath}/workspaces/{id}/file?path=&offset=&limit=` | 设备（≥ viewer） | 文本文件的一页；二进制 415 |
+| GET | `{basePath}/workspaces/{id}/git` | 设备（≥ viewer） | 只读 Git 摘要：分支/HEAD/上游/领先落后/工作区计数 |
+| GET | `{basePath}/workspaces/{id}/git/diff?path=&staged=` | 设备（≥ viewer） | 单个工作区文件的受限 diff；路径必须留在仓内 |
+| GET | `{basePath}/workspaces/{id}/git/log?limit=` | 设备（≥ viewer） | 最近提交（新→旧），空仓库返回空列表 |
+| GET | `{basePath}/sessions/{id}/stats` | 设备（≥ viewer） | 会话统计、token 用量与上下文压力投影；缺失字段为 null |
+| GET | `{basePath}/sessions/{id}/terminals` | 设备（= admin） | 本设备在该会话下仍存活的终端 |
+| POST | `{basePath}/sessions/{id}/terminals` | 设备（= admin） | 用宿主用户的 shell 打开一个持久终端（cwd = 会话目录） |
+| POST | `{basePath}/sessions/{id}/terminals/{tid}/input` | 设备（= admin） | 写入命令行（≤ 8 KiB，可带换行） |
+| GET | `{basePath}/sessions/{id}/terminals/{tid}/output?after=` | 设备（= admin） | 轮询去 ANSI 的输出增量；`next` 用作下一次 `after` |
+| DELETE | `{basePath}/sessions/{id}/terminals/{tid}` | 设备（= admin） | 结束宿主 shell 并释放槽位 |
+| POST | `{basePath}/sessions/{id}/prompt` | 设备（≥ operator） | 提交文本/内联图片/文件收据；`clientMessageId` 幂等 |
+| POST | `{basePath}/sessions/{id}/upload` | 设备（≥ operator） | 暂存一个文件附件，返回一次性 `receiptId` |
+| POST | `{basePath}/sessions/{id}/attachment` | 设备（≥ viewer） | 按历史消息里的图片引用读回 base64 |
+| POST | `{basePath}/sessions/{id}/cancel` | 设备（≥ operator） | 停止当前回合；`cancelled` 表示请求时是否确有运行中的回合 |
+| POST | `{basePath}/approvals/{rpcId}` | 设备（≥ operator） | 审批作答；`outcome` 为 `allowed-once` / `rejected`；已结算返回 409 `not-pending` |
+| POST | `{basePath}/questions/{rpcId}` | 设备（≥ operator） | 提问作答；`answers` 必须覆盖每个问题一次；已结算返回 409 `not-pending` |
+
+未匹配的方法回 405 + `Allow`；所有响应 `Cache-Control: no-store`。业务错误体见 `../contract/PROTOCOL.md` §4。
+
+`turn/end` 把 Host 的 `reason` 对象规范成契约枚举（`completed` / `cancelled` / `failed` / `interrupted`），
+失败时附带截断后的 `error` 文本，客户端据此显示失败原因而不是静默结束。
+
+## 配置
+
+全部可选项都从 profile 的 `cordis.yml` 覆盖，没有隐藏常量：
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `basePath` | `/api/mobile/v2` | 挂载点，必须 `/` 开头且无尾斜杠 |
+| `instanceId` | 每进程随机 8 位 | 宿主实例号；**生产必须配置**，否则重启即变 |
+| `instanceName` | 空 | 展示给手机的宿主名；空则不出现 |
+| `features` | `sessions, stream, prompt, cancel, approvals, questions, tools, create, rename, search, models, workspaces, files, attachments, stats, git, terminal` | 实际实现的能力名，必须是契约枚举内的字符串 |
+| `limits.messagePage` | 50 | 单页消息上限 |
+| `limits.attachmentBytes` | 26214400 | 附件上限 |
+| `limits.eventBatch` | 200 | 单批事件上限 |
+| `rtc.enabled` | `true` | 是否在 `/rtc/ws` 提供 WebRTC 信令 |
+| `rtc.iceServers` | `[]` | 下发给手机的 RTCIceServer 列表；空则只用 host 候选 |
+| `rtc.relayOnly` | `false` | 要求手机只使用中继候选（配合外部 TURN） |
+| `rtc.upstream` | 空 | 隧道转发目标；空表示本机 `webServer.port` |
+| `ingress.enabled` | `false` | 是否启动独立移动入口（LAN/tailnet/Cloudflare 用） |
+| `ingress.host` | `127.0.0.1` | 入口绑定地址；对外线路改成 LAN/tailnet 地址 |
+| `ingress.port` | `51887` | 入口端口；`cloudflared`/tailnet 指向它 |
+| `cloudflare.enabled` | `false` | 是否启动 Cloudflare 隧道并把 URL 作为宿主线路下发 |
+| `cloudflare.mode` | `quick` | `quick`（trycloudflare 临时域名）或 `named`（已有命名隧道） |
+| `cloudflare.binary` | `cloudflared` | cloudflared 可执行文件路径 |
+| `cloudflare.token` | 空 | 命名隧道 token；只在宿主，不下发 |
+| `cloudflare.hostname` | 空 | 命名隧道公网域名（如 `dsh.example.com`） |
+| `cloudflare.name` | 空 | 手机上显示的名称；空则用模式默认名 |
+
+非法配置在加载时抛错（fail loud），不会静默使用默认值。
+
+## WebRTC 隧道（v4.0）
+
+`/rtc/ws` 由本进程直接应答，不再需要独立的 Go/Pion 进程：
+
+- 手机始终是 offerer，创建 `dsh` DataChannel；插件回 `hello{version,iceServers,relayOnly}` 与 answer。
+- DataChannel 二进制帧为 `[type:1][streamId:4][len:4][payload]`（12 KiB 分片），类型 `0x01..0x09` 与旧网关一致；文本 `{"t":"ping"}` 回 pong 只用于探测。
+- 隧道把请求转发到本机 DSH origin，Host 改写为回环；SSE 逐帧转发，手机提前关闭会取消上游请求。
+- 信令升级必须携带 `X-Dsh-Device-Credential`（或 `Authorization: Bearer`）；未配对、已撤销或过期设备直接 401，不建 PeerConnection。每个被转发的请求仍带完整的 v2 签名/E2EE 信封。
+
+```sh
+node tools/rtc-poc.mjs   # 独立 3091 验证入口，转发到 127.0.0.1:3090
+```
+
+单元测试覆盖信令、hello 载荷、HTTP 转发、POST 分片重组、SSE 流式与二进制 ping/pong。
+
+### 移动入口（`ingress`）
+
+LAN、tailnet、Cloudflare 都指向这个入口，而不是 DSH Web 端口：
+
+- 只放行 `/api/mobile/v2/*` 与 `/rtc/ws`，其余 404；不暴露完整 DSH Web UI。
+- 转发时把 `Host` 改写为 `127.0.0.1:<webServer.port>`，因此不需要给每个外部域名配置 `--trusted-host`。
+- HTTP/SSE 与 WebSocket 升级都按原始流透传；手机提前关闭 SSE 会终止上游请求。
+- `cordis.patch.yml` 示例：
+
+```yaml
+- id: mobile-gateway
+  config:
+    ingress: { enabled: true, host: 127.0.0.1, port: 51887 }
+```
+
+Cloudflare 命名隧道的 ingress 指向 `http://127.0.0.1:51887`；tailnet 场景把 `ingress.host` 改成 tailnet 地址（或继续用 `tailscale serve` 反代回环入口）。
+
+### Cloudflare（`cloudflare`）
+
+插件自己拉起 `cloudflared`，目标固定为移动入口（`ingress.port`），不碰 DSH Web 端口：
+
+- `quick`：`cloudflared tunnel --url http://127.0.0.1:51887`，从日志里取 `https://*.trycloudflare.com`。
+- `named`：`cloudflared tunnel run --token …`，公网域名由 `cloudflare.hostname` 给出；**DNS 和 tunnel ingress 需提前指向 `http://127.0.0.1:51887`**，插件不调用 Cloudflare API，token 不出宿主。
+- 隧道就绪后，`GET /api/mobile/v2/capabilities` 的 `lines` 里出现一条 `{url, name, transport:'http', source:'host'}`；手机把它标成只读，重启/换网后重新拉取。
+- 进程退出按 1s→30s 退避重启；插件卸载时 SIGTERM。`enabled` 但 `ingress.enabled=false` 时只告警、不启动。
+- 两种模式都会把入口发布到公网，默认关闭；开启前确认这是你要的暴露面。
+
+```yaml
+- id: mobile-gateway
+  config:
+    ingress: { enabled: true, host: 127.0.0.1, port: 51887 }
+    cloudflare: { enabled: true, mode: quick, name: '家里 CF' }
+```
+
+```yaml
+    cloudflare:
+      enabled: true
+      mode: named
+      token: '<tunnel token>'
+      hostname: dsh.example.com
+      name: 'Cloudflare'
+```
+
+## 工作区与附件
+
+- `GET /workspaces` 直接读 `ctx.workspaceRegistry.list()`，只返回宿主已注册的工作区；没有注册表时 503，
+  不伪造空列表。新建会话仍由 `POST /sessions` 的 `workspaceId` 指定。
+- 文件浏览是只读的：`/files` 列一层，`/file` 按行返回一页（默认 1000 行、最多 4000 行、单页 1 MiB）。
+  路径先按工作区根解析再 `realpath`，逃出根目录（`..` 或符号链接）一律 403；含 NUL 的文件按二进制 415。
+- 图片走 prompt 内联：`{"type":"image","mediaType":"image/png","data":"<base64>","name":"…"}`。
+  宿主 `attachments.admitPromptContent()` 会重新校验格式、尺寸与总量（`limits.attachmentBytes`）。
+- 其他文件先 `POST /sessions/{id}/upload` 暂存（`ctx.fileUploads.uploadStream`），再把返回的
+  `receiptId` 作为 `{"type":"file","receiptId":"…"}` 放进 prompt；收据由宿主签发，客户端无法引用别人的附件。
+- 历史消息的 `attachments[]` 带完整图片引用；`POST /sessions/{id}/attachment` 原样传回引用即可取回 base64。
+  图片加载按需触发，不在每页消息里内联字节。
+
+## Git、统计与终端
+
+- Git 全部只读，通过 `execFile('git', ['-C', <root>, …])` 执行，不经过 shell；设置
+  `GIT_OPTIONAL_LOCKS=0`、`LC_ALL=C`，避免手机侧的读取抢锁或受语言环境影响。
+  `/git` 解析 `porcelain=v2 -z` 的计数；`/git/diff` 只接受工作区内的相对路径（先按根解析再
+  `realpath`，逃出即 403），输出上限 200 KiB；`/git/log` 默认 20 条、最多 100 条。空仓库返回
+  `isRepo: true` + 空提交列表。宿主没有 `git` 可执行文件时回 503。
+- `/sessions/{id}/stats` 读宿主投影 `sessionStats` / `tokenUsage` / `contextPressure`，不在手机上重算；
+  投影缺失的字段保持 `null`，客户端显示“未知”而不是 0。
+- 终端是**管理员专属**的新增能力，用宿主用户权限运行（不是沙箱）。宿主经
+  `ctx.subprocess.spawnTerminal` 启动 `$SHELL`（Windows 为 `cmd.exe`），cwd 固定为会话目录，
+  `TERM=xterm-256color`、`HISTFILE=/dev/null`，客户端不能指定命令、shell、cwd 或环境变量。
+  输出由宿主剥离 ANSI/控制序列后分块保存（每终端 256 KiB），手机用 `after` 轮询 `output`；
+  单块 4 KiB、单次响应 64 KiB、单行输入 8 KiB。
+- 终端槽位：每会话 4 个、每设备 12 个；30 分钟无输入自动结束；插件卸载时统一终止。
+  设备侧离开会话/切换电脑/删除电脑都会尽力 `DELETE`，但仍以宿主空闲回收兜底。
+
+## 开发
+
+```sh
+cd host-plugin
+pnpm test          # 等价于 node --test test/*.test.js
+```
+
+插件为纯 ESM、无构建步骤：DSH Loader 直接 import `src/index.js`。注册一律通过 `ctx.effect()`，随插件 fiber 卸载。
+
+### 在 WSL 里跑开发实例
+
+已建独立 profile `~/.dsh/profiles/mobile-dev`（从 web 模板初始化，**不影响正在使用的 web profile**），以 `link:` 依赖挂载本目录，端口 3090：
+
+```sh
+tools/dev.sh start      # 启动，等到 /health 可用
+tools/dev.sh status
+tools/dev.sh smoke      # health + capabilities + 405 + 契约样例校验
+tools/dev.sh restart    # 改完源码后重启（软链，无需重装）
+tools/dev.sh stop
+```
+
+来源编辑 → `restart` → `curl` 即可验证，不经过打包。日志在 `/tmp/dsh-mobile-dev.log`。
+
+profile 的挂载行在 `~/.dsh/profiles/mobile-dev/cordis.patch.yml`：
+
+```yaml
+- insert:
+    - id: mobile-gateway
+      name: dsh-mobile-gateway
+      config: { instanceId: dev4001, instanceName: WSL Dev }
+```
+
+## 局域网发现
+
+v2 网关在 **绑定的不是回环地址** 时，自动通过 mDNS 发布 `_dsh-v2._tcp`（旧版 `_dsh-mobile._tcp` 属于上游 0.5.x，不复用，避免两套协议在同一列表里混淆）：
+
+| 记录 | 值 |
+|---|---|
+| PTR | `_dsh-v2._tcp.local` → `<显示名> (<instanceId>)._dsh-v2._tcp.local` |
+| SRV | 上面实例名 → `port=3090`，target `<hostname>-<instanceId>.local` |
+| TXT | `proto=2`、`instance=<instanceId>`、`path=/api/mobile/v2`、`name=<instanceName>` |
+| A / AAAA | target → 绑定的地址 |
+
+广播只有元数据，不含设备凭据或配对票据；配对仍然必须走二维码/配对串。App 只把 `proto=2` 的结果用来预填地址。
+
+配置（profile 的 `cordis.patch.yml`，默认值如下）：
+
+```yaml
+- id: mobile-gateway
+  config:
+    instanceId: dev4001
+    instanceName: WSL Dev
+    discovery: { enabled: true, serviceType: '_dsh-v2._tcp', address: '', ttl: 120 }
+```
+
+`address: ''` 表示用 Web Server 的绑定地址；`ttl` 单位秒，每 60 秒重播一次。绑定 `127.0.0.1` 时只打一条日志、不广播——在回环上发布一个手机连不上的地址没有意义。
+
+开发实例要开发现，绑定 WSL 的局域网地址（同时给 Web 的 Host 检查加白）：
+
+```sh
+DSH_DEV_HOST=192.168.0.101 tools/dev.sh restart
+# 健康检查变成 http://192.168.0.101:3090/api/mobile/v2/health
+```
+
+宿主侧 mDNS 查询验证（无需手机）：
+
+```sh
+node --input-type=module -e "import m from './host-plugin/node_modules/multicast-dns/index.js'; const q=m({loopback:true}); q.on('response',p=>console.log(JSON.stringify(p.answers))); setTimeout(()=>q.query({questions:[{name:'_dsh-v2._tcp.local',type:'PTR'}]}),300); setTimeout(()=>process.exit(),1500)"
+```
+
+## 配对与设备
+
+- 票据存在 `$DSH_HOME/storages/dsh-mobile-gateway/pairing.json`，默认 120s、一次性、绑定 `instanceId`。
+- 设备存在 `$DSH_HOME/storages/dsh-mobile-gateway/devices.json`（0600）：凭据只存 SHA-256，`deviceKey` 必须保留以便逐请求验签。
+- 作用域：`viewer` < `operator` < `admin`；新设备默认 `operator`，终端/写入类能力后续仍需显式开启。
+- 凭据有效期 365 天；过期返回 `credential-expired`，需重新配对。
+- 撤销立即生效：下一请求即 401，已建立的 SSE 在实现后同样关闭。
+
+## 交互卡片
+
+Host 的审批与提问都是 Cordis waterfall，没有「按 id 作答」的接口，因此：
+
+- 只有**手机正在看这个会话**（该会话有打开的 SSE）时，网关才参与作答；否则原样 `next()`，桌面端行为不变。
+- 网关把请求**同时**交给下游（桌面桥），两边都会出现卡片，先答的一方生效；另一边的卡片由 `approval/resolved` / `question/resolved` 关闭。
+- 审批的 `rpcId` / `approvalId` 由网关生成（Host 的审计 id 不对外）；提问优先用工具调用的 `callId` 作 `rpcId`，便于和会话里的调用对上。
+- 重连时 `baseline.data.pendingInteractions` 是唯一可信来源；请求/结算帧是实时帧，没有持久 `seq`，见 `PROTOCOL.md` §2 例外二。
+- 写作用域不足（viewer）能看见卡片但不能作答，返回 403 `scope-denied`。
+- 已知边角：手机先答时，桌面端已弹出的卡片不会立刻消失（Host 没有撤销信号），会一直留到用户点掉或回合结束。
+
+## 消息节点并集
+
+`GET /sessions/{id}/messages` 的 `items` 是消息、上下文与工具节点的并集，用 `kind` 判别：
+
+- `kind: "message"` — 用户/助手文本与推理（`ChatMessage`）。
+- `kind: "context"` — 宿主注入的上下文（`runtime-context`、`time-context`、`skill-catalog` 等，
+  记录里 `source.kind !== "user"` 的 user/message）。节点带 `sourceKind`、可选 `form` 与
+  `text`；客户端应折叠展示，不要当成用户说的话。实时流对应 `context` 帧。
+- `kind: "tool"` — 一次工具调用；`tool/call` 与 `tool/result` 按 `callId` 合并成一张卡（`ToolNode`）。
+  `status` 为 `running` / `ok` / `error`，`arguments` 是解析后的对象，`output` 是结果文本。
+- `title` 由宿主从参数里取一行业务摘要（命令、模式、路径、URL、技能名），客户端缺省时回退到 `name`。
+- 参数中的超长字符串与结果输出都会截断；结果超过 16000 字符时置 `meta.truncated`。
+  `meta` 只保留契约声明的字段（`kind`、`exitCode`、`path`、`additions`、`deletions`、`truncated`），未知 `kind` 归为 `other`。
+- 实时流另发 `tool/call` 与 `tool/result`，客户端按 `callId` 更新同一张卡。
+
+## 后续里程碑
+
+1. 排队变更（`updateQueue`）、steer 队列项
+2. 作用域细化到能力、审计日志
+3. 配对二维码的设置页（client 半）与 LAN 零接触
+4. 缺口检测与 resync 的真机断网验证
+
+## 输入语义
+
+- `auto` 解析为 `queue`：这与 Web 输入框的默认 busy 行为一致；要打断当前回合必须显式发 `steer`。
+- `mode` 回执里的 `sent`/`queued` 依据提交前的 `state().running` 判定，属于尽力而为；落定状态以 SSE 的用户消息为准。
+- `clientMessageId` 直接作为 Host 的 `requestId`，Host 按它去重；同一 id 的重投返回首次结果。
+- 请求体上限 256 KiB，文本上限 100000 字符；超限在到达 Host 前就返回 `invalid-argument`。
+
+## 已知限制
+
+- `instanceId` 尚未持久化，重启会变；生产前必须由配置固定（开发 profile 已固定为 `dev4001`）。
+- `devices.json` 里的 `deviceKey` 是明文（0600）。验签必须用到它；若要求静态加密，需要引入宿主级密钥环。
+- 尚未接入 DSH 的 `remote-access` 主体模型；作用域在 BFF 内自行判定，Host 仍做最终授权。
+- 配对没有限流；LAN 零接触与设置页二维码尚未实现，当前用 `tools/pair.mjs` 签发。
+- 工具卡展示结果文本与 `meta`，但没有实时的 stdout/stderr 增量（Host 没有对应的持久事件）；终端/ diff 的专用渲染由 App 根据 `meta.kind` 与 `output` 决定。
+- 计划、待办、目标等其它卡片尚未进入历史投影；`assistant/attempt` 与失败重试不单独出卡。
+- SSE 的 `assistant/chunk` 与四类交互帧复用当前水位 `seq`，按 `PROTOCOL.md` §2 不参与去重。

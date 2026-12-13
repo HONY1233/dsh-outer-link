@@ -1,0 +1,40 @@
+{
+  "ok": true,
+  "revision": 42,
+  "items": [
+    {
+      "sessionId": "sess_01J8Z3K4M5N6P7Q8R9S0T1U2V3",
+      "title": "修复登录页在 390px 下的溢出",
+      "running": true,
+      "completed": false,
+      "updatedAt": 1765502400000,
+      "cwd": "/home/user/deepseek-harness",
+      "pinned": true,
+      "archived": false,
+      "origin": "web",
+      "agentPreset": "default",
+      "lastMessage": {
+        "role": "assistant",
+        "text": "已定位到 composer 的固定宽度，改成 min() 后不再溢出。",
+        "at": 1765502390000
+      }
+    },
+    {
+      "sessionId": "sess_01J8Z3K4M5N6P7Q8R9S0T1U2V4",
+      "title": "整理移动端契约 v2",
+      "running": false,
+      "completed": true,
+      "updatedAt": 1765416000000,
+      "cwd": "/home/user/DSH",
+      "pinned": false,
+      "archived": false,
+      "origin": "cli",
+      "lastMessage": {
+        "role": "user",
+        "text": "把 P0 端点冻结下来。",
+        "at": 1765415999000
+      }
+    }
+  ],
+  "hasMore": true
+}

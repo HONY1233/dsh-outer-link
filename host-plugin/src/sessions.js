@@ -1,0 +1,972 @@
+/**
+ * Session read routes: list, history page, and the live SSE stream.
+ *
+ * Calls the Host `sessionController` service in process, so the gateway stays a
+ * projection layer rather than a second source of session truth.
+ * @module dsh-mobile-gateway/sessions
+ */
+import { randomBytes } from 'node:crypto'
+
+import { authenticate, reply } from './auth.js'
+import { sendError, sendJson } from './http.js'
+import { readSessionStats } from './stats.js'
+import { handleTerminalRequest, installTerminalCleanup } from './terminals.js'
+import { pendingInteractions, subscribe } from './interactions.js'
+import { foldChunk, foldHistory, foldLiveEntry } from './project.js'
+import { sanitizeSearchQuery } from './model-catalog.js'
+import { readModels } from './models.js'
+import { scopeAllows } from './store.js'
+import e2ee from './vendor/e2ee.cjs'
+import request from './vendor/e2ee-request.cjs'
+
+const { readRawBody } = request
+
+/** Heartbeat cadence required by the contract. */
+const HEARTBEAT_MS = 15_000
+/** List read bound; a stuck Host read must not hold the phone's request open. */
+const READ_TIMEOUT_MS = 15_000
+/** Sealed body bound for text-only writes; attachment writes take the larger cap. */
+const MAX_INPUT_BODY = 256 * 1024
+/** Admission bound; the Host may hold a prompt, but not indefinitely. */
+const PROMPT_TIMEOUT_MS = 60_000
+/** Refuse runaway text before it reaches the Host. */
+const MAX_PROMPT_CHARS = 100_000
+/** Image formats the Host attachment store accepts. */
+const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+/** Images one prompt may carry. */
+const MAX_PROMPT_IMAGES = 8
+/** Longest sealed body accepted for a prompt or upload. */
+const MAX_ATTACHMENT_BODY = 48 * 1024 * 1024
+
+/**
+ * Resolve the Host session controller without making the plugin unloadable when
+ * the profile does not compose it.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @returns {any|null} the service, or null when absent.
+ */
+export function controllerOf(ctx) {
+  try {
+    return ctx.get('sessionController') ?? null
+  } catch {
+    return null
+  }
+}
+
+/** @returns {AbortSignal} read timeout signal. */
+function readSignal() {
+  return AbortSignal.timeout(READ_TIMEOUT_MS)
+}
+
+/**
+ * Project one Host summary into a contract session row.
+ * @param {any} summary - Host session summary.
+ * @returns {object} contract row.
+ */
+function summaryRow(summary) {
+  const title = summary?.projections?.values?.title
+  return {
+    sessionId: summary.sessionId,
+    title: typeof title === 'string' ? title : '',
+    running: summary.running === true,
+    blank: summary.blank === true,
+    updatedAt: summary.updatedAt,
+    ...(typeof summary.cwd === 'string' ? { cwd: summary.cwd } : {}),
+    ...(typeof summary.origin === 'string' ? { origin: summary.origin } : {}),
+    ...(typeof summary.agentPreset === 'string' ? { agentPreset: summary.agentPreset } : {}),
+  }
+}
+
+/**
+ * List sessions.
+ * @param {any} controller - Host session controller.
+ * @param {AbortSignal} signal - read bound.
+ * @returns {Promise<object[]>} contract rows.
+ */
+export async function listSessions(controller, signal = readSignal()) {
+  const value = await controller.list({}, signal)
+  const items = Array.isArray(value?.items) ? value.items : []
+  return items.map(summaryRow)
+}
+
+/**
+ * Read one message page.
+ * @param {any} controller - Host session controller.
+ * @param {string} sessionId - target session.
+ * @param {{ beforeSeq?: number, afterSeq?: number, limit: number }} query - paging request.
+ * @param {AbortSignal} signal - read bound.
+ * @returns {Promise<object>} contract page.
+ */
+export async function readMessages(controller, sessionId, { beforeSeq, afterSeq, limit }, signal = readSignal()) {
+  const request = {
+    address: { kind: 'session', sessionId },
+    maxMessages: limit,
+    ...(beforeSeq === undefined ? {} : { beforeSeq }),
+  }
+  const page = await controller.page(request, signal)
+  const folded = foldHistory(page.records ?? [], page.cursor)
+  let items = folded.items
+  let resyncRequired = false
+  if (afterSeq !== undefined) {
+    items = items.filter((item) => item.seq > afterSeq)
+    if (page.hasMore && (folded.oldestSeq === undefined || folded.oldestSeq > afterSeq + 1)) {
+      resyncRequired = true
+    }
+  }
+  return {
+    ok: true,
+    items,
+    hasMore: page.hasMore === true,
+    lastSeq: page.cursor,
+    ...(folded.oldestSeq === undefined ? {} : { oldestSeq: folded.oldestSeq }),
+    resyncRequired,
+  }
+}
+
+/**
+ * Map a Host failure onto the contract's error vocabulary.
+ *
+ * `RemoteError` is identified structurally (`code` + `isDSHRemoteError`) so the
+ * gateway does not depend on a specific Harness package instance.
+ * @param {unknown} error - failure thrown by the Host service.
+ * @returns {{ status: number, code: string, message: string, retryable?: boolean, details?: object }} contract failure.
+ */
+function hostFailure(error) {
+  const hostCode = error !== null && typeof error === 'object' && typeof error.code === 'string' ? error.code : ''
+  const message = error instanceof Error ? error.message : '宿主拒绝了这次请求'
+  if (hostCode === 'session/not-found') {
+    return { status: 404, code: 'not-found', message: '会话不存在' }
+  }
+  if (hostCode === 'session/agent-busy' || hostCode === 'session/steer-unavailable' || hostCode === 'session/queue-item-not-found') {
+    return {
+      status: 409,
+      code: 'invalid-argument',
+      message: '会话当前无法接受这条输入，请稍后重试',
+      retryable: true,
+      details: { reason: hostCode },
+    }
+  }
+  if (hostCode === 'session/attachment-invalid' || hostCode === 'gateway/bad-request') {
+    return { status: 400, code: 'invalid-argument', message, details: { reason: hostCode } }
+  }
+  if (hostCode === 'models-unavailable') {
+    return { status: 503, code: 'host-error', message, retryable: false, details: { reason: hostCode } }
+  }
+  if (hostCode === 'attachment-unavailable') {
+    return { status: 503, code: 'host-error', message, retryable: false, details: { reason: hostCode } }
+  }
+  if (hostCode === 'model-unavailable' || hostCode === 'session/model-unavailable') {
+    return { status: 400, code: 'invalid-argument', message, details: { reason: hostCode } }
+  }
+  return {
+    status: 503,
+    code: 'host-error',
+    message,
+    retryable: true,
+    ...(hostCode === '' ? {} : { details: { reason: hostCode } }),
+  }
+}
+
+/**
+ * Ask the Host whether a turn is running.
+ * @param {any} controller - Host session controller.
+ * @param {string} sessionId - target session.
+ * @returns {Promise<boolean|undefined>} running flag, or undefined when unknown.
+ */
+async function runningOf(controller, sessionId) {
+  try {
+    const state = await controller.state({ sessionId }, readSignal())
+    return typeof state?.running === 'boolean' ? state.running : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Decoded length of a canonical base64 string, or -1 when it is not canonical.
+ * @param {string} data - base64 text.
+ * @returns {number} decoded byte count, or -1.
+ */
+function base64Bytes(data) {
+  if (data.length === 0 || data.length % 4 !== 0) return -1
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return -1
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0
+  return (data.length / 4) * 3 - padding
+}
+
+/**
+ * Validate one prompt body from the contract vocabulary: text, inline images,
+ * and file receipts staged by `/upload`.
+ * @param {unknown} body - decrypted request body.
+ * @param {{ maxAttachmentBytes?: number }} [options] - deployment attachment bound.
+ * @returns {{ ok: true, request: { content: object[], clientMessageId: string, mode: 'auto'|'queue'|'steer' } }
+ *          | { ok: false, message: string }} parsed request or a validation message.
+ */
+export function parsePrompt(body, options = {}) {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, message: '请求体必须是 JSON 对象' }
+  }
+  const maxAttachmentBytes = Number.isSafeInteger(options.maxAttachmentBytes) && options.maxAttachmentBytes > 0
+    ? options.maxAttachmentBytes
+    : 26_214_400
+  const clientMessageId = body.clientMessageId
+  if (typeof clientMessageId !== 'string' || clientMessageId === '' || clientMessageId.length > 64) {
+    return { ok: false, message: 'clientMessageId 必须是 1–64 个字符' }
+  }
+  const mode = body.mode ?? 'auto'
+  if (mode !== 'auto' && mode !== 'queue' && mode !== 'steer') {
+    return { ok: false, message: 'mode 必须是 auto / queue / steer' }
+  }
+  if (!Array.isArray(body.content) || body.content.length === 0) {
+    return { ok: false, message: 'content 至少要有一个文本块' }
+  }
+  const content = []
+  let chars = 0
+  let images = 0
+  let attachmentBytes = 0
+  for (const part of body.content) {
+    if (part === null || typeof part !== 'object') {
+      return { ok: false, message: 'content 里有无效的块' }
+    }
+    if (part.type === 'text') {
+      if (typeof part.text !== 'string') return { ok: false, message: '文本块缺少 text' }
+      chars += part.text.length
+      if (chars > MAX_PROMPT_CHARS) return { ok: false, message: `文本超过 ${MAX_PROMPT_CHARS} 字符上限` }
+      content.push({ type: 'text', text: part.text })
+      continue
+    }
+    if (part.type === 'image') {
+      if (!IMAGE_MEDIA_TYPES.has(part.mediaType)) {
+        return { ok: false, message: '图片必须是 png / jpeg / webp / gif' }
+      }
+      if (typeof part.data !== 'string') return { ok: false, message: '图片块缺少 data' }
+      const bytes = base64Bytes(part.data)
+      if (bytes < 0) return { ok: false, message: '图片 data 不是合法 base64' }
+      if (bytes > maxAttachmentBytes) {
+        return { ok: false, message: `单张图片超过 ${maxAttachmentBytes} 字节上限` }
+      }
+      images += 1
+      if (images > MAX_PROMPT_IMAGES) return { ok: false, message: `一条消息最多 ${MAX_PROMPT_IMAGES} 张图片` }
+      attachmentBytes += bytes
+      if (attachmentBytes > maxAttachmentBytes) {
+        return { ok: false, message: `附件合计超过 ${maxAttachmentBytes} 字节上限` }
+      }
+      content.push({
+        type: 'image',
+        mediaType: part.mediaType,
+        data: part.data,
+        ...(typeof part.name === 'string' && part.name !== '' ? { name: part.name.slice(0, 255) } : {}),
+      })
+      continue
+    }
+    if (part.type === 'file') {
+      if (typeof part.receiptId !== 'string' || part.receiptId === '' || part.receiptId.length > 128) {
+        return { ok: false, message: '文件块需要 1–128 字符的 receiptId' }
+      }
+      content.push({ type: 'file', receiptId: part.receiptId })
+      continue
+    }
+    return { ok: false, message: 'content 只支持 text / image / file 块' }
+  }
+  return { ok: true, request: { content, clientMessageId, mode } }
+}
+
+/**
+ * Admit one prompt into the Host session.
+ *
+ * The contract's `auto` resolves to `queue`: that is the Web composer's default
+ * busy behavior, and steering stays an explicit client choice.
+ * @param {any} controller - Host session controller.
+ * @param {string} sessionId - target session.
+ * @param {{ content: { type: 'text', text: string }[], clientMessageId: string, mode: 'auto'|'queue'|'steer' }} input - parsed request.
+ * @param {AbortSignal} [signal] - admission bound.
+ * @returns {Promise<{ ok: true, mode: 'sent'|'queued'|'steered' }>} contract receipt.
+ */
+export async function promptSession(controller, sessionId, input, signal = AbortSignal.timeout(PROMPT_TIMEOUT_MS)) {
+  const running = await runningOf(controller, sessionId)
+  const mode = input.mode === 'steer' ? 'steer' : 'queue'
+  await controller.prompt({
+    requestId: input.clientMessageId,
+    sessionId,
+    mode,
+    content: input.content,
+  }, signal)
+  return {
+    ok: true,
+    mode: mode === 'steer' ? 'steered' : running === true ? 'queued' : 'sent',
+  }
+}
+
+/**
+ * Cancel the running turn, if any.
+ * @param {any} controller - Host session controller.
+ * @param {string} sessionId - target session.
+ * @returns {Promise<{ ok: true, cancelled: boolean }>} contract receipt.
+ */
+export async function cancelSession(controller, sessionId) {
+  const running = await runningOf(controller, sessionId)
+  controller.cancel({ sessionId })
+  return { ok: true, cancelled: running === true }
+}
+
+/**
+ * Resolve one optional Host service.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {string} name - service name.
+ * @returns {any|null} the service, or null.
+ */
+function serviceOf(ctx, name) {
+  try {
+    return ctx.get(name) ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Stage one verbatim file upload under a session.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {string} sessionId - receiving session.
+ * @param {unknown} body - decrypted `{ name?, data }` body.
+ * @param {number} maxBytes - decoded byte cap.
+ * @returns {Promise<{ ok: true, value: object } | { ok: false, status: number, code: string, message: string }>} staged receipt or a refusal.
+ */
+async function uploadFile(ctx, sessionId, body, maxBytes) {
+  const data = body !== null && typeof body === 'object' ? body.data : undefined
+  if (typeof data !== 'string' || data === '') {
+    return { ok: false, status: 400, code: 'invalid-argument', message: '需要 base64 的 data' }
+  }
+  const bytes = base64Bytes(data)
+  if (bytes < 0) return { ok: false, status: 400, code: 'invalid-argument', message: 'data 不是合法 base64' }
+  if (bytes > maxBytes) {
+    return { ok: false, status: 413, code: 'invalid-argument', message: `文件超过 ${maxBytes} 字节上限` }
+  }
+  const uploads = serviceOf(ctx, 'fileUploads')
+  if (uploads === null || typeof uploads.uploadStream !== 'function') {
+    return { ok: false, status: 503, code: 'host-error', message: '宿主没有加载文件上传服务' }
+  }
+  const name = typeof body.name === 'string' && body.name !== '' ? body.name.slice(0, 255) : undefined
+  const value = await uploads.uploadStream({
+    sessionId,
+    data: [Buffer.from(data, 'base64')],
+    ...(name === undefined ? {} : { name }),
+  })
+  return {
+    ok: true,
+    value: {
+      ok: true,
+      receiptId: String(value.receiptId),
+      ...(value.file === undefined ? {} : { file: value.file }),
+    },
+  }
+}
+
+/**
+ * Read one durable image reference back as base64 for history rendering.
+ * @param {any} controller - Host session controller.
+ * @param {string} sessionId - owning session.
+ * @param {unknown} body - decrypted image reference.
+ * @returns {Promise<{ ok: true, attachment: object, data: string } | { ok: false, message: string }>} bytes or a refusal.
+ */
+async function readAttachment(controller, sessionId, body) {
+  const attachment = body !== null && typeof body === 'object' ? body.attachment : undefined
+  if (attachment === null || typeof attachment !== 'object' || Array.isArray(attachment)) {
+    return { ok: false, message: '需要 attachment' }
+  }
+  const { attachmentId, mediaType, bytes, width, height } = attachment
+  if (typeof attachmentId !== 'string' || attachmentId === '' || attachmentId.length > 128) {
+    return { ok: false, message: 'attachmentId 无效' }
+  }
+  if (!IMAGE_MEDIA_TYPES.has(mediaType)) return { ok: false, message: 'mediaType 无效' }
+  if (!Number.isSafeInteger(bytes) || bytes <= 0) return { ok: false, message: 'bytes 无效' }
+  if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
+    return { ok: false, message: 'width/height 无效' }
+  }
+  if (typeof controller.attachment !== 'function') {
+    const error = new Error('宿主没有加载附件服务')
+    error.code = 'attachment-unavailable'
+    throw error
+  }
+  const reference = {
+    attachmentId,
+    mediaType,
+    bytes,
+    width,
+    height,
+    ...(typeof attachment.name === 'string' ? { name: attachment.name.slice(0, 255) } : {}),
+    ...(attachment.originalDimensions !== null && typeof attachment.originalDimensions === 'object'
+      ? { originalDimensions: { width: attachment.originalDimensions.width, height: attachment.originalDimensions.height } }
+      : {}),
+  }
+  const value = await controller.attachment({ sessionId, attachment: reference })
+  return {
+    ok: true,
+    attachment: value?.attachment ?? reference,
+    data: typeof value?.data === 'string' ? value.data : '',
+  }
+}
+
+/**
+ * Rename one session. The Host normalizes the title and returns the accepted
+ * value plus the event sequence that carries the change.
+ * @param {any} controller - Host session controller.
+ * @param {string} sessionId - target session.
+ * @param {string} title - proposed title.
+ * @returns {Promise<{ ok: true, title: string, seq: number }>} contract receipt.
+ */
+async function renameSession(controller, sessionId, title) {
+  const value = await controller.rename({ sessionId, title })
+  return {
+    ok: true,
+    title: typeof value?.title === 'string' ? value.title : title,
+    seq: Number.isSafeInteger(value?.seq) ? value.seq : 0,
+  }
+}
+
+/**
+ * Search visible session content through the Host. Titles and workspace names
+ * are local metadata and stay on the phone; only message hits travel.
+ * @param {any} controller - Host session controller.
+ * @param {string} query - sanitized query.
+ * @param {AbortSignal} signal - read bound.
+ * @returns {Promise<{ ok: true, items: { sessionId: string, snippet: string }[], hasMore: boolean }>} contract page.
+ */
+async function searchSessions(controller, query, signal = readSignal()) {
+  const value = await controller.search({ query }, signal)
+  const items = (Array.isArray(value?.items) ? value.items : [])
+    .filter((item) => item !== null && typeof item === 'object' && typeof item.sessionId === 'string' && item.sessionId !== '')
+    .map((item) => ({
+      sessionId: item.sessionId,
+      snippet: typeof item.snippet === 'string' ? item.snippet : '',
+    }))
+  return { ok: true, items, hasMore: value?.hasMore === true }
+}
+
+/**
+ * Read the per-session model catalog. Old hosts answer through apiProxy; 0.2.3
+ * hosts serve the catalog through typertGateway (see models.js).
+ * @param {object} ctx - plugin context.
+ * @param {string} sessionId - target session.
+ * @returns {Promise<object>} contract model fields.
+ */
+async function sessionModels(ctx, sessionId) {
+  return readModels(ctx, sessionId)
+}
+
+/**
+ * Select the model for one session only; the Host persists the default in the
+ * background. Unknown shapes are rejected before touching the Host.
+ * @param {any} controller - Host session controller.
+ * @param {string} sessionId - target session.
+ * @param {object} body - decrypted request body.
+ * @returns {Promise<{ ok: true, selected: object } | { ok: false, message: string }>} receipt or validation failure.
+ */
+async function selectModel(controller, sessionId, body) {
+  const provider = typeof body?.provider === 'string' ? body.provider.trim() : ''
+  const model = typeof body?.model === 'string' ? body.model.trim() : ''
+  if (provider === '' || model === '' || provider.length > 256 || model.length > 512) {
+    return { ok: false, message: '需要 { provider, model }' }
+  }
+  const reasoningEffort = typeof body?.reasoningEffort === 'string' ? body.reasoningEffort.trim() : ''
+  const request = {
+    sessionId,
+    provider,
+    model,
+    ...(reasoningEffort === '' ? {} : { reasoningEffort }),
+  }
+  const value = await controller.selectModel(request)
+  const selected = value?.selected
+  return {
+    ok: true,
+    selected: selected !== null && typeof selected === 'object' ? selected : request,
+  }
+}
+
+/**
+ * Seal one SSE frame.
+ * @param {Buffer} downKey - response key.
+ * @param {{ path: string, ts: number, nonce: string }} binding - AAD binding of the opening request.
+ * @param {number} frameSeq - 1-based frame counter.
+ * @param {object} event - logical frame.
+ * @returns {{ id: string, data: string }} SSE fields.
+ */
+function sealFrame(downKey, binding, frameSeq, event) {
+  const sealed = e2ee.sealWithNonce(
+    downKey,
+    randomBytes(12),
+    Buffer.from(JSON.stringify(event), 'utf8'),
+    e2ee.sseAad(binding.path, binding.ts, binding.nonce, frameSeq),
+  )
+  const body = Buffer.from(sealed)
+  const wire = {
+    v: 2,
+    n: body.subarray(0, e2ee.NONCE_BYTES).toString('base64url'),
+    c: body.subarray(e2ee.NONCE_BYTES).toString('base64'),
+  }
+  return {
+    id: typeof event.seq === 'number' ? String(event.seq) : '',
+    data: JSON.stringify(wire),
+  }
+}
+
+/**
+ * Serve one live session stream.
+ * @param {any} controller - Host session controller.
+ * @param {import('node:http').IncomingMessage} req - opening request.
+ * @param {import('node:http').ServerResponse} res - response to own.
+ * @param {{ keys: object, request: { ts: number, nonce: string } }} auth - authenticated request.
+ * @param {string} sessionId - target session.
+ * @param {string} path - signed request path.
+ * @returns {Promise<void>} resolves when the stream closes.
+ */
+export async function streamSession(controller, req, res, auth, sessionId, path) {
+  const abort = new AbortController()
+  req.on('close', () => abort.abort())
+  const binding = { path, ts: auth.request.ts, nonce: auth.request.nonce }
+  const downKey = auth.keys.down
+  let frameSeq = 0
+  let lastSeq = 0
+
+  const write = (event) => {
+    frameSeq += 1
+    const { id, data } = sealFrame(downKey, binding, frameSeq, event)
+    res.write(`${id === '' ? '' : `id: ${id}\n`}event: message\ndata: ${data}\n\n`)
+  }
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-store, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  })
+
+  let state
+  try {
+    state = await controller.state({ sessionId }, abort.signal)
+    lastSeq = state.cursor
+  } catch {
+    state = undefined
+  }
+
+  // Snapshot and subscribe in the same tick, so an interaction that starts
+  // afterwards is always queued behind the baseline instead of arriving before it.
+  const pendingNow = pendingInteractions(sessionId)
+  const queued = []
+  let live = false
+  const unsubscribe = subscribe(sessionId, (frame) => {
+    if (live) write({ ...frame, seq: lastSeq })
+    else queued.push(frame)
+  })
+
+  write({
+    type: 'baseline',
+    seq: lastSeq,
+    time: Date.now(),
+    data: {
+      lastSeq,
+      running: state?.running === true,
+      status: state?.running === true ? 'running' : 'idle',
+      pendingInteractions: pendingNow,
+    },
+  })
+
+  live = true
+  for (const frame of queued.splice(0)) write({ ...frame, seq: lastSeq })
+
+  const heartbeat = setInterval(() => {
+    if (abort.signal.aborted) return
+    write({ type: 'session/heartbeat', time: Date.now(), data: {} })
+  }, HEARTBEAT_MS)
+
+  try {
+    const frames = controller.follow({
+      address: { kind: 'session', sessionId },
+      activate: true,
+      assistantStream: true,
+    }, abort.signal)
+    for await (const frame of frames) {
+      if (abort.signal.aborted) break
+      if (frame.type === 'snapshot') {
+        lastSeq = Math.max(lastSeq, frame.cursor)
+        continue
+      }
+      if (frame.type === 'assistant-stream') {
+        const delta = foldChunk(frame.frame)
+        if (delta === null) continue
+        write({
+          type: 'assistant/chunk',
+          seq: lastSeq,
+          time: frame.frame.type === 'chunk' ? frame.frame.time : Date.now(),
+          data: {
+            ...delta,
+            ...(typeof frame.frame.turn === 'number' ? { turn: frame.frame.turn } : {}),
+            ...(typeof frame.frame.step === 'number' ? { step: frame.frame.step } : {}),
+          },
+        })
+        continue
+      }
+      const event = foldLiveEntry(frame)
+      if (event === null) continue
+      lastSeq = Math.max(lastSeq, event.seq)
+      write(event)
+    }
+  } catch (error) {
+    if (!abort.signal.aborted) {
+      write({
+        type: 'error',
+        time: Date.now(),
+        data: {
+          code: 'host-error',
+          message: error instanceof Error ? error.message : 'stream failed',
+          retryable: true,
+        },
+      })
+    }
+  } finally {
+    clearInterval(heartbeat)
+    unsubscribe()
+    res.end()
+  }
+}
+
+/**
+ * Parse a positive integer query parameter.
+ * @param {URL} url - request URL.
+ * @param {string} name - parameter name.
+ * @param {number} [max] - upper bound.
+ * @returns {number|undefined} parsed value.
+ */
+function intParam(url, name, max) {
+  const raw = url.searchParams.get(name)
+  if (raw === null || raw === '') return undefined
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value < 0 || (max !== undefined && value > max)) {
+    throw new Error(`invalid ${name}`)
+  }
+  return value
+}
+
+/**
+ * Create one ordinary session. Placement is either a workspace id or a cwd;
+ * both are optional and fall back to the Host default.
+ * @param {any} controller - Host session controller.
+ * @param {object} body - decrypted request body.
+ * @returns {Promise<object>} contract create response.
+ */
+async function createSession(controller, body) {
+  const request = {}
+  if (typeof body?.workspaceId === 'string' && body.workspaceId !== '') request.workspaceId = body.workspaceId
+  if (typeof body?.cwd === 'string' && body.cwd !== '') request.cwd = body.cwd
+  if (typeof body?.agentPreset === 'string' && body.agentPreset !== '') request.agentPreset = body.agentPreset
+  const created = await controller.create(request)
+  return {
+    ok: true,
+    sessionId: created.sessionId,
+    ...(created.agentPreset === undefined ? {} : { agentPreset: created.agentPreset }),
+  }
+}
+
+/**
+ * Register the session routes on the Host web server.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {{ basePath: string }} config - route configuration.
+ * @returns {void}
+ */
+export function registerSessionRoutes(ctx, config) {
+  const base = config.basePath
+  const attachmentBytes = Number.isSafeInteger(config.limits?.attachmentBytes) && config.limits.attachmentBytes > 0
+    ? config.limits.attachmentBytes
+    : 26_214_400
+
+  const route = async (req, res) => {
+    const controller = controllerOf(ctx)
+    if (controller === null) {
+      sendError(res, 503, 'host-error', '宿主没有加载会话服务', { retryable: false })
+      return
+    }
+    const url = new URL(req.url ?? '/', 'http://gateway.invalid')
+    const suffix = url.pathname.slice(`${base}/sessions`.length)
+
+    // A sealed body must be verified over its exact wire bytes, so reads and
+    // writes take different paths through authentication.
+    let raw
+    if (req.method === 'POST') {
+      const carryingAttachment = /\/(prompt|upload)$/.test(suffix)
+      try {
+        raw = await readRawBody(req, carryingAttachment ? MAX_ATTACHMENT_BODY : MAX_INPUT_BODY)
+      } catch {
+        sendError(res, 413, 'invalid-argument', '请求体过大')
+        return
+      }
+    }
+    const auth = authenticate(req, raw)
+    if (!auth.ok) {
+      sendError(res, auth.status, auth.code, auth.message)
+      return
+    }
+
+    if (suffix === '' || suffix === '/') {
+      if (req.method === 'POST') {
+        // Creating a session starts a new agent, so it stays an admin ability.
+        if (!scopeAllows(auth.device, 'admin')) {
+          sendError(res, 403, 'scope-denied', '需要管理员设备才能新建会话')
+          return
+        }
+        try {
+          reply(req, res, auth, await createSession(controller, auth.body), sendJson)
+        } catch (error) {
+          const failure = hostFailure(error)
+          sendError(res, failure.status, failure.code, failure.message, {
+            ...(failure.retryable === undefined ? {} : { retryable: failure.retryable }),
+            ...(failure.details === undefined ? {} : { details: failure.details }),
+          })
+        }
+        return
+      }
+      if (req.method !== 'GET') {
+        sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'GET, POST' } })
+        return
+      }
+      const items = await listSessions(controller)
+      reply(req, res, auth, { ok: true, items, hasMore: false }, sendJson)
+      return
+    }
+
+    if (suffix === '/search') {
+      if (req.method !== 'GET') {
+        sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'GET' } })
+        return
+      }
+      const query = sanitizeSearchQuery(url.searchParams.get('q') ?? url.searchParams.get('query') ?? '')
+      if (query === '') {
+        sendError(res, 400, 'invalid-argument', '缺少 q')
+        return
+      }
+      try {
+        reply(req, res, auth, await searchSessions(controller, query), sendJson)
+      } catch (error) {
+        const failure = hostFailure(error)
+        sendError(res, failure.status, failure.code, failure.message, {
+          ...(failure.retryable === undefined ? {} : { retryable: failure.retryable }),
+          ...(failure.details === undefined ? {} : { details: failure.details }),
+        })
+      }
+      return
+    }
+
+    const match = /^\/([A-Za-z0-9_-]+)(\/messages|\/stream|\/prompt|\/cancel|\/stop|\/rename|\/models|\/model|\/upload|\/attachment|\/stats|\/terminals(?:\/([A-Za-z0-9_-]+)(\/input|\/output)?)?)?$/.exec(suffix)
+    if (!match) {
+      sendError(res, 404, 'not-found', '会话不存在')
+      return
+    }
+    const sessionId = match[1]
+    const action = match[2]
+
+    if (action?.startsWith('/terminals') === true) {
+      if (!scopeAllows(auth.device, 'admin')) {
+        sendError(res, 403, 'scope-denied', '需要管理员设备才能使用终端')
+        return
+      }
+      try {
+        await handleTerminalRequest(
+          ctx,
+          controller,
+          auth,
+          sessionId,
+          match[3] ?? '',
+          match[4] === undefined ? null : match[4].slice(1),
+          req,
+          res,
+          reply,
+          sendJson,
+          url,
+        )
+      } catch (error) {
+        sendError(
+          res,
+          Number.isInteger(error?.status) ? error.status : 503,
+          typeof error?.code === 'string' ? error.code : 'terminal-error',
+          error instanceof Error ? error.message : '终端请求失败',
+          Number.isInteger(error?.status) ? {} : { retryable: true },
+        )
+      }
+      return
+    }
+
+    if (action === '/stats') {
+      if (req.method !== 'GET') {
+        sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'GET' } })
+        return
+      }
+      try {
+        reply(req, res, auth, await readSessionStats(ctx, sessionId), sendJson)
+      } catch (error) {
+        const failure = hostFailure(error)
+        sendError(res, failure.status, failure.code, failure.message, {
+          ...(failure.retryable === undefined ? {} : { retryable: failure.retryable }),
+          ...(failure.details === undefined ? {} : { details: failure.details }),
+        })
+      }
+      return
+    }
+
+    if (action === '/models') {
+      if (req.method !== 'GET') {
+        sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'GET' } })
+        return
+      }
+      try {
+        reply(req, res, auth, { ok: true, ...(await sessionModels(ctx, sessionId)) }, sendJson)
+      } catch (error) {
+        const failure = hostFailure(error)
+        sendError(res, failure.status, failure.code, failure.message, {
+          ...(failure.retryable === undefined ? {} : { retryable: failure.retryable }),
+          ...(failure.details === undefined ? {} : { details: failure.details }),
+        })
+      }
+      return
+    }
+
+    if (action === '/attachment') {
+      if (req.method !== 'POST') {
+        sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'POST' } })
+        return
+      }
+      try {
+        const value = await readAttachment(controller, sessionId, auth.body)
+        if (!value.ok) {
+          sendError(res, 400, 'invalid-argument', value.message)
+          return
+        }
+        reply(req, res, auth, value, sendJson)
+      } catch (error) {
+        const failure = hostFailure(error)
+        sendError(res, failure.status, failure.code, failure.message, {
+          ...(failure.retryable === undefined ? {} : { retryable: failure.retryable }),
+          ...(failure.details === undefined ? {} : { details: failure.details }),
+        })
+      }
+      return
+    }
+
+    if (action === '/prompt' || action === '/cancel' || action === '/stop'
+      || action === '/rename' || action === '/model' || action === '/upload') {
+      if (req.method !== 'POST') {
+        sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'POST' } })
+        return
+      }
+      if (!scopeAllows(auth.device, 'operator')) {
+        sendError(res, 403, 'scope-denied', '这台设备只能查看，不能操作会话')
+        return
+      }
+      try {
+        if (action === '/cancel' || action === '/stop') {
+          const receipt = await cancelSession(controller, sessionId)
+          reply(req, res, auth, action === '/stop' ? { ...receipt, accepted: true } : receipt, sendJson)
+          return
+        }
+        if (action === '/rename') {
+          const title = typeof auth.body?.title === 'string' ? auth.body.title.trim() : ''
+          if (title === '') {
+            sendError(res, 400, 'invalid-argument', '需要非空的 title')
+            return
+          }
+          reply(req, res, auth, await renameSession(controller, sessionId, title), sendJson)
+          return
+        }
+        if (action === '/model') {
+          const selected = await selectModel(controller, sessionId, auth.body)
+          if (!selected.ok) {
+            sendError(res, 400, 'invalid-argument', selected.message)
+            return
+          }
+          reply(req, res, auth, selected, sendJson)
+          return
+        }
+        if (action === '/upload') {
+          const uploaded = await uploadFile(ctx, sessionId, auth.body, attachmentBytes)
+          if (!uploaded.ok) {
+            sendError(res, uploaded.status, uploaded.code, uploaded.message)
+            return
+          }
+          reply(req, res, auth, uploaded.value, sendJson)
+          return
+        }
+        const parsed = parsePrompt(auth.body, { maxAttachmentBytes: attachmentBytes })
+        if (!parsed.ok) {
+          sendError(res, 400, 'invalid-argument', parsed.message)
+          return
+        }
+        reply(req, res, auth, await promptSession(controller, sessionId, parsed.request), sendJson)
+      } catch (error) {
+        const failure = hostFailure(error)
+        sendError(res, failure.status, failure.code, failure.message, {
+          ...(failure.retryable === undefined ? {} : { retryable: failure.retryable }),
+          ...(failure.details === undefined ? {} : { details: failure.details }),
+        })
+      }
+      return
+    }
+
+    if (req.method !== 'GET') {
+      sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'GET' } })
+      return
+    }
+
+    if (action === undefined) {
+      const items = await listSessions(controller)
+      const summary = items.find((item) => item.sessionId === sessionId)
+      if (summary === undefined) {
+        sendError(res, 404, 'not-found', '会话不存在')
+        return
+      }
+      let lastSeq = 0
+      try {
+        const state = await controller.state({ sessionId }, readSignal())
+        lastSeq = state.cursor
+      } catch {
+        // A missing live state leaves the summary usable with an unknown cursor.
+      }
+      reply(req, res, auth, { ok: true, ...summary, lastSeq }, sendJson)
+      return
+    }
+
+    if (action === '/messages') {
+      let limit
+      let beforeSeq
+      let afterSeq
+      try {
+        limit = intParam(url, 'limit', 100) ?? 50
+        beforeSeq = intParam(url, 'before')
+        afterSeq = intParam(url, 'after')
+      } catch (error) {
+        sendError(res, 400, 'invalid-argument', error instanceof Error ? error.message : 'invalid query')
+        return
+      }
+      const page = await readMessages(controller, sessionId, { beforeSeq, afterSeq, limit })
+      reply(req, res, auth, page, sendJson)
+      return
+    }
+
+    await streamSession(controller, req, res, auth, sessionId, url.pathname)
+  }
+
+  const sessions = async (req, res) => {
+    try {
+      await route(req, res)
+    } catch (error) {
+      if (res.headersSent !== true) {
+        sendError(res, 503, 'host-error', error instanceof Error ? error.message : '会话请求失败', { retryable: true })
+      } else {
+        res.end()
+      }
+    }
+  }
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'prefix',
+    path: `${base}/sessions`,
+    auth: 'anonymous',
+    handler: sessions,
+  }))
+  installTerminalCleanup(ctx)
+}

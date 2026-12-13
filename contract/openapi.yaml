@@ -1,0 +1,1810 @@
+openapi: 3.1.0
+info:
+  title: DSH Mobile API
+  version: 2.0.0-draft
+  summary: Host 内移动网关对 Android App 的稳定契约（P0 面）
+  description: |
+    这里描述的是**解密后的逻辑 JSON**。线上请求体、响应体与 SSE 帧都是应用层信封，
+    加密、签名、AAD、幂等与时钟规则见 `PROTOCOL.md`；事件结构见 `events.schema.json`。
+
+    只定义 P0 面；P1/P2 路径见 `PROTOCOL.md` §7。实现必须满足 `PROTOCOL.md` §4 的错误模型。
+  contact:
+    name: DSH Mobile
+x-contract-date: "2026-12-12"
+x-wire-envelope: v2
+servers:
+  - url: https://{host}:{port}/api/mobile/v2
+    variables:
+      host:
+        default: 127.0.0.1
+      port:
+        default: "3080"
+security:
+  - deviceCredential: []
+paths:
+  /health:
+    get:
+      summary: 探活
+      security: []
+      x-stage: P0
+      responses:
+        "200":
+          description: 服务可用
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+
+  /capabilities:
+    get:
+      summary: 能力与版本协商
+      description: 公开端点。App 启动、重连、回前台时读取；按 `features` 取交集决定 UI。
+      security: []
+      x-stage: P0
+      responses:
+        "200":
+          description: 当前宿主能力
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Capabilities" }
+
+  /pair/claim:
+    post:
+      summary: 用一次性票据完成配对
+      description: |
+        请求与回包都用 `pairKey` 加密，AAD 为 `pair|v2|<instanceId>`。见 `PROTOCOL.md` §3.1。
+        配对成功后回包明文含 `token`、`deviceId`、`credentialExpiresAt`、`serverTime`、`lanUrls?`。
+      security: []
+      x-stage: P0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PairClaimRequest" }
+      responses:
+        "200":
+          description: 配对成功（密文回包）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SealedResponse" }
+        "400":
+          description: 过期二维码或已停用的手输码
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: 配对失败（统一文案，不区分细节）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: 尝试过于频繁
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /pair/request:
+    post:
+      summary: 发起局域网零接触配对请求
+      description: 默认关闭；开启后仅在局域网可用，必须由宿主 owner 确认。
+      security: []
+      x-stage: P1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ticket, device]
+              properties:
+                ticket: { type: string, description: "base64url(32 字节)" }
+                device: { $ref: "#/components/schemas/DeviceInfo" }
+      responses:
+        "200":
+          description: 已登记，等待宿主确认
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requestId, code, expiresAt]
+                properties:
+                  requestId: { type: string }
+                  code: { type: string, description: "宿主设置页显示的比对码" }
+                  expiresAt: { type: integer, format: int64 }
+        "429":
+          description: 请求过于频繁
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /pair/status:
+    get:
+      summary: 查询零接触配对状态
+      security: []
+      x-stage: P1
+      parameters:
+        - name: requestId
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: 当前状态；approved 时带 sealed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairStatus" }
+
+  /pair/cancel:
+    post:
+      summary: 撤回未决的零接触配对
+      security: []
+      x-stage: P1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestId]
+              properties:
+                requestId: { type: string }
+      responses:
+        "200":
+          description: 已撤回
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+
+  /devices:
+    get:
+      summary: 列出已配对设备
+      x-stage: P0
+      responses:
+        "200":
+          description: 设备列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, items]
+                properties:
+                  ok: { type: boolean, const: true }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Device" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /devices/{deviceId}:
+    parameters:
+      - name: deviceId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      summary: 修改设备名或作用域
+      x-stage: P0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 64 }
+                scope: { $ref: "#/components/schemas/DeviceScope" }
+      responses:
+        "200":
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, device]
+                properties:
+                  ok: { type: boolean, const: true }
+                  device: { $ref: "#/components/schemas/Device" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      summary: 撤销设备
+      description: 立即失效该设备凭据；已建立的 SSE 在下一帧前关闭。
+      x-stage: P0
+      responses:
+        "200":
+          description: 已撤销
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /workspaces:
+    get:
+      summary: 列出宿主注册的工作区
+      description: |
+        只返回宿主已经注册的工作区（id、标题、目录、会话 id），不会遍历文件系统。
+        新建会话时把 `workspaceId` 传给 `POST /sessions`。
+      x-stage: P1
+      responses:
+        "200":
+          description: 工作区列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, items]
+                properties:
+                  ok: { type: boolean, const: true }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Workspace" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /workspaces/{workspaceId}/files:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 列出工作区内的一个目录
+      description: |
+        `path` 为空时列工作区根目录；相对路径按工作区根解析。解析后离开工作区的路径
+        （`..` 或符号链接）一律 403。条目最多 300 个，超出时 `truncated=true`。
+      x-stage: P1
+      parameters:
+        - name: path
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: 目录列表
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceListing" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /workspaces/{workspaceId}/file:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 读取文本文件的一页
+      description: |
+        按行返回，`offset` 从 0 开始，`limit` 最多 4000 行、单页最多 1 MiB。
+        含 NUL 字节的文件按二进制拒绝（415）；`eof` 表示这一页已到文件末尾。
+      x-stage: P1
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 4000, default: 1000 }
+      responses:
+        "200":
+          description: 文本页
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceFilePage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415":
+          description: 文件含 NUL 字节，不是文本
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /workspaces/{workspaceId}/git:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 工作区的 Git 摘要
+      description: |
+        需要 **viewer**。只读：工作区根存在 `.git`（目录或 gitfile）时返回分支、HEAD、
+        上游与领先/落后，以及暂存/未暂存/未跟踪/冲突的数量；不是仓库时
+        `isRepo=false`。宿主未安装 git 时返回 503。
+      x-stage: P2
+      responses:
+        "200":
+          description: Git 摘要
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GitSummary" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /workspaces/{workspaceId}/git/diff:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 一个路径的 unified diff
+      description: |
+        需要 **viewer**。`path` 为空时给整个仓库的 diff；解析后离开工作区的路径一律 403。
+        `staged=1` 读已暂存改动。文本最多 200 KiB，超出时 `truncated=true`。
+      x-stage: P2
+      parameters:
+        - name: path
+          in: query
+          schema: { type: string }
+        - name: staged
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: diff 页
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GitDiff" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /workspaces/{workspaceId}/git/log:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 最近的提交
+      description: 需要 **viewer**。`limit` 默认 20、最多 100；空仓库返回空列表。
+      x-stage: P2
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: 提交页
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GitLog" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /sessions:
+    get:
+      summary: 列出会话
+      x-stage: P0
+      parameters:
+        - name: archived
+          in: query
+          schema: { type: boolean, default: false }
+        - name: before
+          in: query
+          description: 游标，取上一页最后一条的 updatedAt
+          schema: { type: integer, format: int64 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 40 }
+      responses:
+        "200":
+          description: 会话页
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, items, hasMore]
+                properties:
+                  ok: { type: boolean, const: true }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/SessionRow" }
+                  hasMore: { type: boolean }
+                  revision: { type: integer, format: int64 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      summary: 新建会话
+      description: |
+        需要 **admin** 设备（新建会话会启动一个新的 Agent）。`workspaceId` 与 `cwd` 二选一，
+        都不传时用宿主默认目录。
+      x-stage: P0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionCreateRequest" }
+      responses:
+        "200":
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionCreateResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /sessions/{sessionId}:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 会话详情
+      x-stage: P0
+      responses:
+        "200":
+          description: 会话摘要
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionSummary" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /sessions/{sessionId}/messages:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 分页读取消息
+      description: |
+        `before` 向历史翻页，`after` 补齐缺口。两者互斥；都不带时返回尾部一页。
+      x-stage: P0
+      parameters:
+        - name: before
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: after
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: 消息页
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessagesPage" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 窗口失效，需要重新 baseline
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /sessions/{sessionId}/stream:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 会话事件流（SSE）
+      description: |
+        每帧 `data:` 是一个独立信封，AAD 见 `PROTOCOL.md` §2。首个逻辑帧是 `baseline`。
+        重连用 `Last-Event-ID` 或 `after`。
+      x-stage: P0
+      parameters:
+        - name: after
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: Last-Event-ID
+          in: header
+          schema: { type: string }
+      responses:
+        "200":
+          description: 事件流
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: "每帧为信封 JSON，解封后结构见 events.schema.json"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /sessions/{sessionId}/prompt:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 提交一条用户输入
+      description: 以 `clientMessageId` 幂等；重复提交返回首次结果。
+      x-stage: P0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PromptRequest" }
+      responses:
+        "200":
+          description: 已接受
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PromptResponse" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 会话正忙且未指定排队/插入
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /sessions/{sessionId}/upload:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 暂存一个文件附件
+      description: |
+        需要 **operator**。把文件的原始字节按 base64 交给宿主附件库，返回一次性
+        `receiptId`；随后在 `prompt` 的 `content` 里用
+        `{ "type": "file", "receiptId": "…" }` 引用它。宿主会校验自己签发的 receipt，
+        客户端无法凭空引用别人的附件。单文件上限为 `capabilities.limits.attachmentBytes`。
+      x-stage: P1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FileUploadRequest" }
+      responses:
+        "200":
+          description: 已暂存
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileUploadResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413":
+          description: 超过附件上限
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /sessions/{sessionId}/attachment:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 读取一条历史消息里的图片
+      description: |
+        需要 **viewer**。消息里的 `attachments[]` 带完整的图片引用；把它原样放进
+        `attachment` 字段，宿主校验 id、格式、字节数与尺寸后返回 base64。
+        图片引用不可伪造：任何字段与存储不一致都按 400 拒绝。
+      x-stage: P1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attachment]
+              properties:
+                attachment: { $ref: "#/components/schemas/ImageAttachmentRef" }
+      responses:
+        "200":
+          description: 图片字节
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttachmentResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /sessions/{sessionId}/stats:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 会话统计与 token 用量
+      description: |
+        需要 **viewer**。数字来自宿主整条日志的投影，翻页与压缩不会改变它们。
+        宿主没有对应投影单元时字段为 `null`，而不是伪造的 0。
+      x-stage: P2
+      responses:
+        "200":
+          description: 统计
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionStatsResponse" }
+
+  /sessions/{sessionId}/terminals:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 列出本设备在这个会话里的终端
+      description: 需要 **admin**。终端按设备与会话隔离；列表不会激活 Agent。
+      x-stage: P2
+      responses:
+        "200":
+          description: 终端列表
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TerminalList" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      summary: 在会话工作目录打开一个 shell
+      description: |
+        需要 **admin**。shell、工作目录和环境由宿主决定，客户端只能给行列数。
+        每个会话最多 4 个、每台设备最多 12 个；空闲 30 分钟后回收。
+        终端以宿主用户权限运行，与 DSH Web 的用户终端一致，不经过 Agent 沙箱。
+      x-stage: P2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cols: { type: integer, minimum: 20, maximum: 300, default: 100 }
+                rows: { type: integer, minimum: 8, maximum: 120, default: 30 }
+      responses:
+        "200":
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TerminalCreateResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: 终端数量达到上限
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /sessions/{sessionId}/terminals/{terminalId}:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: terminalId
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      summary: 关闭终端
+      description: 需要 **admin**。终止整个进程组并丢弃保留的输出。
+      x-stage: P2
+      responses:
+        "200":
+          description: 已关闭
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OkResponse" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /sessions/{sessionId}/terminals/{terminalId}/input:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: terminalId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 向终端写入输入
+      description: |
+        需要 **admin**。`submit` 为 true（默认）时在末尾追加换行；单次最多 8 KiB。
+        输入按行写入，不支持逐键控制序列。
+      x-stage: P2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TerminalInputRequest" }
+      responses:
+        "200":
+          description: 已写入
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OkResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 进程已退出
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /sessions/{sessionId}/terminals/{terminalId}/output:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: terminalId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 增量读取终端输出
+      description: |
+        需要 **admin**。`after` 是上次响应的 `next`；只返回更新的块。输出已去掉 ANSI
+        控制序列，保留行结构；一次响应最多 64 KiB，超出时 `hasMore=true`。
+      x-stage: P2
+      parameters:
+        - name: after
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: 输出块
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TerminalOutput" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /sessions/{sessionId}/cancel:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 停止当前回合
+      x-stage: P0
+      responses:
+        "200":
+          description: 已请求停止
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean, const: true }
+                  cancelled: { type: boolean, description: 请求时是否确有运行中的回合 }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /sessions/search:
+    get:
+      summary: 检索消息正文
+      description: |
+        只返回消息命中（`sessionId` + `snippet`），标题等本地元数据由 App 自己合并。
+        宿主未开启正文检索时返回 503 `host-error`，App 应提示“这台宿主没有开启检索”，
+        而不是显示空结果。
+      x-stage: P1
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: 命中页
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionSearchResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /sessions/{sessionId}/rename:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 重命名会话
+      description: 需要 operator 及以上；宿主导航化标题后回传实际生效值。
+      x-stage: P1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionRenameRequest" }
+      responses:
+        "200":
+          description: 已改名
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionRenameResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /sessions/{sessionId}/stop:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 停止当前回合（cancel 的别名）
+      description: 语义与 `/cancel` 相同，额外回 `accepted` 便于旧客户端复用。
+      x-stage: P1
+      responses:
+        "200":
+          description: 已请求停止
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, cancelled, accepted]
+                properties:
+                  ok: { type: boolean, const: true }
+                  cancelled: { type: boolean }
+                  accepted: { type: boolean, const: true }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /sessions/{sessionId}/models:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 读取会话可用模型目录
+      description: |
+        `current` 是本会话下一次请求会用的模型；`defaultModel` 是新建会话的全局默认。
+        `groups[].models[].reasoning.efforts` 给出可选推理档位。
+      x-stage: P1
+      responses:
+        "200":
+          description: 模型目录
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionModelsResponse" }
+        "503":
+          description: 宿主没有模型目录服务
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /sessions/{sessionId}/model:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 选择本会话的模型
+      description: 只影响当前会话，宿主在后台另存全局默认；需要 operator 及以上。
+      x-stage: P1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SelectModelRequest" }
+      responses:
+        "200":
+          description: 已生效
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SelectModelResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /approvals/{approvalId}:
+    parameters:
+      - name: approvalId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 审批作答
+      x-stage: P0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApprovalRequest" }
+      responses:
+        "200":
+          description: 已作答
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "409":
+          description: 已不在等待（not-pending）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /questions/{requestId}:
+    parameters:
+      - name: requestId
+        in: path
+        required: true
+        description: 交互卡的 rpcId
+        schema: { type: string }
+    post:
+      summary: 提问作答
+      x-stage: P0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QuestionRequest" }
+      responses:
+        "200":
+          description: 已作答
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "409":
+          description: 已不在等待（not-pending）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+components:
+  securitySchemes:
+    deviceCredential:
+      type: apiKey
+      in: header
+      name: X-Dsh-Device-Credential
+      description: 配对时下发的每设备凭据；同时需要 X-Dsh-Key-Id / X-Dsh-Ts / X-Dsh-Nonce / X-Dsh-Sig。
+
+  responses:
+    Unauthorized:
+      description: 未配对或凭据失效
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: 作用域不足
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    BadRequest:
+      description: 请求形状或参数不合法
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Ok:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean, const: true }
+
+    Error:
+      type: object
+      required: [ok, error]
+      properties:
+        ok: { type: boolean, const: false }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - unpaired
+                - credential-expired
+                - clock-skew
+                - scope-denied
+                - not-found
+                - not-pending
+                - rate-limited
+                - unsupported-version
+                - resync-required
+                - invalid-argument
+                - host-error
+            message: { type: string }
+            retryable: { type: boolean }
+            details:
+              type: object
+              additionalProperties: true
+
+    Health:
+      type: object
+      required: [ok, service, time]
+      properties:
+        ok: { type: boolean, const: true }
+        service: { type: string, examples: [dsh-mobile] }
+        version: { type: string }
+        time: { type: integer, format: int64 }
+
+    Capabilities:
+      type: object
+      required: [proto, contract, features, limits]
+      properties:
+        proto: { type: integer, const: 2 }
+        contract: { type: string, examples: ["2026-12-12"] }
+        minApp: { type: integer, description: 宿主要求的最低 App versionCode }
+        features:
+          type: array
+          items:
+            type: string
+            enum:
+              - sessions
+              - prompt
+              - cancel
+              - approvals
+              - questions
+              - tools
+              - stream
+              - queue
+              - attachments
+              - workspaces
+              - models
+              - search
+              - terminal
+              - files
+              - push
+        limits:
+          type: object
+          properties:
+            messagePage: { type: integer }
+            attachmentBytes: { type: integer, format: int64 }
+            eventBatch: { type: integer }
+        host:
+          type: object
+          properties:
+            instanceId: { type: string }
+            name: { type: string }
+            version: { type: string }
+        bff:
+          type: object
+          properties:
+            version: { type: string }
+
+    SealedResponse:
+      type: object
+      required: [ok, proto, sealed]
+      properties:
+        ok: { type: boolean, const: true }
+        proto: { type: integer, const: 2 }
+        sealed: { type: string, description: "base64(nonce(12) || 密文 || tag(16))" }
+
+    PairClaimRequest:
+      type: object
+      required: [sealed]
+      properties:
+        instanceId:
+          type: string
+          description: 可选；带上则必须与宿主实例号一致
+        ticketId:
+          type: string
+          description: 批量导入时的一次性券编号
+        sealed:
+          type: string
+          description: "base64(pairKey 加密后的明文)"
+
+    PairStatus:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [pending, approved, denied, expired]
+        deviceId: { type: string }
+        sealed:
+          type: string
+          description: 仅 approved 时出现
+        sourceIp: { type: string }
+
+    DeviceInfo:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 64 }
+        platform: { type: string, examples: [android] }
+        model: { type: string }
+
+    DeviceScope:
+      type: string
+      enum: [viewer, operator, admin]
+      description: |
+        viewer 只读；operator 可读、可聊、可审批；admin 额外可新建会话、文件写入、终端、git。
+
+    Device:
+      type: object
+      required: [deviceId, name, scope]
+      properties:
+        deviceId: { type: string }
+        name: { type: string }
+        platform: { type: string }
+        model: { type: string }
+        scope: { $ref: "#/components/schemas/DeviceScope" }
+        pairedAt: { type: integer, format: int64 }
+        lastSeenAt: { type: integer, format: int64 }
+        current: { type: boolean, description: 是否为发起本次请求的设备 }
+
+    SessionPreview:
+      type: object
+      required: [role, text, at]
+      properties:
+        role: { type: string, enum: [user, assistant] }
+        text: { type: string }
+        at: { type: integer, format: int64 }
+
+    SessionRow:
+      type: object
+      required: [sessionId, title, running, updatedAt]
+      properties:
+        sessionId: { type: string }
+        title: { type: string }
+        running: { type: boolean }
+        completed: { type: boolean }
+        updatedAt: { type: integer, format: int64 }
+        cwd: { type: string }
+        pinned: { type: boolean }
+        archived: { type: boolean }
+        origin: { type: string }
+        agentPreset: { type: string }
+        lastMessage: { $ref: "#/components/schemas/SessionPreview" }
+
+    SessionSummary:
+      type: object
+      required: [sessionId, title, blank, lastSeq]
+      properties:
+        sessionId: { type: string }
+        title: { type: string }
+        blank: { type: boolean }
+        cwd: { type: string }
+        agentPreset: { type: string }
+        running: { type: boolean }
+        lastSeq: { type: integer, format: int64 }
+        lastMessage: { $ref: "#/components/schemas/SessionPreview" }
+        pendingInteractions:
+          type: array
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/PendingApproval"
+              - $ref: "#/components/schemas/PendingQuestion"
+
+    ChatMessage:
+      type: object
+      required: [kind, id, role, text, seq, time]
+      properties:
+        kind: { type: string, const: message }
+        id: { type: string }
+        role: { type: string, enum: [user, assistant] }
+        text: { type: string }
+        reasoning:
+          type: string
+          description: 推理段；与 text 分开，客户端默认折叠
+        seq: { type: integer, format: int64 }
+        time: { type: integer, format: int64 }
+        turn: { type: integer }
+        step: { type: integer }
+        clientMessageId: { type: string }
+        attachments:
+          type: array
+          description: 用户消息携带的图片/文件引用；图片用 `/sessions/{sessionId}/attachment` 读回。
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/ImageAttachmentRef"
+              - $ref: "#/components/schemas/FileAttachmentRef"
+
+    ToolNode:
+      type: object
+      description: 一次工具调用的历史节点；调用与结果按 callId 合并。
+      required: [kind, callId, name, status, seq, time]
+      properties:
+        kind: { type: string, const: tool }
+        callId: { type: string }
+        name: { type: string }
+        title:
+          type: string
+          description: BFF 计算的一行业务摘要；客户端优先显示它，缺失时回退到 name
+        status: { type: string, enum: [running, ok, error] }
+        arguments:
+          type: object
+          additionalProperties: true
+          description: 解析后的调用参数；原始 arguments 不是合法 JSON 对象时缺省
+        summary:
+          type: string
+          description: 结果的一行摘要
+        output:
+          type: string
+          description: 结果文本；过大时宿主截断并置 meta.truncated
+        meta:
+          type: object
+          additionalProperties: true
+          properties:
+            kind:
+              type: string
+              enum: [terminal, diff, read, search, web, subagent, image, plan, other]
+            truncated: { type: boolean }
+            exitCode: { type: integer }
+            path: { type: string }
+            additions: { type: integer }
+            deletions: { type: integer }
+        turn: { type: integer }
+        step: { type: integer }
+        seq: { type: integer, format: int64 }
+        time: { type: integer, format: int64 }
+        endedSeq: { type: integer, format: int64 }
+        endedTime: { type: integer, format: int64 }
+
+    ContextNode:
+      type: object
+      description: 宿主注入的上下文（环境快照、时间、技能目录等）；客户端默认折叠，不当作人说的话。
+      required: [kind, id, sourceKind, text, seq, time]
+      properties:
+        kind: { type: string, const: context }
+        id: { type: string }
+        sourceKind:
+          type: string
+          description: 记录里的 source.kind，例如 runtime-context / time-context / skill-catalog
+        form:
+          type: string
+          description: 记录里的 source.form；未知值按不透明正文展示
+        text: { type: string }
+        truncated: { type: boolean }
+        seq: { type: integer, format: int64 }
+        time: { type: integer, format: int64 }
+
+    MessagesPage:
+      type: object
+      required: [ok, items, hasMore, lastSeq]
+      properties:
+        ok: { type: boolean, const: true }
+        items:
+          type: array
+          description: 按 seq 排序的消息、上下文与工具节点并集，用 kind 判别。
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/ChatMessage"
+              - $ref: "#/components/schemas/ToolNode"
+              - $ref: "#/components/schemas/ContextNode"
+        hasMore: { type: boolean }
+        lastSeq: { type: integer, format: int64 }
+        oldestSeq: { type: integer, format: int64 }
+        resyncRequired: { type: boolean }
+
+    SessionCreateRequest:
+      type: object
+      properties:
+        workspaceId:
+          type: string
+          description: 与 cwd 互斥
+        cwd:
+          type: string
+          description: 会话工作目录；与 workspaceId 互斥
+        agentPreset:
+          type: string
+          description: Agent 预设；缺省用宿主默认
+
+    SessionCreateResponse:
+      type: object
+      required: [ok, sessionId]
+      properties:
+        ok: { type: boolean, const: true }
+        sessionId: { type: string }
+        agentPreset: { type: string }
+
+    SessionSearchResponse:
+      type: object
+      required: [ok, items, hasMore]
+      properties:
+        ok: { type: boolean, const: true }
+        items:
+          type: array
+          items:
+            type: object
+            required: [sessionId, snippet]
+            properties:
+              sessionId: { type: string }
+              snippet:
+                type: string
+                description: 命中片段，最多约 240 码点
+        hasMore: { type: boolean }
+
+    SessionRenameRequest:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+
+    SessionRenameResponse:
+      type: object
+      required: [ok, title, seq]
+      properties:
+        ok: { type: boolean, const: true }
+        title: { type: string, description: 宿主导航化后实际生效的标题 }
+        seq: { type: integer, format: int64 }
+
+    ModelSelection:
+      type: object
+      required: [provider, model]
+      properties:
+        provider: { type: string }
+        model: { type: string }
+        reasoningEffort: { type: string }
+
+    ModelReasoningEffort:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+
+    ModelInfo:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        reasoning:
+          type: object
+          properties:
+            efforts:
+              type: array
+              items: { $ref: "#/components/schemas/ModelReasoningEffort" }
+            defaultEffort: { type: string }
+
+    ModelGroup:
+      type: object
+      required: [id, name, models]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        models:
+          type: array
+          items: { $ref: "#/components/schemas/ModelInfo" }
+
+    SessionModelsResponse:
+      type: object
+      required: [ok, groups]
+      properties:
+        ok: { type: boolean, const: true }
+        current: { $ref: "#/components/schemas/ModelSelection" }
+        defaultModel: { $ref: "#/components/schemas/ModelSelection" }
+        routable: { type: boolean }
+        groups:
+          type: array
+          items: { $ref: "#/components/schemas/ModelGroup" }
+        failures:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              message: { type: string }
+
+    SelectModelRequest:
+      type: object
+      required: [provider, model]
+      properties:
+        provider: { type: string }
+        model: { type: string }
+        reasoningEffort: { type: string }
+
+    SelectModelResponse:
+      type: object
+      required: [ok, selected]
+      properties:
+        ok: { type: boolean, const: true }
+        selected: { $ref: "#/components/schemas/ModelSelection" }
+
+    PromptContent:
+      description: 一个输入块；文本、内联图片、或 `/upload` 暂存后的文件收据。
+      oneOf:
+        - $ref: "#/components/schemas/PromptTextPart"
+        - $ref: "#/components/schemas/PromptImagePart"
+        - $ref: "#/components/schemas/PromptFilePart"
+
+    PromptTextPart:
+      type: object
+      required: [type, text]
+      properties:
+        type: { type: string, const: text }
+        text: { type: string }
+
+    PromptImagePart:
+      type: object
+      required: [type, mediaType, data]
+      properties:
+        type: { type: string, const: image }
+        mediaType:
+          type: string
+          enum: [image/png, image/jpeg, image/webp, image/gif]
+        data:
+          type: string
+          description: 图片字节的标准 base64；解码后不得超过 limits.attachmentBytes
+        name: { type: string, maxLength: 255 }
+
+    PromptFilePart:
+      type: object
+      required: [type, receiptId]
+      properties:
+        type: { type: string, const: file }
+        receiptId:
+          type: string
+          maxLength: 128
+          description: "`/sessions/{sessionId}/upload` 返回的一次性收据"
+
+    PromptRequest:
+      type: object
+      required: [content, clientMessageId]
+      properties:
+        content:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/PromptContent" }
+        clientMessageId: { type: string, maxLength: 64 }
+        mode:
+          type: string
+          enum: [auto, queue, steer]
+          default: auto
+          description: auto 由宿主按忙碌状态决定（当前 BFF 解析为 queue）；queue 排队；steer 插入当前回合。
+
+    PromptResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean, const: true }
+        handledAs:
+          type: string
+          enum: [prompt, command]
+          description: command 表示被当作 slash 命令执行，客户端不画用户气泡
+        mode:
+          type: string
+          enum: [sent, queued, steered]
+        seq: { type: integer, format: int64 }
+
+    PendingApproval:
+      type: object
+      required: [kind, rpcId, sessionId, approvalId]
+      properties:
+        kind: { type: string, const: approval }
+        rpcId: { type: string }
+        sessionId: { type: string }
+        approvalId: { type: string }
+        toolName: { type: string }
+        reason: { type: string }
+        fact: { type: string }
+        factHighlight: { type: boolean }
+        command: { type: string }
+
+    ApprovalRequest:
+      type: object
+      required: [sessionId, outcome]
+      properties:
+        sessionId: { type: string }
+        outcome:
+          type: string
+          enum: [allowed-once, rejected]
+        reason: { type: string, maxLength: 500 }
+
+    QuestionOption:
+      type: object
+      required: [label]
+      properties:
+        label: { type: string }
+        description: { type: string }
+
+    QuestionPrompt:
+      type: object
+      required: [id, question]
+      properties:
+        id: { type: string }
+        question: { type: string }
+        header: { type: string }
+        detail: { type: string }
+        options:
+          type: array
+          items: { $ref: "#/components/schemas/QuestionOption" }
+        multiSelect: { type: boolean }
+        intentKind: { type: string, examples: [plan-review] }
+        approveLabel: { type: string }
+
+    PendingQuestion:
+      type: object
+      required: [kind, rpcId, sessionId, questions]
+      properties:
+        kind: { type: string, const: question }
+        rpcId: { type: string }
+        sessionId: { type: string }
+        questions:
+          type: array
+          items: { $ref: "#/components/schemas/QuestionPrompt" }
+
+    QuestionAnswer:
+      type: object
+      required: [id, selected]
+      properties:
+        id: { type: string }
+        selected:
+          type: array
+          items: { type: string }
+        custom: { type: string }
+
+    QuestionRequest:
+      type: object
+      required: [sessionId, answer]
+      properties:
+        sessionId: { type: string }
+        answer:
+          type: object
+          required: [answers]
+          properties:
+            answers:
+              type: array
+              items: { $ref: "#/components/schemas/QuestionAnswer" }
+
+    Workspace:
+      type: object
+      required: [workspaceId, title, path, sessionIds]
+      properties:
+        workspaceId: { type: string }
+        title: { type: string }
+        path: { type: string, description: 宿主上的规范目录路径 }
+        sessionIds:
+          type: array
+          items: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    WorkspaceEntry:
+      type: object
+      required: [name, type]
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [file, directory, other] }
+        size: { type: integer, format: int64 }
+        modifiedAt: { type: string, format: date-time }
+
+    WorkspaceListing:
+      type: object
+      required: [ok, path, entries, truncated]
+      properties:
+        ok: { type: boolean, const: true }
+        path: { type: string, description: 工作区相对路径，根目录为空串 }
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/WorkspaceEntry" }
+        truncated: { type: boolean }
+
+    WorkspaceFilePage:
+      type: object
+      required: [ok, path, offset, text, lines, eof, bytes]
+      properties:
+        ok: { type: boolean, const: true }
+        path: { type: string }
+        offset: { type: integer }
+        text: { type: string }
+        lines: { type: integer }
+        eof: { type: boolean }
+        bytes: { type: integer, format: int64 }
+
+    GitSummary:
+      type: object
+      required: [ok, isRepo]
+      properties:
+        ok: { type: boolean, const: true }
+        isRepo: { type: boolean }
+        root: { type: string }
+        name: { type: string }
+        branch: { type: [string, "null"] }
+        detached: { type: boolean }
+        head: { type: [string, "null"], description: 短哈希 }
+        upstream: { type: [string, "null"] }
+        ahead: { type: [integer, "null"] }
+        behind: { type: [integer, "null"] }
+        counts:
+          type: object
+          required: [staged, unstaged, untracked, conflicted]
+          properties:
+            staged: { type: integer, minimum: 0 }
+            unstaged: { type: integer, minimum: 0 }
+            untracked: { type: integer, minimum: 0 }
+            conflicted: { type: integer, minimum: 0 }
+        truncated: { type: boolean }
+
+    GitDiff:
+      type: object
+      required: [ok, isRepo]
+      properties:
+        ok: { type: boolean, const: true }
+        isRepo: { type: boolean }
+        path: { type: string }
+        staged: { type: boolean }
+        text: { type: string }
+        bytes: { type: integer, minimum: 0 }
+        truncated: { type: boolean }
+
+    GitCommit:
+      type: object
+      required: [hash, shortHash, author, time, subject]
+      properties:
+        hash: { type: string }
+        shortHash: { type: string }
+        author: { type: string }
+        time: { type: integer, format: int64, description: 提交时间，毫秒 }
+        subject: { type: string }
+
+    GitLog:
+      type: object
+      required: [ok, isRepo, items]
+      properties:
+        ok: { type: boolean, const: true }
+        isRepo: { type: boolean }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/GitCommit" }
+        truncated: { type: boolean }
+
+    SessionStats:
+      type: object
+      required: [turns, steps, llmMs, toolMs, ttftMs, ttftSteps, decodeMs, decodeTokens]
+      properties:
+        turns: { type: integer, minimum: 0 }
+        steps: { type: integer, minimum: 0 }
+        llmMs: { type: integer, minimum: 0 }
+        toolMs: { type: integer, minimum: 0 }
+        ttftMs: { type: integer, minimum: 0 }
+        ttftSteps: { type: integer, minimum: 0 }
+        decodeMs: { type: integer, minimum: 0 }
+        decodeTokens: { type: integer, minimum: 0 }
+
+    TokenUsage:
+      type: object
+      required: [uncachedInputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, totalTokens]
+      properties:
+        uncachedInputTokens: { type: integer, minimum: 0 }
+        outputTokens: { type: integer, minimum: 0 }
+        cacheReadTokens: { type: integer, minimum: 0 }
+        cacheWriteTokens: { type: integer, minimum: 0 }
+        totalTokens: { type: integer, minimum: 0 }
+
+    ContextPressure:
+      type: object
+      properties:
+        pressureTokens: { type: integer, minimum: 0 }
+        projectedTokens: { type: integer, minimum: 0 }
+        contextWindow: { type: integer, minimum: 0 }
+
+    SessionStatsResponse:
+      type: object
+      required: [ok, sessionId]
+      properties:
+        ok: { type: boolean, const: true }
+        sessionId: { type: string }
+        stats:
+          oneOf:
+            - $ref: "#/components/schemas/SessionStats"
+            - type: "null"
+        tokens:
+          oneOf:
+            - $ref: "#/components/schemas/TokenUsage"
+            - type: "null"
+        pressure:
+          oneOf:
+            - $ref: "#/components/schemas/ContextPressure"
+            - type: "null"
+
+    Terminal:
+      type: object
+      required: [terminalId, shell, cwd, running, cols, rows, createdAt]
+      properties:
+        terminalId: { type: string }
+        shell: { type: string }
+        cwd: { type: string }
+        running: { type: boolean }
+        exitCode: { type: integer }
+        signal: { type: string }
+        cols: { type: integer }
+        rows: { type: integer }
+        createdAt: { type: integer, format: int64 }
+
+    TerminalList:
+      type: object
+      required: [ok, items]
+      properties:
+        ok: { type: boolean, const: true }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Terminal" }
+
+    TerminalCreateResponse:
+      type: object
+      required: [ok, terminal]
+      properties:
+        ok: { type: boolean, const: true }
+        terminal: { $ref: "#/components/schemas/Terminal" }
+
+    TerminalInputRequest:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, maxLength: 8192 }
+        submit: { type: boolean, default: true }
+
+    TerminalOutputChunk:
+      type: object
+      required: [seq, text]
+      properties:
+        seq: { type: integer, minimum: 1 }
+        text: { type: string }
+
+    TerminalOutput:
+      type: object
+      required: [ok, chunks, next, running, truncated, hasMore]
+      properties:
+        ok: { type: boolean, const: true }
+        chunks:
+          type: array
+          items: { $ref: "#/components/schemas/TerminalOutputChunk" }
+        next: { type: integer, minimum: 0 }
+        running: { type: boolean }
+        exitCode: { type: integer }
+        signal: { type: string }
+        truncated: { type: boolean }
+        hasMore: { type: boolean }
+
+    ImageAttachmentRef:
+      type: object
+      required: [attachmentId, mediaType, bytes, width, height]
+      properties:
+        type: { type: string, const: image }
+        attachmentId: { type: string }
+        mediaType: { type: string, enum: [image/png, image/jpeg, image/webp, image/gif] }
+        bytes: { type: integer, format: int64 }
+        width: { type: integer }
+        height: { type: integer }
+        name: { type: string }
+        originalDimensions:
+          type: object
+          properties:
+            width: { type: integer }
+            height: { type: integer }
+
+    FileAttachmentRef:
+      type: object
+      required: [attachmentId, name, bytes]
+      properties:
+        type: { type: string, const: file }
+        attachmentId: { type: string }
+        name: { type: string }
+        bytes: { type: integer, format: int64 }
+
+    FileUploadRequest:
+      type: object
+      required: [data]
+      properties:
+        data: { type: string, description: 标准 base64 的文件字节 }
+        name: { type: string, maxLength: 255 }
+
+    FileUploadResponse:
+      type: object
+      required: [ok, receiptId]
+      properties:
+        ok: { type: boolean, const: true }
+        receiptId: { type: string }
+        file: { $ref: "#/components/schemas/FileAttachmentRef" }
+
+    AttachmentResponse:
+      type: object
+      required: [ok, attachment, data]
+      properties:
+        ok: { type: boolean, const: true }
+        attachment: { $ref: "#/components/schemas/ImageAttachmentRef" }
+        data: { type: string, description: 图片字节的标准 base64 }

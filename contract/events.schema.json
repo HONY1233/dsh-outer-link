@@ -1,0 +1,396 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dsh.local/contract/events.schema.json",
+  "title": "DSH Mobile SSE Event",
+  "description": "解开 SSE 信封后的逻辑帧。线上每帧是 {v:2,n,c} 信封，AAD 见 PROTOCOL.md §2。",
+  "oneOf": [
+    { "$ref": "#/$defs/Baseline" },
+    { "$ref": "#/$defs/UserMessage" },
+    { "$ref": "#/$defs/ContextMessage" },
+    { "$ref": "#/$defs/AssistantMessage" },
+    { "$ref": "#/$defs/AssistantChunk" },
+    { "$ref": "#/$defs/TurnStart" },
+    { "$ref": "#/$defs/TurnEnd" },
+    { "$ref": "#/$defs/ToolCall" },
+    { "$ref": "#/$defs/ToolUpdate" },
+    { "$ref": "#/$defs/ToolResult" },
+    { "$ref": "#/$defs/ApprovalRequested" },
+    { "$ref": "#/$defs/ApprovalResolved" },
+    { "$ref": "#/$defs/QuestionRequested" },
+    { "$ref": "#/$defs/QuestionResolved" },
+    { "$ref": "#/$defs/Heartbeat" },
+    { "$ref": "#/$defs/ResyncRequired" },
+    { "$ref": "#/$defs/StreamError" }
+  ],
+  "$defs": {
+    "Frame": {
+      "type": "object",
+      "required": ["type", "time"],
+      "properties": {
+        "type": { "type": "string" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": { "type": "object" }
+      }
+    },
+    "Baseline": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "baseline" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "required": ["lastSeq", "running", "pendingInteractions"],
+          "properties": {
+            "lastSeq": { "type": "integer", "minimum": 0 },
+            "running": { "type": "boolean" },
+            "status": { "type": "string", "enum": ["idle", "running", "failed", "interrupted"] },
+            "pendingInteractions": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  { "$ref": "#/$defs/ApprovalData" },
+                  { "$ref": "#/$defs/QuestionData" }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "UserMessage": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "user/message" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "required": ["id", "text"],
+          "properties": {
+            "id": { "type": "string" },
+            "text": { "type": "string" },
+            "clientMessageId": { "type": "string" }
+          }
+        }
+      }
+    },
+    "ContextMessage": {
+      "description": "注入的上下文（runtime/time/skill 等），不是用户说的话；客户端默认折叠。",
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "context" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "required": ["kind", "id", "sourceKind", "text"],
+          "properties": {
+            "kind": { "const": "context" },
+            "id": { "type": "string" },
+            "sourceKind": { "type": "string" },
+            "form": { "type": "string" },
+            "text": { "type": "string" },
+            "truncated": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "AssistantMessage": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "assistant/message" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "required": ["id", "text"],
+          "properties": {
+            "id": { "type": "string" },
+            "text": { "type": "string" },
+            "reasoning": { "type": "string" },
+            "turn": { "type": "integer" },
+            "step": { "type": "integer" }
+          }
+        }
+      }
+    },
+    "AssistantChunk": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "assistant/chunk" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "required": ["text"],
+          "properties": {
+            "text": { "type": "string" },
+            "reasoning": { "type": "string" },
+            "turn": { "type": "integer" },
+            "step": { "type": "integer" }
+          }
+        }
+      }
+    },
+    "TurnStart": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "turn/start" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "required": ["turn"],
+          "properties": { "turn": { "type": "integer" } }
+        }
+      }
+    },
+    "TurnEnd": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "turn/end" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "required": ["turn", "reason"],
+          "properties": {
+            "turn": { "type": "integer" },
+            "reason": {
+              "type": "string",
+              "enum": ["completed", "cancelled", "failed", "interrupted"]
+            },
+            "error": {
+              "type": "string",
+              "description": "reason 为 failed 时的失败正文（BFF 已截断）；其余情况缺省"
+            }
+          }
+        }
+      }
+    },
+    "ToolCall": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "tool/call" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "required": ["callId", "name"],
+          "properties": {
+            "callId": { "type": "string" },
+            "name": { "type": "string" },
+            "title": {
+              "type": "string",
+              "description": "BFF 计算的一行业务摘要；客户端优先显示它，缺失时回退到 name"
+            },
+            "arguments": { "type": "object", "additionalProperties": true },
+            "turn": { "type": "integer" },
+            "step": { "type": "integer" }
+          }
+        }
+      }
+    },
+    "ToolUpdate": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "tool/update" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "required": ["callId", "chunk"],
+          "properties": {
+            "callId": { "type": "string" },
+            "stream": { "type": "string", "enum": ["stdout", "stderr", "progress"] },
+            "chunk": { "type": "string" }
+          }
+        }
+      }
+    },
+    "ToolResult": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "tool/result" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "required": ["callId", "isError"],
+          "properties": {
+            "callId": { "type": "string" },
+            "isError": { "type": "boolean" },
+            "summary": { "type": "string", "description": "BFF 计算的结果摘要" },
+            "output": { "type": "string", "description": "完整输出；过大时由宿主截断并在 meta.truncated 标注" },
+            "meta": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["terminal", "diff", "read", "search", "web", "subagent", "image", "other"]
+                },
+                "truncated": { "type": "boolean" },
+                "exitCode": { "type": "integer" },
+                "path": { "type": "string" },
+                "additions": { "type": "integer" },
+                "deletions": { "type": "integer" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ApprovalData": {
+      "type": "object",
+      "required": ["kind", "rpcId", "sessionId", "approvalId"],
+      "properties": {
+        "kind": { "const": "approval" },
+        "rpcId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "approvalId": { "type": "string" },
+        "toolName": { "type": "string" },
+        "reason": { "type": "string" },
+        "fact": { "type": "string" },
+        "factHighlight": { "type": "boolean" },
+        "command": { "type": "string" }
+      }
+    },
+    "ApprovalRequested": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "approval/requested" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": { "$ref": "#/$defs/ApprovalData" }
+      }
+    },
+    "ApprovalResolved": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "approval/resolved" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "required": ["approvalId", "outcome"],
+          "properties": {
+            "approvalId": { "type": "string" },
+            "outcome": { "type": "string", "enum": ["allowed-once", "rejected", "expired"] }
+          }
+        }
+      }
+    },
+    "QuestionOption": {
+      "type": "object",
+      "required": ["label"],
+      "properties": {
+        "label": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "QuestionPrompt": {
+      "type": "object",
+      "required": ["id", "question"],
+      "properties": {
+        "id": { "type": "string" },
+        "question": { "type": "string" },
+        "header": { "type": "string" },
+        "detail": { "type": "string" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/QuestionOption" } },
+        "multiSelect": { "type": "boolean" },
+        "intentKind": { "type": "string" },
+        "approveLabel": { "type": "string" }
+      }
+    },
+    "QuestionData": {
+      "type": "object",
+      "required": ["kind", "rpcId", "sessionId", "questions"],
+      "properties": {
+        "kind": { "const": "question" },
+        "rpcId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "questions": { "type": "array", "items": { "$ref": "#/$defs/QuestionPrompt" } }
+      }
+    },
+    "QuestionRequested": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "question/requested" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": { "$ref": "#/$defs/QuestionData" }
+      }
+    },
+    "QuestionResolved": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "question/resolved" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "required": ["rpcId"],
+          "properties": { "rpcId": { "type": "string" } }
+        }
+      }
+    },
+    "Heartbeat": {
+      "type": "object",
+      "required": ["type", "time", "data"],
+      "properties": {
+        "type": { "const": "session/heartbeat" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": { "type": "object" }
+      }
+    },
+    "ResyncRequired": {
+      "type": "object",
+      "required": ["type", "seq", "time", "data"],
+      "properties": {
+        "type": { "const": "session/resync-required" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "properties": { "reason": { "type": "string" } }
+        }
+      }
+    },
+    "StreamError": {
+      "type": "object",
+      "required": ["type", "time", "data"],
+      "properties": {
+        "type": { "const": "error" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "time": { "type": "integer" },
+        "data": {
+          "type": "object",
+          "required": ["code", "message"],
+          "properties": {
+            "code": { "type": "string" },
+            "message": { "type": "string" },
+            "retryable": { "type": "boolean" }
+          }
+        }
+      }
+    }
+  }
+}

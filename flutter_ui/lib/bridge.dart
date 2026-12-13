@@ -1,0 +1,343 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'glass.dart';
+import 'models.dart';
+
+/// Version label reported by the Kotlin host, e.g. `0.1.0 (1)`.
+final ValueNotifier<String> dshAppVersion = ValueNotifier<String>('');
+
+/// Typed facade over the Kotlin bridge.
+///
+/// Commands are fire-and-observe: most methods return once the command is
+/// accepted, and the resulting state arrives on [states]. Credentials never
+/// cross this channel; only display fields do.
+class DshBridge {
+  DshBridge({MethodChannel? methods, EventChannel? events})
+    : _methods = methods ?? const MethodChannel('dev.dsh.mobile/bridge'),
+      _events = events ?? const EventChannel('dev.dsh.mobile/state');
+
+  final MethodChannel _methods;
+  final EventChannel _events;
+  Stream<Map<String, dynamic>>? _states;
+
+  /// Loaded attachment bytes, pushed once each as `attachmentImage` calls so
+  /// they never inflate the full-state payload.
+  final Map<String, String> _imageCache = {};
+  final StreamController<Map<String, String>> _images =
+      StreamController<Map<String, String>>.broadcast();
+
+  Stream<Map<String, String>> get attachmentImages => _images.stream;
+
+  Map<String, String> get imageCache => Map.unmodifiable(_imageCache);
+
+  /// Terminal transcript increments: `{terminalId, text, reset}`. `reset` means
+  /// replace the buffer (first chunk, or the host trimmed the head).
+  final StreamController<Map<String, dynamic>> _terminalOutput =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  Stream<Map<String, dynamic>> get terminalOutput => _terminalOutput.stream;
+
+  Stream<Map<String, dynamic>> get states =>
+      _states ??= _events.receiveBroadcastStream().map((event) {
+        final map = Map<String, dynamic>.from(event as Map);
+        if (map['type'] != 'state') {
+          throw StateError('unknown bridge event: ${map['type']}');
+        }
+        return Map<String, dynamic>.from(map['state'] as Map);
+      });
+
+  Future<DshAppState> snapshot() async {
+    final raw = await _methods.invokeMethod<Map>('snapshot');
+    if (raw == null) throw StateError('empty bridge snapshot');
+    final map = Map<String, dynamic>.from(raw);
+    if (map['ok'] != true) {
+      throw StateError('snapshot failed: ${map['error']}');
+    }
+    return DshAppState.fromMap(map['state'] as Map);
+  }
+
+  Future<void> pair(String uri, {String baseUrl = ''}) =>
+      _invoke('pair', {'uri': uri, 'baseUrl': baseUrl});
+
+  /// Opens the native QR scanner and returns the first `dshpair://` payload.
+  ///
+  /// Cancelling surfaces as a [PlatformException] with `code == 'scanPairQr'`;
+  /// callers usually just ignore it.
+  Future<String> scanPairQr() async {
+    final raw = await _methods.invokeMethod<Map>('scanPairQr');
+    final map = raw == null
+        ? const <String, dynamic>{}
+        : Map<String, dynamic>.from(raw);
+    final uri = map['uri'];
+    if (map['ok'] != true || uri is! String || uri.isEmpty) {
+      throw PlatformException(
+        code: 'scanPairQr',
+        message: map['error']?.toString() ?? '扫码没有返回配对串',
+      );
+    }
+    return uri;
+  }
+
+  /// Installs the handler for links and image pushes while the app runs.
+  void setDeepLinkHandler(void Function(Map<String, dynamic> link) handler) {
+    _methods.setMethodCallHandler((call) async {
+      if (call.method == 'attachmentImage') {
+        final raw = call.arguments;
+        if (raw is Map) {
+          final id = raw['attachmentId'];
+          final data = raw['data'];
+          if (id is String && data is String) {
+            _imageCache[id] = data;
+            _images.add({id: data});
+          }
+        }
+        return null;
+      }
+      if (call.method == 'terminalOutput') {
+        final raw = call.arguments;
+        if (raw is Map) {
+          _terminalOutput.add(Map<String, dynamic>.from(raw));
+        }
+        return null;
+      }
+      if (call.method != 'deepLink') return null;
+      final raw = call.arguments;
+      if (raw is Map) handler(Map<String, dynamic>.from(raw));
+      return null;
+    });
+  }
+
+  /// Marks Dart as listening and returns a link buffered by the host, if any.
+  Future<Map<String, dynamic>?> ready() async {
+    final raw = await _methods.invokeMethod<Map>('ready');
+    if (raw == null) return null;
+    dshGlassStrength.value = DshGlassStrength.parse(raw['glassStrength']);
+    final versionName = raw['versionName']?.toString().trim() ?? '';
+    final versionCode = raw['versionCode']?.toString().trim() ?? '';
+    dshAppVersion.value = versionName.isEmpty
+        ? ''
+        : versionCode.isEmpty
+        ? versionName
+        : '$versionName ($versionCode)';
+    final link = raw['deepLink'];
+    return link is Map ? Map<String, dynamic>.from(link) : null;
+  }
+
+  /// Persists the glass intensity in the Kotlin `UiPrefs` store; the notifier
+  /// updates immediately so the switch never waits for a round trip.
+  Future<void> setGlassStrength(DshGlassStrength strength) async {
+    dshGlassStrength.value = strength;
+    await _invoke('setGlassStrength', {'value': strength.value});
+  }
+
+  Future<void> unpair() => _invoke('unpair');
+
+  Future<void> beginAddHost() => _invoke('beginAddHost');
+
+  Future<void> cancelAddHost() => _invoke('cancelAddHost');
+
+  Future<void> switchHost(String deviceId) =>
+      _invoke('switchHost', {'deviceId': deviceId});
+
+  Future<void> forgetHost(String deviceId) =>
+      _invoke('forgetHost', {'deviceId': deviceId});
+
+  Future<void> renameHost(String deviceId, String alias) =>
+      _invoke('renameHost', {'deviceId': deviceId, 'alias': alias});
+
+  Future<void> refreshSessions() => _invoke('refreshSessions');
+
+  Future<void> createSession({String? workspaceId}) =>
+      _invoke('createSession', {'workspaceId': ?workspaceId});
+
+  Future<void> refreshWorkspaces() => _invoke('refreshWorkspaces');
+
+  Future<void> openWorkspace(String workspaceId) =>
+      _invoke('openWorkspace', {'workspaceId': workspaceId});
+
+  Future<void> browseWorkspace(String path) =>
+      _invoke('browseWorkspace', {'path': path});
+
+  Future<void> closeWorkspaceBrowser() => _invoke('closeWorkspaceBrowser');
+
+  Future<void> openWorkspaceFile(String path) =>
+      _invoke('openWorkspaceFile', {'path': path});
+
+  Future<void> closeWorkspaceFile() => _invoke('closeWorkspaceFile');
+
+  Future<void> loadGit(String workspaceId) =>
+      _invoke('loadGit', {'workspaceId': workspaceId});
+
+  Future<void> loadGitDiff(
+    String workspaceId,
+    String path, {
+    bool staged = false,
+  }) => _invoke('loadGitDiff', {
+    'workspaceId': workspaceId,
+    'path': path,
+    'staged': staged,
+  });
+
+  Future<void> clearGit() => _invoke('clearGit');
+
+  Future<void> loadStats() => _invoke('loadStats');
+
+  Future<void> openTerminal() => _invoke('openTerminal');
+
+  Future<void> closeTerminal() => _invoke('closeTerminal');
+
+  Future<void> sendTerminal(String text, {bool submit = true}) =>
+      _invoke('terminalInput', {'text': text, 'submit': submit});
+
+  Future<void> clearTerminalError() => _invoke('clearTerminalError');
+
+  /// Open the system picker; returns the chosen file name or null on cancel.
+  Future<String?> pickAttachment({String accept = 'any'}) async {
+    final raw = await _methods.invokeMethod<Map>('pickAttachment', {
+      'accept': accept,
+    });
+    if (raw == null || raw['ok'] != true) return null;
+    return raw['name'] as String? ?? '';
+  }
+
+  Future<void> removeDraftImage(int index) =>
+      _invoke('removeDraftImage', {'index': index});
+
+  Future<void> removeDraftFile(int index) =>
+      _invoke('removeDraftFile', {'index': index});
+
+  Future<void> clearUploadError() => _invoke('clearUploadError');
+
+  Future<void> loadAttachment(Map<String, dynamic> attachment) =>
+      _invoke('loadAttachment', {
+        'attachmentId': attachment['attachmentId'],
+        'mediaType': attachment['mediaType'],
+        'bytes': attachment['bytes'],
+        'width': attachment['width'],
+        'height': attachment['height'],
+        'name': attachment['name'],
+      });
+
+  Future<void> openSession(String sessionId) =>
+      _invoke('openSession', {'sessionId': sessionId});
+
+  Future<void> closeSession() => _invoke('closeSession');
+
+  Future<void> loadOlder() => _invoke('loadOlder');
+
+  /// Search message content on the host.
+  Future<void> searchSessions(String query) =>
+      _invoke('searchSessions', {'query': query});
+
+  Future<void> clearSearch() => _invoke('clearSearch');
+
+  Future<void> renameSession(String sessionId, String title) =>
+      _invoke('renameSession', {'sessionId': sessionId, 'title': title});
+
+  Future<void> clearRenameError() => _invoke('clearRenameError');
+
+  /// Load the session-local model catalog (called when the picker opens).
+  Future<void> loadModels() => _invoke('loadModels');
+
+  Future<void> selectModel(
+    String provider,
+    String model, {
+    String? reasoningEffort,
+  }) => _invoke('selectModel', {
+    'provider': provider,
+    'model': model,
+    'reasoningEffort': ?reasoningEffort,
+  });
+
+  /// `mode` is auto/queue/steer; queue and steer require a running session.
+  Future<void> send(String text, {String mode = 'auto'}) =>
+      _invoke('send', {'text': text, 'mode': mode});
+
+  Future<void> cancel() => _invoke('cancel');
+
+  Future<void> answerApproval(String rpcId, String outcome) =>
+      _invoke('answerApproval', {'rpcId': rpcId, 'outcome': outcome});
+
+  Future<void> answerQuestion(
+    String rpcId,
+    List<Map<String, dynamic>> answers,
+  ) => _invoke('answerQuestion', {'rpcId': rpcId, 'answers': answers});
+
+  Future<void> loadDevices() => _invoke('loadDevices');
+
+  Future<void> probeTransports() => _invoke('probeTransports');
+
+  /// Open a WebRTC data channel to the Go gateway at the active origin.
+  Future<void> probeP2p() => _invoke('probeP2p');
+
+  /// Tunnel health + session list + one SSE frame through the data channel.
+  Future<void> testP2pTunnel() => _invoke('testP2pTunnel');
+
+  /// Route all v2 HTTP/SSE through the data channel until disabled.
+  Future<void> setP2pTunnel(bool enabled) =>
+      _invoke('setP2pTunnel', {'enabled': enabled});
+
+  /// Keep the embedded tsnet node running; tailnet origins then use its SOCKS5.
+  Future<void> setTailnetEnabled(bool enabled) =>
+      _invoke('setTailnetEnabled', {'enabled': enabled});
+
+  /// Open the tsnet interactive approval page in the browser.
+  Future<void> openTailnetLogin() => _invoke('openTailnetLogin');
+
+  Future<void> setAutoTransport(bool enabled) =>
+      _invoke('setAutoTransport', {'enabled': enabled});
+
+  /// Re-check the preferred origin after returning to the foreground.
+  Future<void> appResumed() => _invoke('appResumed');
+
+  Future<void> selectTransport(String url) =>
+      _invoke('selectTransport', {'url': url});
+
+  Future<void> addTransport(String url) =>
+      _invoke('addTransport', {'url': url});
+
+  /// Add a named user line; host-published lines cannot be added this way.
+  Future<void> addLine(String url, {String name = ''}) =>
+      _invoke('addLine', {'url': url, 'name': name, 'transport': 'http'});
+
+  Future<void> removeTransport(String url) =>
+      _invoke('removeTransport', {'url': url});
+
+  /// Move a fallback origin up (-1) or down (+1) in the auto-select priority.
+  Future<void> moveTransport(String url, int offset) =>
+      _invoke('moveTransport', {'url': url, 'offset': offset});
+
+  Future<void> revokeDevice(String deviceId) =>
+      _invoke('revokeDevice', {'deviceId': deviceId});
+
+  Future<void> renameDevice(String deviceId, String name) =>
+      _invoke('renameDevice', {'deviceId': deviceId, 'name': name});
+
+  Future<void> setScope(String deviceId, String scope) =>
+      _invoke('setScope', {'deviceId': deviceId, 'scope': scope});
+
+  Future<void> openUrl(String url) => _invoke('openUrl', {'url': url});
+
+  /// Returns a license/notice bundled by the Kotlin host (`LICENSE` or
+  /// `THIRD_PARTY_NOTICES.md`).
+  Future<String> legalDoc(String name) async {
+    final raw = await _methods.invokeMethod<String>('legalDoc', {'name': name});
+    return raw ?? '';
+  }
+
+  Future<void> _invoke(String method, [Map<String, dynamic>? args]) async {
+    final raw = await _methods.invokeMethod<Map>(method, args);
+    final map = raw == null
+        ? const <String, dynamic>{}
+        : Map<String, dynamic>.from(raw);
+    if (map['ok'] != true) {
+      throw PlatformException(
+        code: 'bridge',
+        message: map['error']?.toString() ?? '$method failed',
+      );
+    }
+  }
+}

@@ -1,0 +1,1133 @@
+class DshCredentials {
+  const DshCredentials({
+    required this.baseUrl,
+    required this.instanceId,
+    required this.instanceName,
+    this.alias,
+    required this.deviceId,
+    required this.clockOffsetMs,
+    required this.autoTransport,
+    required this.tunnelEnabled,
+    required this.tailnetEnabled,
+  });
+
+  final String baseUrl;
+  final String instanceId;
+  final String? instanceName;
+  final String? alias;
+  final String deviceId;
+  final int clockOffsetMs;
+  final bool autoTransport;
+  final bool tunnelEnabled;
+  final bool tailnetEnabled;
+
+  String get hostLabel {
+    for (final candidate in [alias, instanceName]) {
+      if (candidate != null && candidate.trim().isNotEmpty) return candidate;
+    }
+    return instanceId;
+  }
+
+  factory DshCredentials.fromMap(Map<dynamic, dynamic> map) => DshCredentials(
+    baseUrl: map['baseUrl'] as String? ?? '',
+    instanceId: map['instanceId'] as String? ?? '',
+    instanceName: map['instanceName'] as String?,
+    alias: map['alias'] as String?,
+    deviceId: map['deviceId'] as String? ?? '',
+    clockOffsetMs: _int(map['clockOffsetMs']),
+    autoTransport: map['autoTransport'] as bool? ?? true,
+    tunnelEnabled: map['tunnelEnabled'] as bool? ?? false,
+    tailnetEnabled: map['tailnetEnabled'] as bool? ?? false,
+  );
+}
+
+class DshSession {
+  const DshSession({
+    required this.sessionId,
+    required this.title,
+    required this.running,
+    required this.blank,
+    required this.updatedAt,
+    required this.cwd,
+    required this.origin,
+    required this.lastSeq,
+  });
+
+  final String sessionId;
+  final String title;
+  final bool running;
+  final bool blank;
+  final int updatedAt;
+  final String? cwd;
+  final String? origin;
+  final int lastSeq;
+
+  String get displayTitle => title.trim().isEmpty ? '未命名会话' : title;
+
+  factory DshSession.fromMap(Map<dynamic, dynamic> map) => DshSession(
+    sessionId: map['sessionId'] as String? ?? '',
+    title: map['title'] as String? ?? '',
+    running: map['running'] as bool? ?? false,
+    blank: map['blank'] as bool? ?? false,
+    updatedAt: _int(map['updatedAt']),
+    cwd: map['cwd'] as String?,
+    origin: map['origin'] as String?,
+    lastSeq: _int(map['lastSeq']),
+  );
+}
+
+class DshDevice {
+  const DshDevice({
+    required this.deviceId,
+    required this.name,
+    required this.platform,
+    required this.model,
+    required this.scope,
+    required this.lastSeenAt,
+    required this.current,
+  });
+
+  final String deviceId;
+  final String name;
+  final String? platform;
+  final String? model;
+  final String scope;
+  final int lastSeenAt;
+  final bool current;
+
+  factory DshDevice.fromMap(Map<dynamic, dynamic> map) => DshDevice(
+    deviceId: map['deviceId'] as String? ?? '',
+    name: map['name'] as String? ?? '',
+    platform: map['platform'] as String?,
+    model: map['model'] as String?,
+    scope: map['scope'] as String? ?? 'operator',
+    lastSeenAt: _int(map['lastSeenAt']),
+    current: map['current'] as bool? ?? false,
+  );
+}
+
+class DshHost {
+  const DshHost({
+    required this.deviceId,
+    required this.label,
+    required this.baseUrl,
+    required this.instanceId,
+    required this.current,
+    required this.lastUsedAt,
+  });
+
+  final String deviceId;
+  final String label;
+  final String baseUrl;
+  final String instanceId;
+  final bool current;
+  final int lastUsedAt;
+
+  /// Host portion of the origin, for the second line in the switcher.
+  String get origin {
+    final uri = Uri.tryParse(baseUrl);
+    if (uri == null || uri.host.isEmpty) return baseUrl;
+    return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
+  }
+
+  factory DshHost.fromMap(Map<dynamic, dynamic> map) => DshHost(
+    deviceId: map['deviceId'] as String? ?? '',
+    label: map['label'] as String? ?? '',
+    baseUrl: map['baseUrl'] as String? ?? '',
+    instanceId: map['instanceId'] as String? ?? '',
+    current: map['current'] as bool? ?? false,
+    lastUsedAt: _int(map['lastUsedAt']),
+  );
+}
+
+class DshConversation {
+  const DshConversation({
+    required this.sessionId,
+    required this.title,
+    required this.items,
+    required this.outgoing,
+    required this.draftText,
+    required this.draftReasoning,
+    required this.running,
+    required this.connected,
+    required this.pending,
+    required this.lastSeq,
+    required this.oldestSeq,
+    required this.hasMore,
+    required this.loading,
+    required this.loadingOlder,
+    required this.error,
+    this.models = const [],
+    this.modelCurrent,
+    this.modelsLoading = false,
+    this.modelsError,
+    this.selectingModel = false,
+    this.draftImages = const [],
+    this.draftFiles = const [],
+    this.uploading = false,
+    this.uploadError,
+    this.stats,
+    this.statsLoading = false,
+    this.statsError,
+    this.terminal = const DshTerminalInfo(),
+  });
+
+  final String sessionId;
+  final String title;
+  final List<Map<String, dynamic>> items;
+  final List<Map<String, dynamic>> outgoing;
+  final String draftText;
+  final String draftReasoning;
+  final bool running;
+  final bool connected;
+  final List<Map<String, dynamic>> pending;
+  final int lastSeq;
+  final int? oldestSeq;
+  final bool hasMore;
+  final bool loading;
+  final bool loadingOlder;
+  final String? error;
+  final List<DshModelGroup> models;
+  final DshModelSelection? modelCurrent;
+  final bool modelsLoading;
+  final String? modelsError;
+  final bool selectingModel;
+
+  /// Images staged for the next prompt: `{mediaType, data, name}`.
+  final List<Map<String, dynamic>> draftImages;
+
+  /// File receipts staged on the host: `{receiptId, name, bytes}`.
+  final List<Map<String, dynamic>> draftFiles;
+  final bool uploading;
+  final String? uploadError;
+
+  /// Whole-log statistics and token usage; loaded when the sheet opens.
+  final DshStatsResponse? stats;
+  final bool statsLoading;
+  final String? statsError;
+
+  /// The one session terminal this device keeps; its transcript arrives on
+  /// `DshBridge.terminalOutput` instead of riding every state event.
+  final DshTerminalInfo terminal;
+
+  String get displayTitle => title.trim().isEmpty ? '未命名会话' : title;
+
+  factory DshConversation.fromMap(Map<dynamic, dynamic> map) => DshConversation(
+    sessionId: map['sessionId'] as String? ?? '',
+    title: map['title'] as String? ?? '',
+    items: _maps(map['items']),
+    outgoing: _maps(map['outgoing']),
+    draftText: map['draftText'] as String? ?? '',
+    draftReasoning: map['draftReasoning'] as String? ?? '',
+    running: map['running'] as bool? ?? false,
+    connected: map['connected'] as bool? ?? false,
+    pending: _maps(map['pending']),
+    lastSeq: _int(map['lastSeq']),
+    oldestSeq: map['oldestSeq'] == null ? null : _int(map['oldestSeq']),
+    hasMore: map['hasMore'] as bool? ?? false,
+    loading: map['loading'] as bool? ?? false,
+    loadingOlder: map['loadingOlder'] as bool? ?? false,
+    error: map['error'] as String?,
+    models: _list(map['models']).map(DshModelGroup.fromMap).toList(),
+    modelCurrent: map['modelCurrent'] == null
+        ? null
+        : DshModelSelection.fromMap(map['modelCurrent'] as Map),
+    modelsLoading: map['modelsLoading'] as bool? ?? false,
+    modelsError: map['modelsError'] as String?,
+    selectingModel: map['selectingModel'] as bool? ?? false,
+    draftImages: _maps(map['draftImages']),
+    draftFiles: _maps(map['draftFiles']),
+    uploading: map['uploading'] as bool? ?? false,
+    uploadError: map['uploadError'] as String?,
+    stats: map['stats'] == null
+        ? null
+        : DshStatsResponse.fromMap(map['stats'] as Map),
+    statsLoading: map['statsLoading'] as bool? ?? false,
+    statsError: map['statsError'] as String?,
+    terminal: DshTerminalInfo.fromMap(
+      map['terminal'] as Map? ?? const <String, dynamic>{},
+    ),
+  );
+}
+
+/// Aggregate turns/steps/timing for one session log.
+class DshSessionStats {
+  const DshSessionStats({
+    this.turns = 0,
+    this.steps = 0,
+    this.llmMs = 0,
+    this.toolMs = 0,
+    this.ttftMs = 0,
+    this.ttftSteps = 0,
+    this.decodeMs = 0,
+    this.decodeTokens = 0,
+  });
+
+  final int turns;
+  final int steps;
+  final int llmMs;
+  final int toolMs;
+  final int ttftMs;
+  final int ttftSteps;
+  final int decodeMs;
+  final int decodeTokens;
+
+  factory DshSessionStats.fromMap(Map<dynamic, dynamic> map) => DshSessionStats(
+    turns: _int(map['turns']),
+    steps: _int(map['steps']),
+    llmMs: _int(map['llmMs']),
+    toolMs: _int(map['toolMs']),
+    ttftMs: _int(map['ttftMs']),
+    ttftSteps: _int(map['ttftSteps']),
+    decodeMs: _int(map['decodeMs']),
+    decodeTokens: _int(map['decodeTokens']),
+  );
+}
+
+/// Token buckets as reported by the host's usage projection.
+class DshTokenUsage {
+  const DshTokenUsage({
+    this.uncachedInputTokens = 0,
+    this.outputTokens = 0,
+    this.cacheReadTokens = 0,
+    this.cacheWriteTokens = 0,
+    this.totalTokens = 0,
+  });
+
+  final int uncachedInputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
+  final int cacheWriteTokens;
+  final int totalTokens;
+
+  factory DshTokenUsage.fromMap(Map<dynamic, dynamic> map) => DshTokenUsage(
+    uncachedInputTokens: _int(map['uncachedInputTokens']),
+    outputTokens: _int(map['outputTokens']),
+    cacheReadTokens: _int(map['cacheReadTokens']),
+    cacheWriteTokens: _int(map['cacheWriteTokens']),
+    totalTokens: _int(map['totalTokens']),
+  );
+}
+
+/// Context-window pressure; every field is optional because the host may not
+/// have projected yet.
+class DshContextPressure {
+  const DshContextPressure({
+    this.pressureTokens,
+    this.projectedTokens,
+    this.contextWindow,
+  });
+
+  final int? pressureTokens;
+  final int? projectedTokens;
+  final int? contextWindow;
+
+  factory DshContextPressure.fromMap(Map<dynamic, dynamic> map) =>
+      DshContextPressure(
+        pressureTokens: _optInt(map['pressureTokens']),
+        projectedTokens: _optInt(map['projectedTokens']),
+        contextWindow: _optInt(map['contextWindow']),
+      );
+}
+
+class DshStatsResponse {
+  const DshStatsResponse({
+    this.sessionId = '',
+    this.stats,
+    this.tokens,
+    this.pressure,
+  });
+
+  final String sessionId;
+  final DshSessionStats? stats;
+  final DshTokenUsage? tokens;
+  final DshContextPressure? pressure;
+
+  factory DshStatsResponse.fromMap(Map<dynamic, dynamic> map) =>
+      DshStatsResponse(
+        sessionId: map['sessionId'] as String? ?? '',
+        stats: map['stats'] == null
+            ? null
+            : DshSessionStats.fromMap(map['stats'] as Map),
+        tokens: map['tokens'] == null
+            ? null
+            : DshTokenUsage.fromMap(map['tokens'] as Map),
+        pressure: map['pressure'] == null
+            ? null
+            : DshContextPressure.fromMap(map['pressure'] as Map),
+      );
+}
+
+/// Terminal metadata; the transcript is pushed separately.
+class DshTerminalInfo {
+  const DshTerminalInfo({
+    this.terminalId = '',
+    this.shell = '',
+    this.cwd = '',
+    this.open = false,
+    this.starting = false,
+    this.running = false,
+    this.exitCode,
+    this.truncated = false,
+    this.hasMore = false,
+    this.error,
+  });
+
+  final String terminalId;
+  final String shell;
+  final String cwd;
+  final bool open;
+  final bool starting;
+  final bool running;
+  final int? exitCode;
+  final bool truncated;
+  final bool hasMore;
+  final String? error;
+
+  factory DshTerminalInfo.fromMap(Map<dynamic, dynamic> map) => DshTerminalInfo(
+    terminalId: map['terminalId'] as String? ?? '',
+    shell: map['shell'] as String? ?? '',
+    cwd: map['cwd'] as String? ?? '',
+    open: map['open'] as bool? ?? false,
+    starting: map['starting'] as bool? ?? false,
+    running: map['running'] as bool? ?? false,
+    exitCode: _optInt(map['exitCode']),
+    truncated: map['truncated'] as bool? ?? false,
+    hasMore: map['hasMore'] as bool? ?? false,
+    error: map['error'] as String?,
+  );
+}
+
+/// One model selection echoed back by the host.
+class DshModelSelection {
+  const DshModelSelection({
+    required this.provider,
+    required this.model,
+    this.reasoningEffort,
+  });
+
+  final String provider;
+  final String model;
+  final String? reasoningEffort;
+
+  String get label => reasoningEffort == null || reasoningEffort!.isEmpty
+      ? model
+      : '$model · $reasoningEffort';
+
+  factory DshModelSelection.fromMap(Map<dynamic, dynamic> map) =>
+      DshModelSelection(
+        provider: map['provider'] as String? ?? '',
+        model: map['model'] as String? ?? '',
+        reasoningEffort: map['reasoningEffort'] as String?,
+      );
+}
+
+class DshModelEffort {
+  const DshModelEffort({
+    required this.id,
+    required this.name,
+    this.description,
+  });
+
+  final String id;
+  final String name;
+  final String? description;
+
+  factory DshModelEffort.fromMap(Map<dynamic, dynamic> map) => DshModelEffort(
+    id: map['id'] as String? ?? '',
+    name: map['name'] as String? ?? '',
+    description: map['description'] as String?,
+  );
+}
+
+class DshModelReasoning {
+  const DshModelReasoning({required this.efforts, this.defaultEffort});
+
+  final List<DshModelEffort> efforts;
+  final String? defaultEffort;
+
+  factory DshModelReasoning.fromMap(Map<dynamic, dynamic> map) =>
+      DshModelReasoning(
+        efforts: _list(map['efforts']).map(DshModelEffort.fromMap).toList(),
+        defaultEffort: map['defaultEffort'] as String?,
+      );
+}
+
+class DshModel {
+  const DshModel({
+    required this.id,
+    required this.name,
+    this.description,
+    this.reasoning,
+  });
+
+  final String id;
+  final String name;
+  final String? description;
+  final DshModelReasoning? reasoning;
+
+  factory DshModel.fromMap(Map<dynamic, dynamic> map) => DshModel(
+    id: map['id'] as String? ?? '',
+    name: map['name'] as String? ?? '',
+    description: map['description'] as String?,
+    reasoning: map['reasoning'] == null
+        ? null
+        : DshModelReasoning.fromMap(map['reasoning'] as Map),
+  );
+}
+
+class DshModelGroup {
+  const DshModelGroup({
+    required this.id,
+    required this.name,
+    required this.models,
+  });
+
+  final String id;
+  final String name;
+  final List<DshModel> models;
+
+  factory DshModelGroup.fromMap(Map<dynamic, dynamic> map) => DshModelGroup(
+    id: map['id'] as String? ?? '',
+    name: map['name'] as String? ?? '',
+    models: _list(map['models']).map(DshModel.fromMap).toList(),
+  );
+}
+
+/// One message-content hit; the title comes from the local session list.
+class DshSearchHit {
+  const DshSearchHit({required this.sessionId, required this.snippet});
+
+  final String sessionId;
+  final String snippet;
+
+  factory DshSearchHit.fromMap(Map<dynamic, dynamic> map) => DshSearchHit(
+    sessionId: map['sessionId'] as String? ?? '',
+    snippet: map['snippet'] as String? ?? '',
+  );
+}
+
+class DshSearchState {
+  const DshSearchState({
+    this.query = '',
+    this.items = const [],
+    this.loading = false,
+    this.error,
+    this.hasMore = false,
+  });
+
+  final String query;
+  final List<DshSearchHit> items;
+  final bool loading;
+  final String? error;
+  final bool hasMore;
+
+  factory DshSearchState.fromMap(Map<dynamic, dynamic> map) => DshSearchState(
+    query: map['query'] as String? ?? '',
+    items: _list(map['items']).map(DshSearchHit.fromMap).toList(),
+    loading: map['loading'] as bool? ?? false,
+    error: map['error'] as String?,
+    hasMore: map['hasMore'] as bool? ?? false,
+  );
+}
+
+class DshTransport {
+  const DshTransport({
+    required this.url,
+    required this.current,
+    required this.reachable,
+    required this.latencyMs,
+    required this.error,
+    required this.name,
+    required this.transport,
+    required this.source,
+    required this.readOnly,
+  });
+
+  final String url;
+  final bool current;
+  final bool? reachable;
+  final int? latencyMs;
+  final String? error;
+  final String name;
+  final String transport;
+  final String source;
+  final bool readOnly;
+
+  factory DshTransport.fromMap(Map<dynamic, dynamic> map) => DshTransport(
+    url: map['url'] as String? ?? '',
+    current: map['current'] as bool? ?? false,
+    reachable: map['reachable'] as bool?,
+    latencyMs: map['latencyMs'] == null ? null : _int(map['latencyMs']),
+    error: map['error'] as String?,
+    name: map['name'] as String? ?? '',
+    transport: map['transport'] as String? ?? 'http',
+    source: map['source'] as String? ?? 'user',
+    readOnly: map['readOnly'] as bool? ?? false,
+  );
+}
+
+class DshP2p {
+  const DshP2p({
+    required this.probing,
+    required this.connected,
+    required this.latencyMs,
+    required this.channel,
+    required this.url,
+    required this.error,
+  });
+
+  final bool probing;
+  final bool connected;
+  final int? latencyMs;
+  final String? channel;
+  final String? url;
+  final String? error;
+
+  factory DshP2p.fromMap(Map<dynamic, dynamic> map) => DshP2p(
+    probing: map['probing'] as bool? ?? false,
+    connected: map['connected'] as bool? ?? false,
+    latencyMs: map['latencyMs'] == null ? null : _int(map['latencyMs']),
+    channel: map['channel'] as String?,
+    url: map['url'] as String?,
+    error: map['error'] as String?,
+  );
+}
+
+class DshP2pTunnel {
+  const DshP2pTunnel({
+    required this.probing,
+    required this.healthMs,
+    required this.sessions,
+    required this.sseFrames,
+    required this.target,
+    required this.error,
+  });
+
+  final bool probing;
+  final int? healthMs;
+  final int? sessions;
+  final int? sseFrames;
+  final String? target;
+  final String? error;
+
+  bool get ok => error == null && healthMs != null;
+
+  factory DshP2pTunnel.fromMap(Map<dynamic, dynamic> map) => DshP2pTunnel(
+    probing: map['probing'] as bool? ?? false,
+    healthMs: map['healthMs'] == null ? null : _int(map['healthMs']),
+    sessions: map['sessions'] == null ? null : _int(map['sessions']),
+    sseFrames: map['sseFrames'] == null ? null : _int(map['sseFrames']),
+    target: map['target'] as String?,
+    error: map['error'] as String?,
+  );
+}
+
+class DshP2pLine {
+  const DshP2pLine({
+    required this.starting,
+    required this.active,
+    required this.localUrl,
+    required this.error,
+  });
+
+  final bool starting;
+  final bool active;
+  final String? localUrl;
+  final String? error;
+
+  factory DshP2pLine.fromMap(Map<dynamic, dynamic> map) => DshP2pLine(
+    starting: map['starting'] as bool? ?? false,
+    active: map['active'] as bool? ?? false,
+    localUrl: map['localUrl'] as String?,
+    error: map['error'] as String?,
+  );
+}
+
+class DshWorkspace {
+  const DshWorkspace({
+    required this.workspaceId,
+    required this.title,
+    required this.path,
+    required this.sessionIds,
+  });
+
+  final String workspaceId;
+  final String title;
+  final String path;
+  final List<String> sessionIds;
+
+  factory DshWorkspace.fromMap(Map<dynamic, dynamic> map) => DshWorkspace(
+    workspaceId: map['workspaceId'] as String? ?? '',
+    title: map['title'] as String? ?? '',
+    path: map['path'] as String? ?? '',
+    sessionIds:
+        (map['sessionIds'] as List?)?.map((item) => '$item').toList() ??
+        const [],
+  );
+}
+
+class DshWorkspaceEntry {
+  const DshWorkspaceEntry({
+    required this.name,
+    required this.type,
+    this.size,
+    this.modifiedAt,
+  });
+
+  final String name;
+  final String type;
+  final int? size;
+  final String? modifiedAt;
+
+  bool get isDirectory => type == 'directory';
+
+  factory DshWorkspaceEntry.fromMap(Map<dynamic, dynamic> map) =>
+      DshWorkspaceEntry(
+        name: map['name'] as String? ?? '',
+        type: map['type'] as String? ?? 'file',
+        size: map['size'] == null ? null : _int(map['size']),
+        modifiedAt: map['modifiedAt'] as String?,
+      );
+}
+
+class DshWorkspaceFile {
+  const DshWorkspaceFile({
+    required this.path,
+    required this.text,
+    required this.loading,
+    required this.error,
+    required this.eof,
+    required this.offset,
+  });
+
+  final String path;
+  final String text;
+  final bool loading;
+  final String? error;
+  final bool eof;
+  final int offset;
+
+  factory DshWorkspaceFile.fromMap(Map<dynamic, dynamic> map) =>
+      DshWorkspaceFile(
+        path: map['path'] as String? ?? '',
+        text: map['text'] as String? ?? '',
+        loading: map['loading'] as bool? ?? false,
+        error: map['error'] as String?,
+        eof: map['eof'] as bool? ?? true,
+        offset: _int(map['offset']),
+      );
+}
+
+class DshWorkspaceBrowser {
+  const DshWorkspaceBrowser({
+    this.workspaceId,
+    this.title = '',
+    this.path = '',
+    this.entries = const [],
+    this.loading = false,
+    this.error,
+    this.truncated = false,
+    this.file,
+  });
+
+  final String? workspaceId;
+  final String title;
+  final String path;
+  final List<DshWorkspaceEntry> entries;
+  final bool loading;
+  final String? error;
+  final bool truncated;
+  final DshWorkspaceFile? file;
+
+  bool get open => workspaceId != null;
+
+  factory DshWorkspaceBrowser.fromMap(Map<dynamic, dynamic> map) =>
+      DshWorkspaceBrowser(
+        workspaceId: map['workspaceId'] as String?,
+        title: map['title'] as String? ?? '',
+        path: map['path'] as String? ?? '',
+        entries: _list(map['entries']).map(DshWorkspaceEntry.fromMap).toList(),
+        loading: map['loading'] as bool? ?? false,
+        error: map['error'] as String?,
+        truncated: map['truncated'] as bool? ?? false,
+        file: map['file'] == null
+            ? null
+            : DshWorkspaceFile.fromMap(map['file'] as Map),
+      );
+}
+
+class DshGitCounts {
+  const DshGitCounts({
+    this.staged = 0,
+    this.unstaged = 0,
+    this.untracked = 0,
+    this.conflicted = 0,
+    this.total = 0,
+  });
+
+  final int staged;
+  final int unstaged;
+  final int untracked;
+  final int conflicted;
+  final int total;
+
+  bool get clean => total == 0;
+
+  factory DshGitCounts.fromMap(Map<dynamic, dynamic> map) => DshGitCounts(
+    staged: _int(map['staged']),
+    unstaged: _int(map['unstaged']),
+    untracked: _int(map['untracked']),
+    conflicted: _int(map['conflicted']),
+    total: _int(map['total']),
+  );
+}
+
+class DshGitSummary {
+  const DshGitSummary({
+    this.isRepo = false,
+    this.root,
+    this.name,
+    this.branch,
+    this.detached = false,
+    this.head,
+    this.upstream,
+    this.ahead,
+    this.behind,
+    this.counts = const DshGitCounts(),
+    this.truncated = false,
+  });
+
+  final bool isRepo;
+  final String? root;
+  final String? name;
+  final String? branch;
+  final bool detached;
+  final String? head;
+  final String? upstream;
+  final int? ahead;
+  final int? behind;
+  final DshGitCounts counts;
+  final bool truncated;
+
+  String get displayBranch {
+    if (detached) {
+      final hash = head ?? '';
+      return 'detached@${hash.length > 8 ? hash.substring(0, 8) : hash}';
+    }
+    final value = branch?.trim() ?? '';
+    return value.isEmpty ? '（未知分支）' : value;
+  }
+
+  factory DshGitSummary.fromMap(Map<dynamic, dynamic> map) => DshGitSummary(
+    isRepo: map['isRepo'] as bool? ?? false,
+    root: map['root'] as String?,
+    name: map['name'] as String?,
+    branch: map['branch'] as String?,
+    detached: map['detached'] as bool? ?? false,
+    head: map['head'] as String?,
+    upstream: map['upstream'] as String?,
+    ahead: _optInt(map['ahead']),
+    behind: _optInt(map['behind']),
+    counts: DshGitCounts.fromMap(
+      map['counts'] as Map? ?? const <String, dynamic>{},
+    ),
+    truncated: map['truncated'] as bool? ?? false,
+  );
+}
+
+class DshGitCommit {
+  const DshGitCommit({
+    required this.hash,
+    required this.shortHash,
+    required this.author,
+    required this.time,
+    required this.subject,
+  });
+
+  final String hash;
+  final String shortHash;
+  final String author;
+  final int time;
+  final String subject;
+
+  factory DshGitCommit.fromMap(Map<dynamic, dynamic> map) => DshGitCommit(
+    hash: map['hash'] as String? ?? '',
+    shortHash: map['shortHash'] as String? ?? '',
+    author: map['author'] as String? ?? '',
+    time: _int(map['time']),
+    subject: map['subject'] as String? ?? '',
+  );
+}
+
+class DshGitLog {
+  const DshGitLog({
+    this.isRepo = false,
+    this.items = const [],
+    this.truncated = false,
+  });
+
+  final bool isRepo;
+  final List<DshGitCommit> items;
+  final bool truncated;
+
+  factory DshGitLog.fromMap(Map<dynamic, dynamic> map) => DshGitLog(
+    isRepo: map['isRepo'] as bool? ?? false,
+    items: _list(map['items']).map(DshGitCommit.fromMap).toList(),
+    truncated: map['truncated'] as bool? ?? false,
+  );
+}
+
+class DshGitDiff {
+  const DshGitDiff({
+    this.isRepo = false,
+    this.path = '',
+    this.staged = false,
+    this.text = '',
+    this.bytes = 0,
+    this.truncated = false,
+  });
+
+  final bool isRepo;
+  final String path;
+  final bool staged;
+  final String text;
+  final int bytes;
+  final bool truncated;
+
+  factory DshGitDiff.fromMap(Map<dynamic, dynamic> map) => DshGitDiff(
+    isRepo: map['isRepo'] as bool? ?? false,
+    path: map['path'] as String? ?? '',
+    staged: map['staged'] as bool? ?? false,
+    text: map['text'] as String? ?? '',
+    bytes: _int(map['bytes']),
+    truncated: map['truncated'] as bool? ?? false,
+  );
+}
+
+/// Read-only Git view for the workspace the browser has open.
+class DshGitState {
+  const DshGitState({
+    this.workspaceId,
+    this.summary,
+    this.log,
+    this.loading = false,
+    this.error,
+    this.diff,
+    this.diffPath = '',
+    this.diffStaged = false,
+    this.diffLoading = false,
+    this.diffError,
+  });
+
+  final String? workspaceId;
+  final DshGitSummary? summary;
+  final DshGitLog? log;
+  final bool loading;
+  final String? error;
+  final DshGitDiff? diff;
+  final String diffPath;
+  final bool diffStaged;
+  final bool diffLoading;
+  final String? diffError;
+
+  factory DshGitState.fromMap(Map<dynamic, dynamic> map) => DshGitState(
+    workspaceId: map['workspaceId'] as String?,
+    summary: map['summary'] == null
+        ? null
+        : DshGitSummary.fromMap(map['summary'] as Map),
+    log: map['log'] == null ? null : DshGitLog.fromMap(map['log'] as Map),
+    loading: map['loading'] as bool? ?? false,
+    error: map['error'] as String?,
+    diff: map['diff'] == null ? null : DshGitDiff.fromMap(map['diff'] as Map),
+    diffPath: map['diffPath'] as String? ?? '',
+    diffStaged: map['diffStaged'] as bool? ?? false,
+    diffLoading: map['diffLoading'] as bool? ?? false,
+    diffError: map['diffError'] as String?,
+  );
+}
+
+class DshAppState {
+  const DshAppState({
+    required this.revision,
+    required this.credentials,
+    required this.pairing,
+    required this.pairError,
+    required this.sessions,
+    required this.sessionsLoading,
+    required this.sessionsError,
+    required this.myScope,
+    required this.creatingSession,
+    required this.createSessionError,
+    required this.devices,
+    required this.devicesLoading,
+    required this.devicesError,
+    required this.transports,
+    required this.transportProbing,
+    required this.transportError,
+    required this.p2p,
+    required this.p2pTunnel,
+    required this.p2pLine,
+    required this.tailnet,
+    required this.conversation,
+    this.search = const DshSearchState(),
+    this.renamingSession,
+    this.renameError,
+    this.workspaces = const [],
+    this.workspacesLoading = false,
+    this.workspacesError,
+    this.browser = const DshWorkspaceBrowser(),
+    this.git = const DshGitState(),
+    this.attachmentImages = const {},
+    this.hosts = const [],
+    this.addingHost = false,
+  });
+
+  final int revision;
+  final DshCredentials? credentials;
+  final bool pairing;
+  final String? pairError;
+  final List<DshSession> sessions;
+  final bool sessionsLoading;
+  final String? sessionsError;
+  final String myScope;
+  final bool creatingSession;
+  final String? createSessionError;
+  final List<DshDevice> devices;
+  final bool devicesLoading;
+  final String? devicesError;
+  final List<DshTransport> transports;
+  final bool transportProbing;
+  final String? transportError;
+  final DshP2p p2p;
+  final DshP2pTunnel p2pTunnel;
+  final DshP2pLine p2pLine;
+  final DshTailnet tailnet;
+  final DshConversation? conversation;
+  final DshSearchState search;
+  final String? renamingSession;
+  final String? renameError;
+  final List<DshWorkspace> workspaces;
+  final bool workspacesLoading;
+  final String? workspacesError;
+  final DshWorkspaceBrowser browser;
+
+  /// Git summary/log/diff for the open workspace.
+  final DshGitState git;
+
+  /// Loaded history images keyed by attachment id.
+  final Map<String, String> attachmentImages;
+
+  /// Every paired computer, most recently used first.
+  final List<DshHost> hosts;
+
+  /// True while the pair screen is adding a computer beside the current one.
+  final bool addingHost;
+
+  DshHost? get currentHost {
+    for (final host in hosts) {
+      if (host.current) return host;
+    }
+    return hosts.isEmpty ? null : hosts.first;
+  }
+
+  bool get isAdmin => myScope == 'admin';
+
+  factory DshAppState.fromMap(Map<dynamic, dynamic> map) => DshAppState(
+    revision: _int(map['revision']),
+    credentials: map['credentials'] == null
+        ? null
+        : DshCredentials.fromMap(map['credentials'] as Map),
+    pairing: map['pairing'] as bool? ?? false,
+    pairError: map['pairError'] as String?,
+    sessions: _list(map['sessions']).map(DshSession.fromMap).toList(),
+    sessionsLoading: map['sessionsLoading'] as bool? ?? false,
+    sessionsError: map['sessionsError'] as String?,
+    myScope: map['myScope'] as String? ?? 'operator',
+    creatingSession: map['creatingSession'] as bool? ?? false,
+    createSessionError: map['createSessionError'] as String?,
+    devices: _list(map['devices']).map(DshDevice.fromMap).toList(),
+    devicesLoading: map['devicesLoading'] as bool? ?? false,
+    devicesError: map['devicesError'] as String?,
+    transports: _list(map['transports']).map(DshTransport.fromMap).toList(),
+    transportProbing: map['transportProbing'] as bool? ?? false,
+    transportError: map['transportError'] as String?,
+    p2p: DshP2p.fromMap(map['p2p'] as Map? ?? const <String, dynamic>{}),
+    p2pTunnel: DshP2pTunnel.fromMap(
+      map['p2pTunnel'] as Map? ?? const <String, dynamic>{},
+    ),
+    p2pLine: DshP2pLine.fromMap(
+      map['p2pLine'] as Map? ?? const <String, dynamic>{},
+    ),
+    tailnet: DshTailnet.fromMap(
+      map['tailnet'] as Map? ?? const <String, dynamic>{},
+    ),
+    conversation: map['conversation'] == null
+        ? null
+        : DshConversation.fromMap(map['conversation'] as Map),
+    search: DshSearchState.fromMap(
+      map['search'] as Map? ?? const <String, dynamic>{},
+    ),
+    renamingSession: map['renamingSession'] as String?,
+    renameError: map['renameError'] as String?,
+    workspaces: _list(map['workspaces']).map(DshWorkspace.fromMap).toList(),
+    workspacesLoading: map['workspacesLoading'] as bool? ?? false,
+    workspacesError: map['workspacesError'] as String?,
+    browser: DshWorkspaceBrowser.fromMap(
+      map['browser'] as Map? ?? const <String, dynamic>{},
+    ),
+    git: DshGitState.fromMap(map['git'] as Map? ?? const <String, dynamic>{}),
+    attachmentImages:
+        (map['attachmentImages'] as Map?)?.map(
+          (key, value) => MapEntry('$key', '$value'),
+        ) ??
+        const {},
+    hosts: _list(map['hosts']).map(DshHost.fromMap).toList(),
+    addingHost: map['addingHost'] as bool? ?? false,
+  );
+}
+
+/// Embedded tsnet node: state is stopped|starting|login|running|error.
+class DshTailnet {
+  const DshTailnet({
+    required this.state,
+    required this.loginUrl,
+    required this.ip,
+    required this.hostname,
+    required this.error,
+    required this.running,
+    required this.waitingForLogin,
+  });
+
+  final String state;
+  final String loginUrl;
+  final String ip;
+  final String hostname;
+  final String error;
+  final bool running;
+  final bool waitingForLogin;
+
+  factory DshTailnet.fromMap(Map<dynamic, dynamic> map) => DshTailnet(
+    state: map['state'] as String? ?? 'stopped',
+    loginUrl: map['loginUrl'] as String? ?? '',
+    ip: map['ip'] as String? ?? '',
+    hostname: map['hostname'] as String? ?? '',
+    error: map['error'] as String? ?? '',
+    running: map['running'] as bool? ?? false,
+    waitingForLogin: map['waitingForLogin'] as bool? ?? false,
+  );
+}
+
+int _int(Object? value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  return 0;
+}
+
+int? _optInt(Object? value) => value is num ? value.toInt() : null;
+
+List<Map<String, dynamic>> _maps(Object? value) =>
+    _list(value).map((item) => Map<String, dynamic>.from(item)).toList();
+
+List<Map<dynamic, dynamic>> _list(Object? value) =>
+    (value as List?)?.whereType<Map>().toList() ?? const [];

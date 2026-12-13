@@ -1,0 +1,64 @@
+{
+  "ok": true,
+  "items": [
+    {
+      "kind": "message",
+      "id": "msg_01",
+      "role": "user",
+      "text": "帮我看下为什么 npm test 失败",
+      "seq": 101,
+      "time": 1765502300000,
+      "clientMessageId": "c_01"
+    },
+    {
+      "kind": "context",
+      "id": "ctx_01",
+      "sourceKind": "runtime-context",
+      "form": "snapshot",
+      "text": "<system-reminder>\nCurrent working directory: \"/home/user/project\".\n</system-reminder>",
+      "seq": 102,
+      "time": 1765502301000
+    },
+    {
+      "kind": "message",
+      "id": "msg_02",
+      "role": "assistant",
+      "text": "先跑一遍看报错。",
+      "seq": 108,
+      "time": 1765502312000,
+      "turn": 3,
+      "step": 1
+    },
+    {
+      "kind": "tool",
+      "callId": "call_01",
+      "name": "bash",
+      "title": "pnpm test",
+      "status": "error",
+      "arguments": { "command": "pnpm test", "cwd": "/home/user/project" },
+      "summary": "1 test failed",
+      "output": "FAIL src/parser.test.ts > parses nested quotes",
+      "meta": { "kind": "terminal", "exitCode": 1, "truncated": false },
+      "turn": 3,
+      "step": 1,
+      "seq": 109,
+      "time": 1765502315000,
+      "endedSeq": 112,
+      "endedTime": 1765502321000
+    },
+    {
+      "kind": "message",
+      "id": "msg_03",
+      "role": "assistant",
+      "text": "失败在引号嵌套的用例，我来修。",
+      "seq": 113,
+      "time": 1765502325000,
+      "turn": 3,
+      "step": 2
+    }
+  ],
+  "hasMore": true,
+  "lastSeq": 120,
+  "oldestSeq": 101,
+  "resyncRequired": false
+}

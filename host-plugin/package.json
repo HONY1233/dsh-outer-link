@@ -1,0 +1,28 @@
+{
+  "name": "dsh-mobile-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DSH mobile gateway: versioned REST + SSE contract for the native Android client.",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "multicast-dns": "^7.2.5",
+    "werift": "^0.29.4",
+    "ws": "^8.18.3"
+  }
+}

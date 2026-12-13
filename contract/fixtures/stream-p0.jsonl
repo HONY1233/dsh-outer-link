@@ -1,0 +1,13 @@
+{"type":"baseline","seq":101,"time":1765502300000,"data":{"lastSeq":101,"running":true,"status":"running","pendingInteractions":[]}}
+{"type":"turn/start","seq":102,"time":1765502300500,"data":{"turn":3}}
+{"type":"assistant/chunk","seq":103,"time":1765502301000,"data":{"turn":3,"step":1,"text":"先跑一遍"}}
+{"type":"tool/call","seq":104,"time":1765502302000,"data":{"callId":"call_1","name":"shell","title":"npm test","arguments":{"command":"npm test"},"turn":3,"step":1}}
+{"type":"tool/update","seq":105,"time":1765502303000,"data":{"callId":"call_1","stream":"stdout","chunk":"FAIL src/login.spec.ts\n"}}
+{"type":"tool/result","seq":106,"time":1765502304000,"data":{"callId":"call_1","isError":true,"summary":"1 failed","output":"FAIL src/login.spec.ts","meta":{"kind":"terminal","exitCode":1}}}
+{"type":"approval/requested","seq":107,"time":1765502305000,"data":{"kind":"approval","rpcId":"rpc_1","sessionId":"sess_01J8Z3K4M5N6P7Q8R9S0T1U2V3","approvalId":"ap_1","toolName":"shell","reason":"需要执行写入命令","fact":"npm install","factHighlight":true,"command":"npm install"}}
+{"type":"approval/resolved","seq":108,"time":1765502310000,"data":{"approvalId":"ap_1","outcome":"allowed-once"}}
+{"type":"assistant/message","seq":109,"time":1765502312000,"data":{"id":"msg_02","text":"先跑一遍看报错。","turn":3,"step":1}}
+{"type":"question/requested","seq":110,"time":1765502313000,"data":{"kind":"question","rpcId":"rpc_2","sessionId":"sess_01J8Z3K4M5N6P7Q8R9S0T1U2V3","questions":[{"id":"q1","question":"要继续吗？","header":"确认","options":[{"label":"继续"},{"label":"停止"}],"multiSelect":false}]}}
+{"type":"question/resolved","seq":111,"time":1765502318000,"data":{"rpcId":"rpc_2"}}
+{"type":"session/heartbeat","time":1765502333000,"data":{}}
+{"type":"turn/end","seq":112,"time":1765502340000,"data":{"turn":3,"reason":"completed"}}

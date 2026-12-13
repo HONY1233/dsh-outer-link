@@ -1,0 +1,40 @@
+# Build outputs
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/core/*/build/
+android/flutter/build/
+flutter_ui/.dart_tool/
+flutter_ui/build/
+flutter_ui/.android/
+flutter_ui/.idea/
+flutter_ui/*.iml
+*.apk
+*.aab
+*.idsig
+flutter_ui/test/failures/
+
+# Local machine state and signing material
+android/local.properties
+flutter_ui/.android/local.properties
+android/keystore.properties
+*.jks
+*.keystore
+*.p12
+
+# Node / Go build outputs
+node_modules/
+host-plugin/node_modules/
+npm-debug.log*
+gateway/mobile-gateway
+gateway/*.test
+
+# Editor / OS
+.DS_Store
+.idea/
+*.iml
+*.log
+
+# Flutter generated metadata
+flutter_ui/.metadata

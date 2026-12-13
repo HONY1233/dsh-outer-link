@@ -1,0 +1,255 @@
+# DSH Mobile Protocol v2
+
+状态：**Draft（M0 冻结中）** · 契约日期：2026-12-12 · 适用范围：Android App ↔ Host 内移动网关
+
+本文件与 `openapi.yaml`、`events.schema.json` 共同构成 v2 契约。三者冲突时，以本文件为准；`openapi.yaml` 描述解密后的逻辑 JSON，本文件描述线上的加密信封。
+
+---
+
+## 1. 传输
+
+- 基址：`https://<host>:<port>/api/mobile/v2`（明文 HTTP 仅在局域网调试时允许）。
+- 所有请求带 `X-Dsh-Proto: 2`。
+- 请求体、响应体、SSE 帧均为**应用层信封**，与 TLS 相互独立：即使经由用户自建隧道，隧道方也看不到明文。
+- 字符集 UTF-8；JSON 不保证字段顺序；客户端必须忽略未知字段。
+
+### 1.1 请求头
+
+| 头 | 必填 | 说明 |
+|---|---|---|
+| `X-Dsh-Proto` | 是 | 固定 `2` |
+| `X-Dsh-Device-Credential` | 是（配对除外） | 每设备凭据 |
+| `X-Dsh-Instance` | 建议 | 目标实例号；带上则必须与宿主一致 |
+| `X-Dsh-Device` | 建议 | `deviceId`，用于宿主侧审计 |
+| `X-Dsh-Key-Id` | 是 | 16 位小写十六进制 |
+| `X-Dsh-Ts` | 是 | 毫秒时间戳 |
+| `X-Dsh-Nonce` | 是 | 16 字节随机数的 base64url（22 字符，无填充） |
+| `X-Dsh-Sig` | 是 | 见 1.3 |
+| `Idempotency-Key` | 写操作建议 | 见 1.6 |
+
+### 1.2 请求体
+
+明文逻辑 JSON 按 `openapi.yaml` 构造后，用上行密钥加密：
+
+```
+{"v":2,"c":"<base64( nonce(12) || 密文 || tag(16) )>"}
+```
+
+- AEAD：AES-256-GCM，tag 16 字节，nonce 12 字节随机。
+- AAD：`v2|up|<METHOD>|<path>`（path 为 `/api/mobile/v2/...`，不含 query）。
+- GET 无请求体时，线上 body 为空字节，不构造信封；签名对空字节计算。
+- base64 一律**标准 base64**（含 `+/=`），与 `X-Dsh-Nonce` 的 base64url 不同。
+
+### 1.3 签名
+
+规范串（UTF-8，`\n` 分隔，末尾无换行）：
+
+```
+v2
+<METHOD>
+<path>
+<query>
+<ts>
+<nonce>
+<sha256(body) 的小写十六进制>
+```
+
+- `query` 为原始查询串，不含 `?`；无查询时为空串。
+- `body` 是**线上原样字节**（已加密的信封字节），不是明文。
+- `X-Dsh-Sig` = `base64url(HMAC-SHA256(sigKey, canonical))`，无填充。
+- 时间窗 ±120s；nonce 去重窗口 ≥ 5 分钟。
+
+### 1.4 密钥派生
+
+```
+deviceKey (32B)
+  ├─ up   = HKDF-SHA256(deviceKey, salt="",  info="dsh-v2|up")
+  ├─ down = HKDF-SHA256(deviceKey, salt="",  info="dsh-v2|down")
+  └─ sig  = HKDF-SHA256(deviceKey, salt="",  info="dsh-v2|sig")
+```
+
+配对阶段：
+
+```
+pairKey = HKDF-SHA256(ticket(32B), salt=instanceId, info="dsh-pair-v2")
+pairAad = "pair|v2|<instanceId>"
+```
+
+### 1.5 响应
+
+三种形态，客户端按顺序判断：
+
+1. **单信封**：`{"v":2,"n":"<base64url nonce>","c":"<base64 密文+tag>"}`
+   AAD：`v2|down|<METHOD>|<path>|<ts>|<nonce>`（ts/nonce 取**请求**的值）。
+2. **列表外层**：`{"ok":true,"revision":N,"generatedAt":T,"env":{"v":2,"n":"...","c":"..."}}`
+   解 `env` 后得到正文；`revision` 用于判断列表是否变化，`generatedAt` 用于展示新鲜度。
+3. **明文**：401 / 403 / 429 / 503 与业务错误，没有 `v` 字段，原样读 `error`。
+
+**认证失败必须整条失败，禁止回退明文解析。** 解不开就是失败，重连或重新配对。
+
+### 1.6 幂等
+
+- `POST .../prompt` 用 `clientMessageId` 去重：同值重复提交返回首次结果，不重复执行。
+  `mode: auto` 由宿主决定；当前 BFF 解析为 `queue`（与 Web 输入框默认的忙碌行为一致），
+  要打断当前回合必须显式发 `steer`。回执里的 `sent`/`queued` 依据提交前的 `state().running`
+  判定，落定状态以 SSE 的用户消息为准。
+- 其它写操作带 `Idempotency-Key`（UUID v4）；重试必须复用同一个 key。
+- 服务端保留窗口 ≥ 10 分钟。
+
+### 1.7 时钟
+
+配对成功时宿主返回 `serverTime`。客户端记录偏移；请求 `X-Dsh-Ts` 用"本地时间 + 偏移"。偏移超过 ±120s 时宿主返回 `clock-skew`，客户端应重新配对或提示校准。
+
+---
+
+## 2. 会话流（SSE）
+
+`GET /sessions/{sessionId}/stream?after=<seq>`
+
+- 响应 `Content-Type: text/event-stream`，逐帧发送；每帧 `data:` 是一个**独立信封**：
+  `{"v":2,"n":"...","c":"..."}`。
+- 帧 AAD：`v2|down|sse|<path>|<ts>|<nonce>|<frameSeq>`；`frameSeq` 从 1 起，**每帧递增，心跳也计数**。
+- 解封后的逻辑帧见 `events.schema.json`，形如：
+
+```
+id: 8412
+event: message
+data: {"type":"assistant/chunk","seq":8412,"time":1733900000000,"data":{"text":"…"}}
+```
+
+- `id:` 是会话事件 `seq`；心跳与 baseline 也带 `id`（等于当前水位）。
+- `context` 帧承载宿主注入的上下文（环境快照、时间、技能目录等），`data` 形如
+  `{"kind":"context","id":"…","sourceKind":"runtime-context","text":"…"}`。它不是用户说的
+  话，客户端应折叠展示；历史页 `items` 中的 `kind:"context"` 节点同义。
+- 重连：优先 `Last-Event-ID`，其次 `?after=<watermark>`；两者都没有时服务端发 `baseline` 并从当前尾部开始。
+- 服务端必须在 baseline 之后按 `seq` 单调递增发送；客户端丢弃 `seq <= watermark` 的帧。
+  例外一：`assistant/chunk` 是过程内草稿增量，`seq` 重复当前水位且**不参与去重**；它只用于渲染草稿，落定后由 `assistant/message` 覆盖。
+  例外二：`approval/requested`、`approval/resolved`、`question/requested`、`question/resolved` 是**实时交互帧**，同样复用当前水位且不参与去重；它们没有持久 `seq`，重连后以 `baseline.data.pendingInteractions` 为准（或直接消失，如果宿主侧已结算）。
+- 缺口：客户端发现 `seq` 不连续，先 `GET /messages?after=<watermark>`；若响应 `resyncRequired: true`，丢弃本地窗口并按新的 `baseline` 重建。
+- 心跳：服务端每 15s 发一次 `session/heartbeat`；连续 2 次缺失视为断线。
+- 服务端在以下情况关闭流：会话结束且无订阅、设备撤销、实例重启。客户端按 4.3 的退避重连。
+
+---
+
+## 3. 配对
+
+### 3.1 扫码配对
+
+1. 宿主设置页展示二维码：`dshpair://v1?data=<base64url(JSON)>`，JSON 含 `instanceId`、`ticket`（32 字节 base64url）、`urls`、`proto:2`。
+2. App 解码票据，生成 `deviceKey`（32B）与 `keyId`（16 位小写十六进制），派生 `pairKey`。
+3. `POST /pair/claim`：
+
+```json
+{"instanceId":"<可选>","sealed":"<base64(pairKey 加密)>"}
+```
+
+明文：`{"deviceKey":"<43 字符 base64url>","keyId":"<16 hex>","device":{"name":"Pixel 8","platform":"android"}}`
+
+4. 回包：
+
+```json
+{"ok":true,"proto":2,"sealed":"<base64>"}
+```
+
+明文：`token`、`deviceId`、`credentialExpiresAt`、`serverTime`、`lanUrls?`、`hostPlatform?`。`token` 即 `X-Dsh-Device-Credential`。
+
+5. 配对资格一次性消费；同一二维码不能配对第二次。
+
+### 3.2 局域网发现（可选）
+
+宿主绑定到非回环地址时，通过 DNS-SD 发布 `_dsh-v2._tcp.local`（旧版 `_dsh-mobile._tcp` 属于上游 0.5.x，v2 不复用）：
+
+| 记录 | 内容 |
+|---|---|
+| PTR | `_dsh-v2._tcp.local` → `<name> (<instanceId>)._dsh-v2._tcp.local` |
+| SRV | 实例名 → `port`，target 为 `<host>-<instanceId>.local` |
+| TXT | `proto=2`、`instance=<instanceId>`、`path=<basePath>`、`name=<显示名>` |
+| A/AAAA | target → 宿主绑定的地址 |
+
+App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍必须通过 3.1 的扫码/粘贴获得。广播不包含设备凭据或票据。
+
+零接触配对（`POST /pair/request` 等待宿主确认）尚未实现；实现前不得在广播里放任何可用于配对的秘密。
+
+### 3.3 设备撤销
+
+`DELETE /devices/{deviceId}` 立即失效该设备凭据；已建立的 SSE 在下一帧前关闭。撤销是唯一可靠的"手机丢了"处置手段，必须在 30s 内生效。
+
+---
+
+## 4. 错误
+
+统一错误体：
+
+```json
+{"ok":false,"error":{"code":"scope-denied","message":"这台设备没有发送消息的权限","retryable":false,"details":{}}}
+```
+
+| code | HTTP | retryable | 含义 / 客户端动作 |
+|---|---|---|---|
+| `unpaired` | 401 | 否 | 无凭据或凭据无效 → 回配对页 |
+| `credential-expired` | 401 | 否 | 凭据过期 → 重新配对 |
+| `clock-skew` | 401 | 是（校准后） | 时间偏移超窗 → 校准后重试一次 |
+| `scope-denied` | 403 | 否 | 作用域不足 → 提示宿主开权限 |
+| `not-found` | 404 | 否 | 资源不存在 → 刷新列表 |
+| `not-pending` | 409 | 否 | 审批/提问已被处理或撤销 → 收卡 |
+| `rate-limited` | 429 | 是 | 按 `Retry-After` 退避 |
+| `unsupported-version` | 426 | 否 | 契约过旧 → 只读页 + 升级提示 |
+| `resync-required` | 409 | 是（重拉） | 窗口失效 → 重新 baseline |
+| `invalid-argument` | 400 | 否 | 参数错误（客户端 bug） |
+| `host-error` | 500 | 是 | 宿主内部错误 → 退避重试 |
+
+要求：
+- `code` 稳定、可枚举；`message` 可本地化，客户端**不得**按 message 分支。
+- 所有错误必须让 UI 能给出一句人话 + 下一步动作；禁止只弹 HTTP 状态码。
+
+---
+
+## 5. 能力协商
+
+`GET /capabilities`（公开，无需配对）：
+
+```json
+{
+  "proto": 2,
+  "contract": "2026-12-12",
+  "minApp": 1,
+  "features": ["sessions","prompt","cancel","approvals","questions","tools","stream","create","rename","search","models","workspaces","files","attachments","stats","git","terminal"],
+  "limits": {"messagePage": 50, "attachmentBytes": 26214400, "eventBatch": 200},
+  "host": {"instanceId":"a1b2c3d4","name":"书房主机","version":"0.2.3-alpha.4"},
+  "bff": {"version":"2.0.0"}
+}
+```
+
+规则：
+- `features` 取交集决定 UI 显隐；**不按版本号猜能力**。
+- `contract` 低于 App 的 `minContract` → 进入只读页并提示升级宿主。
+- `minApp` 高于 App 版本 → 宿主提示升级 App。
+- 新增能力只加 `features` 项，不改变既有语义。
+
+---
+
+## 6. 版本演进
+
+- 路径版本（`/v2`）只在**破坏性**变更时升级；新增可选字段、新增事件类型不升版本。
+- 未知事件类型：客户端渲染为 `unknown` 卡并保留 `type`，不得崩溃或丢弃整条流。
+- 删除字段前至少保留一个发布周期，并在 `capabilities.features` 里给出替代能力名。
+- 契约文件变更必须同时更新：`openapi.yaml`、`events.schema.json`、`fixtures/`、`CHANGELOG`。
+
+---
+
+## 7. 保留路径（P1/P2，未全部冻结）
+
+已落地（P1，见 `openapi.yaml`）：`sessions`（POST 新建）、`sessions/{id}/rename`、
+`sessions/{id}/stop`、`sessions/search`、`sessions/{id}/models`、`sessions/{id}/model`、
+`workspaces`、`workspaces/{id}/files`、`workspaces/{id}/file`、
+`sessions/{id}/upload`（文件暂存）、`sessions/{id}/attachment`（历史图片读回）。
+
+已落地（P2，只读为主）：`workspaces/{id}/git`、`/git/diff`、`/git/log`（需 **viewer**）、
+`sessions/{id}/stats`（需 **viewer**，读宿主 `sessionStats`/`tokenUsage`/`contextPressure` 投影）、
+`sessions/{id}/terminals` 及其 `/input`、`/output`（需 **admin**）。终端按设备与会话隔离，
+shell/工作目录/环境由宿主决定，客户端只能给行列与行输入；输出是去掉 ANSI 的增量块，
+空闲 30 分钟回收。终端以宿主用户权限运行，不经过 Agent 沙箱。
+
+仍保留：`queue`、`push`。
+
+未实现的路径在 v2 下保留命名空间；实现前不得由 App 调用，宿主应返回 `not-found` 而不是 501。
