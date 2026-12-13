@@ -23,7 +23,7 @@ source tools/env.sh
 # ./tools/build-android.sh :app:assembleDebug -PdshDebugAbi=arm64-v8a
 ```
 
-安装后通过 `adb reverse tcp:3090 tcp:3090` 或局域网地址连接宿主。更完整的调试、配对与网络说明见 `android/README.md`。
+首次构建需在 `android/local.properties` 写入 `sdk.dir=...`（或设置 `ANDROID_HOME`）；该文件与签名配置都被 git 忽略。安装后通过 `adb reverse tcp:3090 tcp:3090` 或局域网地址连接宿主。更完整的调试、配对与网络说明见 `android/README.md`。
 
 ## 发布构建
 
