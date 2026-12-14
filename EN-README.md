@@ -74,6 +74,10 @@ When you would rather not carry your main computer around, you can drive its ful
 
 The window opens in the desktop display shell the plugin ships, laid out like the official desktop app on Mac; each visit lasts an hour and renews automatically. In the display shell, keyboard shortcuts match the desktop app and are saved on your own machine for that remote window only; opening the page in a regular browser still uses the web shortcuts. Details and how to revoke are in [docs/remote-computer.md](docs/remote-computer.md).
 
+## Mobile v2 gateway (bundled)
+
+The fork also bundles an independent v2 mobile gateway under `lib/mobile-v2/`, with separate config (`$DSH_HOME/mobile-v2.json`, `0600`, disabled by default), storage, pairing tickets and device store. Enable it explicitly; a local-only pairing page lives at `/__mobile_v2/pair` and the offline QR CLI is `node tools/pair-v2.mjs new`. On shells exposing `dshMobileTransportExtraLines`, ingress/Cloudflare/mDNS/RTC doors are adopted across hot swaps by fingerprint. See [docs/mobile-v2.md](docs/mobile-v2.md) (Chinese) for configuration, migration and continuity details.
+
 ## Security and privacy
 
 On mobile protocol v2, each session encrypts every request end to end with a session key derived from the device's master key (`deviceKey`): requests and replies are both ciphertext, and the signature covers the ciphertext too. Along this path the relay forwards only ciphertext and cannot see session content.

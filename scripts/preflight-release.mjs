@@ -66,6 +66,10 @@ const REQUIRED_FILES = [
   'docs/extension-sample/README.md',
   'docs/extension-sample/manifest.json',
   'docs/extension-sample/index.html',
+  'lib/mobile-v2/routes.js',
+  'lib/mobile-v2/panel.js',
+  'tools/pair-v2.mjs',
+  'docs/mobile-v2.md',
 ];
 /** 包内不该出现的东西：源码、测试、脚本、依赖树。 */
 const FORBIDDEN_PREFIXES = ['React/', 'test/', 'scripts/', 'node_modules/'];
@@ -276,11 +280,11 @@ function checkPanelArtifact() {
 
 function runTests() {
   step(`7/${TOTAL} 整套测试`);
-  const result = spawnSync('npm', ['test'], { cwd: PLUGIN, stdio: 'inherit' });
+  const result = spawnSync('npm', ['run', 'test:all'], { cwd: PLUGIN, stdio: 'inherit' });
   if (result.status !== 0) {
     throw new Stop(
       '测试没过，发版停在这里',
-      '先修红。跨仓对账那几条红，通常意味着手机端路径常量和插件路由表已经对不上了。',
+      '先修红。上游 v1 回归与 v2 测试都必须全绿；跨仓对账那几条红，通常意味着手机端路径常量和插件路由表已经对不上了。',
     );
   }
   ok('测试全绿');

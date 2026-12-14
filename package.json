@@ -61,7 +61,9 @@
     "docs/extension-authoring.md",
     "docs/chat-embed.md",
     "docs/extension-sample/**",
-    "README.md"
+    "README.md",
+    "docs/mobile-v2.md",
+    "tools/pair-v2.mjs"
   ],
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
@@ -72,11 +74,16 @@
     "test": "node --test --test-concurrency=1 test/*.test.cjs && node test/lan-direct-e2e.cjs && node test/sidecar-facade.cjs",
     "sync:author-docs": "node scripts/sync-author-docs.mjs",
     "check:author-docs": "node scripts/sync-author-docs.mjs --check",
-    "release:check": "node scripts/preflight-release.mjs"
+    "release:check": "node scripts/preflight-release.mjs",
+    "test:v2": "node --test test/mobile-v2/*.test.js",
+    "test:all": "npm test && npm run test:v2",
+    "pair:v2": "node tools/pair-v2.mjs new"
   },
   "dependencies": {
     "bonjour-service": "1.4.4",
+    "multicast-dns": "^7.2.5",
     "qrcode": "1.5.4",
+    "werift": "^0.29.4",
     "ws": "8.23.1"
   },
   "optionalDependencies": {

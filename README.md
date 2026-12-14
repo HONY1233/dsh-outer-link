@@ -102,6 +102,17 @@ dsh-outer-link-ctl cf remove --confirm
 
 Token 需要 `Account: Cloudflare Tunnel:Edit` 与 `Zone: DNS:Edit` 权限。`cf setup` 会用 token 列出账号与域名并自动匹配，不必再去后台抄 Account / Zone ID。token 只落在本机 `0600` 凭据文件里，不会出现在状态、二维码与日志中。
 
+## Mobile v2 网关（内置）
+
+本分支在 `lib/mobile-v2/` 内置了独立的 v2 移动网关，与 v1 的配置、存储、配对码和设备库完全隔离，默认关闭：
+
+- 配置文件：`$DSH_HOME/mobile-v2.json`（`0600`，原子写，缺失即关闭；损坏只停 v2，不影响 v1）。
+- 配对页：本机访问 `/__mobile_v2/pair`；命令行：`node tools/pair-v2.mjs new --url http://<宿主地址>:51887`。
+- 入口 `ingress` 默认关闭，开启后默认只听 `127.0.0.1:51887`，只转发 `/api/mobile/v2` 与 `/rtc/ws`，不把 DSH Web UI 暴露到隧道。
+- 在有 `dshMobileTransportExtraLines` 的新外壳上，ingress / Cloudflare / mDNS / RTC 通过 adopt 按指纹跨代沿用，换代不断线；旧外壳自动降级直建并在 capabilities 标记 `restartRequiredForContinuity`。
+
+完整配置、配对、迁移与换代说明见 [docs/mobile-v2.md](docs/mobile-v2.md)。
+
 ## 安全与隐私
 
 - 移动 API 只开放手机需要的 `/api/mobile/v1/*`，不暴露 shell、系统设置与任意文件写入。
@@ -117,10 +128,12 @@ Token 需要 `Account: Cloudflare Tunnel:Edit` 与 `Zone: DNS:Edit` 权限。`cf
 - `lib/mobile/` —— 会话投影、流式事件、审批、推送、配对。
 - `lib/relay/` —— 中转注册、线路清单、配置与状态落盘。
 - `lib/tailnet/` —— **本分支新增**：Tailscale 探测（`detect.cjs`）与两档地址计算（`provision.cjs`）。
+- `lib/mobile-v2/` —— **本分支新增**：v2 移动网关子树（配置/存储、会话与交互、ingress/CF/mDNS/RTC adopt door、本机配对页）。
+- `tools/pair-v2.mjs` —— v2 离线配对二维码 CLI。
 - `bin/outer-link-ctl.mjs` —— **本分支新增**：`dsh-outer-link-ctl` 的子命令入口。
 - `lib/zeronews/`、`lib/jdxb/`、`lib/frpc/`、`lib/cloudflared/`、`lib/cloudflared-named/`、`lib/p2p/`、`lib/tailcat/` —— 已接好的线路。
 - `lib/panel/` —— 桌面面板构建产物；源码在 `React/`，只改源码，产物与源码一起提交。
-- `test/` —— `node --test` 测试；新增用例见 `test/tailnet-cli.test.cjs`。
+- `test/` —— `node --test` 测试；新增用例见 `test/tailnet-cli.test.cjs`，v2 用例在 `test/mobile-v2/`。
 - `docs/` —— 契约与接入文档。
 
 ## 从源码开发
@@ -130,6 +143,9 @@ git clone https://github.com/HONY1233/dsh-outer-link.git
 cd dsh-outer-link
 pnpm install --frozen-lockfile
 node --test --test-concurrency=1 test/tailnet-cli.test.cjs
+npm test            # 上游 v1 回归
+npm run test:v2     # v2 网关测试
+npm run test:all    # 两者都跑
 ```
 
 ## 与上游同步
