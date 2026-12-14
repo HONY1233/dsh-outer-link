@@ -121,13 +121,14 @@ data: {"type":"assistant/chunk","seq":8412,"time":1733900000000,"data":{"text":"
 - `context` 帧承载宿主注入的上下文（环境快照、时间、技能目录等），`data` 形如
   `{"kind":"context","id":"…","sourceKind":"runtime-context","text":"…"}`。它不是用户说的
   话，客户端应折叠展示；历史页 `items` 中的 `kind:"context"` 节点同义。
-- 重连：优先 `Last-Event-ID`，其次 `?after=<watermark>`；两者都没有时服务端发 `baseline` 并从当前尾部开始。
+- 重连：优先 `Last-Event-ID`，其次 `?after=<watermark>`；网关把该值回显在 `baseline.data.resumeFrom`。
+  网关没有事件日志，**不重放持久帧**：重连后仍从当前尾部开始，由客户端补缺口。
 - 服务端必须在 baseline 之后按 `seq` 单调递增发送；客户端丢弃 `seq <= watermark` 的帧。
   例外一：`assistant/chunk` 是过程内草稿增量，`seq` 重复当前水位且**不参与去重**；它只用于渲染草稿，落定后由 `assistant/message` 覆盖。
   例外二：`approval/requested`、`approval/resolved`、`question/requested`、`question/resolved` 是**实时交互帧**，同样复用当前水位且不参与去重；它们没有持久 `seq`，重连后以 `baseline.data.pendingInteractions` 为准（或直接消失，如果宿主侧已结算）。
-- 缺口：客户端发现 `seq` 不连续，先 `GET /messages?after=<watermark>`；若响应 `resyncRequired: true`，丢弃本地窗口并按新的 `baseline` 重建。
-- 心跳：服务端每 15s 发一次 `session/heartbeat`；连续 2 次缺失视为断线。
-- 服务端在以下情况关闭流：会话结束且无订阅、设备撤销、实例重启。客户端按 4.3 的退避重连。
+- 缺口补齐：`GET /messages?after=<watermark>&limit=200` 由服务端从尾部向前翻页，直到某页出现原始事件 `seq <= watermark` 为止（最多 10 页），返回水位之后的全部投影项；无法证明连续时返回 `resyncRequired: true`，客户端丢弃本地窗口并按新的 `baseline` 重建。
+- 心跳：服务端每 15s 发一次 `session/heartbeat`；客户端记录最后帧时间，连续 2 次缺失（≥35s）即主动断开重连。
+- 服务端在以下情况关闭流：会话结束且无订阅、设备撤销、实例重启。客户端按 4.3 的退避重连；撤销设备会立即中止该设备的所有活动 SSE。
 
 ---
 
@@ -172,7 +173,9 @@ App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍�
 
 ### 3.3 设备撤销
 
-`DELETE /devices/{deviceId}` 立即失效该设备凭据；已建立的 SSE 在下一帧前关闭。撤销是唯一可靠的"手机丢了"处置手段，必须在 30s 内生效。
+`DELETE /devices/{deviceId}` 立即失效该设备凭据，并中止它所有活动 SSE；撤销是唯一可靠的"手机丢了"处置手段，必须在 30s 内生效。
+
+`POST /pair/claim` 按来源地址 + 实例限流（20 次/分钟）；超限返回 `429 rate-limited`，客户端应退避后重试。
 
 ---
 

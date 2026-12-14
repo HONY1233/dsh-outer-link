@@ -40,6 +40,28 @@ const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'ima
 const MAX_PROMPT_IMAGES = 8
 /** Longest sealed body accepted for a prompt or upload. */
 const MAX_ATTACHMENT_BODY = 48 * 1024 * 1024
+/** Backfill pages one reconnect repair may read before asking for a full resync. */
+const BACKFILL_MAX_PAGES = 10
+
+/** Live streams per device, so revoking a device also drops its open SSE. */
+const deviceStreams = new Map()
+
+/**
+ * Abort every live stream owned by one device.
+ * @param {string} deviceId - revoked device.
+ * @returns {number} streams aborted.
+ */
+export function dropDeviceStreams(deviceId) {
+  const streams = deviceStreams.get(deviceId)
+  if (!streams) return 0
+  let dropped = 0
+  for (const abort of [...streams]) {
+    dropped += 1
+    abort.abort()
+  }
+  deviceStreams.delete(deviceId)
+  return dropped
+}
 
 /**
  * Resolve the Host session controller without making the plugin unloadable when
@@ -93,6 +115,12 @@ export async function listSessions(controller, signal = readSignal()) {
 
 /**
  * Read one message page.
+ *
+ * Without `afterSeq` this is a plain tail page. With `afterSeq` it repairs a
+ * reconnect gap: pages walk backwards from the tail until a raw event at or
+ * below the phone's watermark is seen, so continuity is proven with dense event
+ * seqs rather than the sparse projected item seqs. Gaps older than the bounded
+ * window ask the client for a full resync.
  * @param {any} controller - Host session controller.
  * @param {string} sessionId - target session.
  * @param {{ beforeSeq?: number, afterSeq?: number, limit: number }} query - paging request.
@@ -100,28 +128,60 @@ export async function listSessions(controller, signal = readSignal()) {
  * @returns {Promise<object>} contract page.
  */
 export async function readMessages(controller, sessionId, { beforeSeq, afterSeq, limit }, signal = readSignal()) {
-  const request = {
-    address: { kind: 'session', sessionId },
-    maxMessages: limit,
-    ...(beforeSeq === undefined ? {} : { beforeSeq }),
-  }
-  const page = await controller.page(request, signal)
-  const folded = foldHistory(page.records ?? [], page.cursor)
-  let items = folded.items
-  let resyncRequired = false
-  if (afterSeq !== undefined) {
-    items = items.filter((item) => item.seq > afterSeq)
-    if (page.hasMore && (folded.oldestSeq === undefined || folded.oldestSeq > afterSeq + 1)) {
-      resyncRequired = true
+  if (afterSeq === undefined) {
+    const request = {
+      address: { kind: 'session', sessionId },
+      maxMessages: limit,
+      ...(beforeSeq === undefined ? {} : { beforeSeq }),
+    }
+    const page = await controller.page(request, signal)
+    const folded = foldHistory(page.records ?? [], page.cursor)
+    return {
+      ok: true,
+      items: folded.items,
+      hasMore: page.hasMore === true,
+      lastSeq: page.cursor,
+      ...(folded.oldestSeq === undefined ? {} : { oldestSeq: folded.oldestSeq }),
     }
   }
+
+  const collected = []
+  let cursor
+  let lastSeq
+  let lastPageHasMore = false
+  let covered = afterSeq <= 0
+  for (let pageIndex = 0; pageIndex < BACKFILL_MAX_PAGES; pageIndex += 1) {
+    const page = await controller.page({
+      address: { kind: 'session', sessionId },
+      maxMessages: Math.min(limit, 200),
+      ...(cursor === undefined ? {} : { beforeSeq: cursor }),
+    }, signal)
+    if (lastSeq === undefined) lastSeq = page.cursor
+    const records = Array.isArray(page.records) ? page.records : []
+    collected.push(...records)
+    if (records.some((record) => (record.event?.seq ?? -1) <= afterSeq)) {
+      covered = true
+      break
+    }
+    lastPageHasMore = page.hasMore === true
+    if (!lastPageHasMore) break
+    cursor = page.cursor
+  }
+
+  const bySeq = new Map()
+  for (const record of collected) {
+    const seq = record.event?.seq
+    if (typeof seq === 'number') bySeq.set(seq, record)
+  }
+  const ordered = [...bySeq.values()].sort((a, b) => a.event.seq - b.event.seq)
+  const folded = foldHistory(ordered, lastSeq)
   return {
     ok: true,
-    items,
-    hasMore: page.hasMore === true,
-    lastSeq: page.cursor,
+    items: folded.items.filter((item) => item.seq > afterSeq),
+    hasMore: lastPageHasMore,
+    lastSeq,
     ...(folded.oldestSeq === undefined ? {} : { oldestSeq: folded.oldestSeq }),
-    resyncRequired,
+    resyncRequired: !covered,
   }
 }
 
@@ -599,8 +659,27 @@ function sealFrame(downKey, binding, frameSeq, event) {
  * @returns {Promise<void>} resolves when the stream closes.
  */
 export async function streamSession(controller, req, res, auth, sessionId, path) {
+  let resumeFrom
+  try {
+    const streamUrl = new URL(req.url ?? '/', 'http://gateway.invalid')
+    resumeFrom = intParam(streamUrl, 'after')
+    if (resumeFrom === undefined) {
+      const lastEventId = req.headers?.['last-event-id']
+      if (typeof lastEventId === 'string' && /^\d+$/.test(lastEventId)) resumeFrom = Number(lastEventId)
+    }
+  } catch {
+    sendError(res, 400, 'invalid-argument', 'invalid after cursor')
+    return
+  }
+
   const abort = new AbortController()
   req.on('close', () => abort.abort())
+  const deviceId = auth.device?.deviceId
+  if (typeof deviceId === 'string' && deviceId !== '') {
+    const streams = deviceStreams.get(deviceId) ?? new Set()
+    streams.add(abort)
+    deviceStreams.set(deviceId, streams)
+  }
   const binding = { path, ts: auth.request.ts, nonce: auth.request.nonce }
   const downKey = auth.keys.down
   let frameSeq = 0
@@ -643,6 +722,9 @@ export async function streamSession(controller, req, res, auth, sessionId, path)
     time: Date.now(),
     data: {
       lastSeq,
+      // Advisory only: the gateway has no event log, so a resuming client
+      // reconciles the gap through /messages?after=. Replay is best-effort.
+      ...(resumeFrom === undefined ? {} : { resumeFrom }),
       running: state?.running === true,
       status: state?.running === true ? 'running' : 'idle',
       pendingInteractions: pendingNow,
@@ -704,6 +786,13 @@ export async function streamSession(controller, req, res, auth, sessionId, path)
   } finally {
     clearInterval(heartbeat)
     unsubscribe()
+    if (typeof deviceId === 'string' && deviceId !== '') {
+      const streams = deviceStreams.get(deviceId)
+      if (streams) {
+        streams.delete(abort)
+        if (streams.size === 0) deviceStreams.delete(deviceId)
+      }
+    }
     res.end()
   }
 }

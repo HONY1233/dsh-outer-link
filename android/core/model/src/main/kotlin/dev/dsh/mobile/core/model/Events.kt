@@ -28,6 +28,8 @@ data class BaselineData(
     val running: Boolean = false,
     val status: String = "idle",
     val pendingInteractions: List<PendingInteraction> = emptyList(),
+    /** Echo of the client's `?after=` / `Last-Event-ID`, when it resumed. */
+    val resumeFrom: Long? = null,
 )
 
 @Serializable
@@ -178,6 +180,34 @@ data class HeartbeatEvent(
     override val time: Long = 0,
     val data: kotlinx.serialization.json.JsonObject? = null,
 ) : SseEvent
+
+/** The gateway cannot prove continuity; the client must rebuild the window. */
+@Serializable
+@SerialName("session/resync-required")
+data class ResyncRequiredEvent(
+    override val seq: Long? = null,
+    override val time: Long = 0,
+    val data: ResyncRequiredData = ResyncRequiredData(),
+) : SseEvent
+
+@Serializable
+data class ResyncRequiredData(val reason: String? = null)
+
+/** Live tool output; carries the current watermark and is not deduplicated. */
+@Serializable
+@SerialName("tool/update")
+data class ToolUpdateEvent(
+    override val seq: Long? = null,
+    override val time: Long = 0,
+    val data: ToolUpdateData,
+) : SseEvent
+
+@Serializable
+data class ToolUpdateData(
+    val callId: String,
+    val chunk: String = "",
+    val stream: String? = null,
+)
 
 @Serializable
 @SerialName("error")

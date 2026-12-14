@@ -97,7 +97,7 @@ flutter analyze
 flutter test
 ```
 
-当前基线：**132 个测试**，11 张 golden：
+当前基线：**135 个测试**，11 张 golden：
 
 - `pair.png`、`sessions.png`、`sessions_left_drawer.png`、`plugins.png`
 - `conversation.png`、`conversation_left_drawer.png`、`conversation_right_drawer.png`

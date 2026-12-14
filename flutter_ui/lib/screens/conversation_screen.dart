@@ -766,7 +766,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                 : DshColors.primary)
                           : DshColors.warning,
                       label: conversation.connected
-                          ? (conversation.running ? '运行中' : '已连接')
+                          ? (conversation.repairing
+                                ? '补缺口中'
+                                : (conversation.running ? '运行中' : '已连接'))
                           : '重连中',
                     ),
                   ],
@@ -835,6 +837,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
             children: [
               if (!conversation.connected)
                 const _ReconnectBar()
+              else if (conversation.repairing)
+                _RepairingBar(
+                  from: conversation.repairFromSeq,
+                  to: conversation.repairTargetSeq,
+                )
               else if (conversation.error != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -1064,6 +1071,49 @@ String _dayLabel(DateTime day) {
   if (diff == 1) return '昨天';
   String two(int value) => value.toString().padLeft(2, '0');
   return '${day.year}-${two(day.month)}-${two(day.day)}';
+}
+
+class _RepairingBar extends StatelessWidget {
+  const _RepairingBar({required this.from, required this.to});
+
+  final int from;
+  final int to;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: DshGlass(
+        radius: DshRadius.input,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        color: DshColors.primary.withValues(alpha: 0.08),
+        borderColor: DshColors.primary.withValues(alpha: 0.3),
+        child: Row(
+          children: [
+            const SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.6,
+                color: DshColors.primary,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                to > from ? '补缺口中 $from→$to' : '补缺口中…',
+                style: const TextStyle(
+                  color: DshColors.primary,
+                  fontSize: 12,
+                  height: 1.3,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _ReconnectBar extends StatelessWidget {

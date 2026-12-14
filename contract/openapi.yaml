@@ -454,7 +454,9 @@ paths:
     get:
       summary: 分页读取消息
       description: |
-        `before` 向历史翻页，`after` 补齐缺口。两者互斥；都不带时返回尾部一页。
+        `before` 向历史翻页；`after` 补齐重连缺口——服务端从尾部向前翻页，直到某页出现原始事件
+        `seq <= after` 为止（最多 10 页），返回水位之后的全部投影项；无法证明连续时
+        `resyncRequired: true`。两者互斥；都不带时返回尾部一页。
       x-stage: P0
       parameters:
         - name: before
@@ -489,7 +491,8 @@ paths:
       summary: 会话事件流（SSE）
       description: |
         每帧 `data:` 是一个独立信封，AAD 见 `PROTOCOL.md` §2。首个逻辑帧是 `baseline`。
-        重连用 `Last-Event-ID` 或 `after`。
+        重连用 `Last-Event-ID` 或 `after`，网关把水位回显在 `baseline.data.resumeFrom`；
+        网关没有事件日志，持久帧不重放，客户端通过 `/messages?after=` 补缺口。
       x-stage: P0
       parameters:
         - name: after

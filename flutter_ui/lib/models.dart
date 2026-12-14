@@ -150,6 +150,9 @@ class DshConversation {
     required this.draftReasoning,
     required this.running,
     required this.connected,
+    this.repairing = false,
+    this.repairFromSeq = 0,
+    this.repairTargetSeq = 0,
     required this.pending,
     required this.lastSeq,
     required this.oldestSeq,
@@ -189,6 +192,10 @@ class DshConversation {
   final String draftReasoning;
   final bool running;
   final bool connected;
+  /// A reconnect gap is being backfilled from the host.
+  final bool repairing;
+  final int repairFromSeq;
+  final int repairTargetSeq;
   final List<Map<String, dynamic>> pending;
   final int lastSeq;
   final int? oldestSeq;
@@ -249,6 +256,9 @@ class DshConversation {
     draftReasoning: map['draftReasoning'] as String? ?? '',
     running: map['running'] as bool? ?? false,
     connected: map['connected'] as bool? ?? false,
+    repairing: map['repairing'] as bool? ?? false,
+    repairFromSeq: _int(map['repairFromSeq']),
+    repairTargetSeq: _int(map['repairTargetSeq']),
     pending: _maps(map['pending']),
     lastSeq: _int(map['lastSeq']),
     oldestSeq: map['oldestSeq'] == null ? null : _int(map['oldestSeq']),

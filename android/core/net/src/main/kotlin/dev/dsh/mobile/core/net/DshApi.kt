@@ -584,12 +584,20 @@ class DshApi(baseClient: OkHttpClient = defaultClient()) {
     /**
      * Open the session stream. The flow emits decoded frames until the socket
      * closes; cancellation cancels the call.
+     *
+     * [after] is the local watermark. The gateway echoes it in `baseline.data`
+     * (`resumeFrom`); the client reconciles any gap through `/messages?after=`.
      */
-    fun stream(credentials: Credentials, sessionId: String): Flow<SseEvent> = callbackFlow {
-        val target = "/api/mobile/v2/sessions/$sessionId/stream"
+    fun stream(credentials: Credentials, sessionId: String, after: Long? = null): Flow<SseEvent> = callbackFlow {
+        val target = buildString {
+            append("/api/mobile/v2/sessions/").append(sessionId).append("/stream")
+            if (after != null) append("?after=").append(after)
+        }
         val url = url(credentials.baseUrl, target)
         val signed = sign(credentials, "GET", url, ByteArray(0))
-        val request = Request.Builder().url(url).headers(signed.headers).get().build()
+        val request = Request.Builder().url(url).headers(signed.headers).get().apply {
+            if (after != null) header("Last-Event-ID", after.toString())
+        }.build()
         val call = streamClient.newCall(request)
         val producer = this
         val closed = AtomicBoolean(false)

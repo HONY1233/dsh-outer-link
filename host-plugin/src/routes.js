@@ -14,7 +14,7 @@ import { sendError, sendJson } from './http.js'
 import { registerInteractionRoutes } from './interactions.js'
 import { claimPairing } from './pairing.js'
 import { registerPluginRoutes } from './plugins.js'
-import { registerSessionRoutes } from './sessions.js'
+import { registerSessionRoutes, dropDeviceStreams } from './sessions.js'
 import { registerWorkspaceRoutes } from './workspaces.js'
 import { DeviceStore, SCOPES, scopeAllows } from './store.js'
 
@@ -24,6 +24,33 @@ const { readRawBody } = request
 const MAX_PAIR_BODY = 64 * 1024
 /** Largest device mutation body. */
 const MAX_DEVICE_BODY = 16 * 1024
+/** Pairing attempts allowed per source and instance inside one window. */
+const PAIR_WINDOW_MS = 60_000
+const PAIR_MAX_ATTEMPTS = 20
+/** Recent pairing attempts; keyed by source address + instance id. */
+const pairAttempts = new Map()
+
+/**
+ * Admit one pairing attempt.
+ * @param {string} key - source + instance.
+ * @param {number} [now] - clock for tests.
+ * @returns {boolean} false when the window is exhausted.
+ */
+export function pairingAllowed(key, now = Date.now()) {
+  const recent = (pairAttempts.get(key) ?? []).filter((at) => now - at < PAIR_WINDOW_MS)
+  if (recent.length >= PAIR_MAX_ATTEMPTS) {
+    pairAttempts.set(key, recent)
+    return false
+  }
+  recent.push(now)
+  pairAttempts.set(key, recent)
+  if (pairAttempts.size > 1024) {
+    for (const [candidate, times] of pairAttempts) {
+      if (times.every((at) => now - at >= PAIR_WINDOW_MS)) pairAttempts.delete(candidate)
+    }
+  }
+  return true
+}
 
 /**
  * Reject a method with an `Allow` header.
@@ -117,6 +144,11 @@ export function registerRoutes(ctx, config, options = {}) {
   })
 
   const claim = guard(async (req, res) => {
+    const source = req.socket?.remoteAddress ?? 'unknown'
+    if (!pairingAllowed(`${source}|${config.instanceId}`)) {
+      sendError(res, 429, 'rate-limited', '配对请求过于频繁，请稍后再试', { retryable: true })
+      return
+    }
     const parsed = await readJson(req, MAX_PAIR_BODY)
     if (!parsed.ok) {
       sendError(res, parsed.status, 'invalid-argument', parsed.message)
@@ -222,6 +254,9 @@ export function registerRoutes(ctx, config, options = {}) {
         sendError(res, 404, 'not-found', '设备不存在')
         return
       }
+      // A revoked device must lose its live SSE immediately, not on the next
+      // request it happens to make.
+      dropDeviceStreams(deviceId)
       reply(req, res, auth, { ok: true }, sendJson)
       return
     }

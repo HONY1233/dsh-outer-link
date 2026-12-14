@@ -275,7 +275,7 @@ node --input-type=module -e "import m from './host-plugin/node_modules/multicast
 - 设备存在 `$DSH_HOME/storages/dsh-mobile-gateway/devices.json`（0600）：凭据只存 SHA-256，`deviceKey` 必须保留以便逐请求验签。
 - 作用域：`viewer` < `operator` < `admin`；新设备默认 `operator`，终端/写入类能力后续仍需显式开启。
 - 凭据有效期 365 天；过期返回 `credential-expired`，需重新配对。
-- 撤销立即生效：下一请求即 401，已建立的 SSE 在实现后同样关闭。
+- 撤销立即生效：下一请求即 401，该设备的活动 SSE 立即中止。
 
 ## 交互卡片
 
@@ -308,7 +308,7 @@ Host 的审批与提问都是 Cordis waterfall，没有「按 id 作答」的接
 1. 排队变更（`updateQueue`）、steer 队列项
 2. 作用域细化到能力、审计日志
 3. 配对二维码的设置页（client 半）与 LAN 零接触
-4. 缺口检测与 resync 的真机断网验证
+4. 真机弱网下的缺口修复验证
 
 ## 输入语义
 
@@ -322,7 +322,8 @@ Host 的审批与提问都是 Cordis waterfall，没有「按 id 作答」的接
 - `instanceId` 尚未持久化，重启会变；生产前必须由配置固定（开发 profile 已固定为 `dev4001`）。
 - `devices.json` 里的 `deviceKey` 是明文（0600）。验签必须用到它；若要求静态加密，需要引入宿主级密钥环。
 - 尚未接入 DSH 的 `remote-access` 主体模型；作用域在 BFF 内自行判定，Host 仍做最终授权。
-- 配对没有限流；LAN 零接触与设置页二维码尚未实现，当前用 `tools/pair.mjs` 签发。
+- 配对按来源地址 + 实例限流（20 次/分钟，`429 rate-limited`）；LAN 零接触与设置页二维码尚未实现，当前用 `tools/pair.mjs` 签发。
+- 网关没有事件日志：流只回显 `resumeFrom`，不重放持久帧；重连缺口由 `/messages?after=` 从尾部回填（最多 10 页），无法证明连续时返回 `resyncRequired`。
 - 工具卡展示结果文本与 `meta`，但没有实时的 stdout/stderr 增量（Host 没有对应的持久事件）；终端/ diff 的专用渲染由 App 根据 `meta.kind` 与 `output` 决定。
 - 计划、待办、目标等其它卡片尚未进入历史投影；`assistant/attempt` 与失败重试不单独出卡。
 - SSE 的 `assistant/chunk` 与四类交互帧复用当前水位 `seq`，按 `PROTOCOL.md` §2 不参与去重。

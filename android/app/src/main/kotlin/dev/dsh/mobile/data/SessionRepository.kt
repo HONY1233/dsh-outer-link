@@ -29,6 +29,7 @@ import dev.dsh.mobile.core.model.PromptContent
 import dev.dsh.mobile.core.model.QuestionAnswerItem
 import dev.dsh.mobile.core.model.QuestionRequestedEvent
 import dev.dsh.mobile.core.model.QuestionResolvedEvent
+import dev.dsh.mobile.core.model.ResyncRequiredEvent
 import dev.dsh.mobile.core.model.SessionRow
 import dev.dsh.mobile.core.model.SessionSearchItem
 import dev.dsh.mobile.core.model.SessionStatsResponse
@@ -38,6 +39,7 @@ import dev.dsh.mobile.core.model.Terminal
 import dev.dsh.mobile.core.model.ToolCallEvent
 import dev.dsh.mobile.core.model.ToolNode
 import dev.dsh.mobile.core.model.ToolResultEvent
+import dev.dsh.mobile.core.model.ToolUpdateEvent
 import dev.dsh.mobile.core.model.TurnEndEvent
 import dev.dsh.mobile.core.model.TurnStartEvent
 import dev.dsh.mobile.core.model.UserMessageEvent
@@ -53,6 +55,7 @@ import okhttp3.OkHttpClient
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import dev.dsh.mobile.core.net.E2ee
 import dev.dsh.mobile.core.net.PairingUri
 import kotlinx.coroutines.CancellationException
@@ -256,6 +259,10 @@ data class ConversationState(
     val draftReasoning: String = "",
     val running: Boolean = false,
     val connected: Boolean = false,
+    /** A reconnect gap is being backfilled through `/messages?after=`. */
+    val repairing: Boolean = false,
+    val repairFromSeq: Long = 0,
+    val repairTargetSeq: Long = 0,
     val pending: List<PendingInteraction> = emptyList(),
     val lastSeq: Long = 0,
     val oldestSeq: Long? = null,
@@ -333,6 +340,10 @@ private val IMAGE_MIME_TYPES = setOf("image/png", "image/jpeg", "image/webp", "i
 private const val MAX_INLINE_IMAGE_BYTES = 8 * 1024 * 1024
 /** Native terminal transcript cap; the Host already keeps 256 KiB per terminal. */
 private const val MAX_TERMINAL_CHARS = 200_000
+/** Silence that means the stream is dead (two missed 15 s heartbeats). */
+private const val STREAM_SILENCE_MS = 35_000L
+/** How often the stream watchdog checks the last-frame clock. */
+private const val HEARTBEAT_POLL_MS = 5_000L
 
 /** One image waiting to be sent inline with the next prompt. */
 data class DraftImage(
@@ -1336,15 +1347,38 @@ class SessionRepository(
             loadHistory(active, row.sessionId, reset = true)
             var attempt = 0
             while (isActive) {
-                try {
-                    api.stream(active, row.sessionId).collect { event ->
-                        attempt = 0
-                        applyEvent(active, row.sessionId, event)
+                val watermark = _state.value.session
+                    ?.takeIf { it.sessionId == row.sessionId }
+                    ?.lastSeq
+                    ?.takeIf { it > 0 }
+                val lastFrame = AtomicLong(System.currentTimeMillis())
+                val stream = launch {
+                    try {
+                        api.stream(active, row.sessionId, after = watermark).collect { event ->
+                            lastFrame.set(System.currentTimeMillis())
+                            attempt = 0
+                            applyEvent(active, row.sessionId, event)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        updateSession(row.sessionId) { it.copy(connected = false, error = error.friendly()) }
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    updateSession(row.sessionId) { it.copy(connected = false, error = error.friendly()) }
+                }
+                // A half-open socket never fails the read; treat silence as death.
+                val watchdog = launch {
+                    while (isActive && stream.isActive) {
+                        delay(HEARTBEAT_POLL_MS)
+                        if (System.currentTimeMillis() - lastFrame.get() > STREAM_SILENCE_MS) {
+                            stream.cancel()
+                            break
+                        }
+                    }
+                }
+                try {
+                    stream.join()
+                } finally {
+                    watchdog.cancel()
                 }
                 if (!isActive) break
                 updateSession(row.sessionId) { it.copy(connected = false) }
@@ -2401,6 +2435,17 @@ class SessionRepository(
     // ── stream application ──────────────────────────────────────────────
 
     private suspend fun applyEvent(credentials: Credentials, sessionId: String, event: SseEvent) {
+        if (advancesWatermark(event)) {
+            val seq = event.seq
+            if (seq != null) {
+                val watermark = _state.value.session?.takeIf { it.sessionId == sessionId }?.lastSeq ?: 0
+                // Durable frames are replayed after a reconnect; drop what the
+                // local window already has. Chunks/approvals reuse the watermark
+                // and never reach this branch.
+                if (seq <= watermark) return
+                updateSession(sessionId) { it.copy(lastSeq = seq) }
+            }
+        }
         when (event) {
             is BaselineEvent -> onBaseline(credentials, sessionId, event)
             is UserMessageEvent -> {
@@ -2524,6 +2569,28 @@ class SessionRepository(
                 if (it.connected) it else it.copy(connected = true)
             }
 
+            is ResyncRequiredEvent -> loadHistory(credentials, sessionId, reset = true)
+
+            is ToolUpdateEvent -> updateSession(sessionId) { state ->
+                val existing = state.items.filterIsInstance<ToolNode>().firstOrNull { it.callId == event.data.callId }
+                if (existing == null) {
+                    state
+                } else {
+                    state.copy(
+                        items = mergeItems(
+                            listOf(
+                                existing.copy(
+                                    status = "running",
+                                    output = ((existing.output ?: "") + event.data.chunk).takeLast(64_000),
+                                ),
+                            ),
+                            state.items,
+                        ),
+                        connected = true,
+                    )
+                }
+            }
+
             is StreamErrorEvent -> updateSession(sessionId) {
                 it.copy(error = event.data.message, connected = false)
             }
@@ -2548,20 +2615,35 @@ class SessionRepository(
             return
         }
         if (data.lastSeq == state.lastSeq || state.lastSeq == 0L) return
+        repairGap(credentials, sessionId, from = state.lastSeq, target = data.lastSeq)
+    }
 
+    /**
+     * Fill a reconnect gap. The gateway walks history backwards until it can
+     * prove continuity with the raw event seq, so one call covers the whole
+     * retained gap; an unprovable gap asks for a full window rebuild.
+     */
+    private suspend fun repairGap(credentials: Credentials, sessionId: String, from: Long, target: Long) {
+        updateSession(sessionId) {
+            it.copy(repairing = true, repairFromSeq = from, repairTargetSeq = target)
+        }
         try {
-            val page = api.messages(credentials, sessionId, limit = 50, after = state.lastSeq)
+            val page = api.messages(credentials, sessionId, limit = 100, after = from)
             if (page.resyncRequired) {
                 loadHistory(credentials, sessionId, reset = true)
-            } else if (page.items.isNotEmpty()) {
-                updateSession(sessionId) {
-                    it.copy(items = mergeItems(page.items, it.items), lastSeq = maxOf(it.lastSeq, page.lastSeq))
-                }
             } else {
-                updateSession(sessionId) { it.copy(lastSeq = maxOf(it.lastSeq, data.lastSeq)) }
+                updateSession(sessionId) {
+                    it.copy(
+                        items = if (page.items.isEmpty()) it.items else mergeItems(page.items, it.items),
+                        lastSeq = maxOf(it.lastSeq, page.lastSeq, page.items.maxOfOrNull { item -> item.seq } ?: 0),
+                        error = null,
+                    )
+                }
             }
         } catch (error: Exception) {
             updateSession(sessionId) { it.copy(error = error.friendly()) }
+        } finally {
+            updateSession(sessionId) { it.copy(repairing = false) }
         }
     }
 
@@ -2605,9 +2687,21 @@ class SessionRepository(
         return byKey.values.sortedBy { it.seq }
     }
 
+    /**
+     * Durable frames carry a real seq and advance the watermark. Chunks,
+     * heartbeats, approvals and questions reuse the watermark and must never
+     * be deduplicated.
+     */
+    private fun advancesWatermark(event: SseEvent): Boolean = event is UserMessageEvent ||
+        event is ContextEvent ||
+        event is AssistantMessageEvent ||
+        event is TurnStartEvent ||
+        event is TurnEndEvent ||
+        event is ToolCallEvent ||
+        event is ToolResultEvent
+
     /** Keep the call identity from the call frame while taking the result fields. */
-    private fun mergeTool(call: ToolNode, result: ToolNode): ToolNode = call.copy(
-        status = result.status,
+    private fun mergeTool(call: ToolNode, result: ToolNode): ToolNode = call.copy(        status = result.status,
         summary = result.summary ?: call.summary,
         output = result.output ?: call.output,
         meta = result.meta ?: call.meta,

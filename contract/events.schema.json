@@ -45,6 +45,7 @@
           "required": ["lastSeq", "running", "pendingInteractions"],
           "properties": {
             "lastSeq": { "type": "integer", "minimum": 0 },
+            "resumeFrom": { "type": "integer", "minimum": 0 },
             "running": { "type": "boolean" },
             "status": { "type": "string", "enum": ["idle", "running", "failed", "interrupted"] },
             "pendingInteractions": {
