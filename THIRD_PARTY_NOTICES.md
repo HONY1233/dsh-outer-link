@@ -8,7 +8,7 @@
 | 项目 | 许可证 | 关系 |
 |---|---|---|
 | [WNLUO/dsh-mobile-plugin](https://github.com/WNLUO/dsh-mobile-plugin) | MIT | 移动 API 契约、协议设计与扩展机制参考；本客户端按契约独立实现 |
-| [your-org/dsh-outer-link](https://github.com/your-org/dsh-outer-link) | MIT | 上游二改分支；早期客户端代码来源之一 |
+| `dsh-outer-link`（自维护二改分支） | MIT | 早期客户端代码来源之一 |
 
 上游 MIT 代码的版权声明继续有效；本客户端没有把上游代码重新授权为 AGPL 以外的条款。
 
@@ -37,13 +37,13 @@
 
 本客户端以 AGPL-3.0-only 发布。分发 APK 或提供网络交互时，必须向接收者提供 Corresponding Source：
 
-- 源码仓库：<https://github.com/your-org/dsh-outer-link>；设置→关于会显示并可直接打开
+- 源码仓库：构建发布版时通过 `DSH_SOURCE_URL` 指定；设置→关于会显示并可直接打开
 - 构建时可用 base64 编码的 `DSH_SOURCE_URL` Dart define 覆盖（例如发布镜像/独立分支）
 - 构建说明：`android/README.md` 与仓库根构建脚本（`tools/build-android.sh`、`tools/env.sh`）
 - 修改版本：以同一仓库的 tag/commit 为准
 - 随包材料：构建自动把 `android/LICENSE` 与本文件拷进 `assets/legal/`，设置→关于可阅读
 
-发布前必须在 App 的“关于/开源许可”页面与本文档填入真实地址；只写“见 GitHub”不算履行义务。当前默认地址已设为 `https://github.com/your-org/dsh-outer-link`，发布镜像仍可通过 `DSH_SOURCE_URL` 覆盖。
+发布前必须在 App 的“关于/开源许可”页面与本文档填入真实地址；只写“见 GitHub”不算履行义务。源码里没有内置默认地址，构建发布版时必须通过 base64 编码的 `DSH_SOURCE_URL` 传入。
 
 ## 参考但未引入代码的项目
 

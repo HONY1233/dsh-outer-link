@@ -45,13 +45,13 @@ Map<String, dynamic> _state({
     {
       'sessionId': 's1',
       'title': 'Fix the build',
-      'cwd': '/home/user/DSH',
+      'cwd': '/work/DSH',
       'updatedAt': 1797070000000,
     },
     {
       'sessionId': 's2',
       'title': 'Review transport fallback',
-      'cwd': '/home/user/DSH',
+      'cwd': '/work/DSH',
       'running': true,
       'updatedAt': 1797070000000,
     },

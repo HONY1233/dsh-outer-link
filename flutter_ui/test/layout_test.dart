@@ -45,7 +45,7 @@ DshAppState _paired({String? pendingKind}) => DshAppState.fromMap({
     {
       'sessionId': 's1',
       'title': 'A fairly long session title that should ellipsize',
-      'cwd': '/home/user/DSH',
+      'cwd': '/work/DSH',
       'updatedAt': 1797070000000,
     },
   ],

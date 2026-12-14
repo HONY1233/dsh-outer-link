@@ -72,7 +72,7 @@ APK 内的关键大件：Flutter 引擎（`libflutter.so`）、AOT 代码（`lib
 - `android/local.properties` 指向 SDK，或设置 `ANDROID_HOME`。
 
 ```sh
-cd /home/user/DSH
+cd /path/to/dsh-mobile
 source tools/env.sh
 ```
 
@@ -108,11 +108,11 @@ Debug 与 Release **共用同一个 applicationId**，但签名不同，因此�
 ### Release 构建
 
 ```sh
-cd /home/user/DSH
+cd /path/to/dsh-mobile
 source tools/env.sh
 
-# 可选：覆盖“关于”页源码地址
-DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-outer-link' | base64 -w0)
+# 必须：传入“关于”页源码地址（AGPL §6）
+DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-mobile' | base64 -w0)
 ./tools/build-android.sh :app:assembleRelease -Pdart-defines="$DEF"
 ```
 
@@ -161,7 +161,7 @@ export DSH_RELEASE_KEY_PASSWORD=...
 ### 发布产物核验
 
 ```sh
-cd /home/user/DSH/android/app/build/outputs/apk/release
+cd /path/to/dsh-mobile/android/app/build/outputs/apk/release
 
 BT=$ANDROID_HOME/build-tools/36.0.0
 $BT/apksigner verify --verbose --print-certs app-release.apk
@@ -196,7 +196,7 @@ adb shell am start -n dev.dsh.mobile/.FlutterMainActivity
 2. 生成一次性配对串（120 秒有效）：
 
 ```sh
-cd /home/user/DSH
+cd /path/to/dsh-mobile
 node tools/pair.mjs new --instance dev4001 --url http://127.0.0.1:3090
 ```
 
@@ -263,7 +263,7 @@ cd android
 真实宿主集成测试：
 
 ```sh
-cd /home/user/DSH
+cd /path/to/dsh-mobile
 URI=$(node tools/pair.mjs new --instance dev4001 --url http://127.0.0.1:3090)
 cd android
 DSH_PAIR_URI="$URI" ./gradlew :core:net:testDebugUnitTest \

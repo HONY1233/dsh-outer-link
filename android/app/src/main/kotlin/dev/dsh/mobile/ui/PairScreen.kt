@@ -234,7 +234,7 @@ fun PairScreen(
         ) {
             Text("在宿主上签发配对串", style = MaterialTheme.typography.labelLarge)
             Text(
-                "cd /home/user/DSH\nnode tools/pair.mjs new --instance dev4001 --url http://<宿主地址>:3090",
+                "cd /path/to/dsh-mobile\nnode tools/pair.mjs new --instance dev4001 --url http://<宿主地址>:3090",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

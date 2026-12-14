@@ -8,9 +8,9 @@
 > **客户端：自研 APK `dev.dsh.mobile`（Flutter + Kotlin），走 v2 协议**
 > **做法：保留上游 v1，把 v2 网关作为插件内的一个子模块并进去；APK 侧不改代码**
 >
-> 本机检出：`/home/user/dsh-mobile-plugin`（二改版 `dsh-outer-link` 0.5.177，协议身份保持 `dsh-mobile-plugin`）
-> v2 参考实现：`/home/user/DSH/host-plugin`（`dsh-mobile-gateway`）
-> 契约：`/home/user/DSH/contract/PROTOCOL.md`
+> 本机检出：`/path/to/dsh-outer-link`（二改版 `dsh-outer-link` 0.5.177，协议身份保持 `dsh-mobile-plugin`）
+> v2 参考实现：`/path/to/dsh-mobile/host-plugin`（`dsh-mobile-gateway`）
+> 契约：`/path/to/dsh-mobile/contract/PROTOCOL.md`
 
 ---
 
@@ -540,17 +540,17 @@ curl -s http://<LAN>:<sidecarPort>/api/mobile/v2/health
 
 | 主题 | 文件 |
 |---|---|
-| v2 参考实现 | `/home/user/DSH/host-plugin/src/*` |
-| v2 契约 | `/home/user/DSH/contract/PROTOCOL.md` |
+| v2 参考实现 | `/path/to/dsh-mobile/host-plugin/src/*` |
+| v2 契约 | `/path/to/dsh-mobile/contract/PROTOCOL.md` |
 | 上游装配 | `dsh-mobile-plugin/lib/impl.js`（`mount('移动端路由')` 附近） |
 | 上游 v1 路由 | `dsh-mobile-plugin/lib/routes/mobile-api.js` |
 | LAN proxy | `dsh-mobile-plugin/lib/relay/lan-proxy.js`（`proxyToUpstream` / `authOutcome`） |
 | 线路候选 | `dsh-mobile-plugin/lib/relay/lan-network.cjs`（`advertisedCandidates`） |
 | 上游配对 | `dsh-mobile-plugin/lib/relay/pairing-payload.cjs`、`lib/mobile/pairing.js` |
 | 上游扩展 | `dsh-mobile-plugin/lib/mobile/extensions.js`、`third-party-extensions.js` |
-| APK 客户端 | `/home/user/DSH/android/core/net/.../DshApi.kt` |
-| APK 状态 | `/home/user/DSH/android/app/.../SessionRepository.kt` |
-| APK 桥 | `/home/user/DSH/android/app/.../bridge/DshBridge.kt` |
+| APK 客户端 | `/path/to/dsh-mobile/android/core/net/.../DshApi.kt` |
+| APK 状态 | `/path/to/dsh-mobile/android/app/.../SessionRepository.kt` |
+| APK 桥 | `/path/to/dsh-mobile/android/app/.../bridge/DshBridge.kt` |
 
 ### D. 术语
 

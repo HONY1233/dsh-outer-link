@@ -8,7 +8,7 @@
 # after a restart — no reinstall.
 set -euo pipefail
 
-REPO=/home/user/deepseek-harness
+REPO="${DSH_REPO:-$HOME/deepseek-harness}"
 PROFILE=mobile-dev
 PORT=3090
 # Loopback by default. Export DSH_DEV_HOST=<LAN IPv4> to bind the LAN address

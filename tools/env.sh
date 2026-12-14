@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared WSL toolchain environment. Source this file; do not execute it.
 # The tools live outside PATH so other shells are not surprised by them.
-export DSH_TOOLING="${DSH_TOOLING:-/home/user/Zcode/.tooling}"
+export DSH_TOOLING="${DSH_TOOLING:-$HOME/Zcode/.tooling}"
 export JAVA_HOME="$DSH_TOOLING/jdk-21.0.2"
 export ANDROID_HOME="$DSH_TOOLING/android-sdk"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"

@@ -1,8 +1,8 @@
 # DSH 移动端开发方案 v2
 
 > 状态：重写版 · 日期：2026-12-14 · 适用范围：Android 客户端 + DSH 宿主移动网关
-> 基线：`/home/user/deepseek-harness`（DSH 0.2.3-alpha.4）、`/home/user/DSH/{contract,host-plugin,android,tools}`
-> 旧版：`/home/user/DSH/DSH-移动端开发方案.v1.md`（原生 Android-only 版本，已被本文件取代）
+> 基线：`/path/to/deepseek-harness`（DSH 0.2.3-alpha.4）、`/path/to/dsh-mobile/{contract,host-plugin,android,tools}`
+> 旧版：`/path/to/dsh-mobile/DSH-移动端开发方案.v1.md`（原生 Android-only 版本，已被本文件取代）
 > APK 构建/签名/发布/安装/验收的最新事实以 [`DSH-APK开发文档.md`](DSH-APK开发文档.md) 为准；本文保留总体架构、协议与路线图。
 
 **状态标记**
@@ -208,8 +208,8 @@
 | 配对方式 | 默认 `adb reverse tcp:3090 tcp:3090` + `127.0.0.1`；LAN 模式直连宿主局域网 IP |
 | 模型 | `magpie` / `opencode-go/deepseek-v4.1-flash` |
 | APK | `android/app/build/outputs/apk/debug/app-debug.apk`；x86_64 debug 约 141 MB（Flutter 引擎已按 `ndkVersion` 剥离符号）；release arm64 约 60 MB（配置签名时为正式签名包） |
-| Flutter | 3.50.3 / Dart 3.14.3，`/home/user/Zcode/.tooling/flutter` |
-| Go | 1.27.5，`/home/user/Zcode/.tooling/go` |
+| Flutter | 3.50.3 / Dart 3.14.3，`/path/to/tooling/flutter` |
+| Go | 1.27.5，`/path/to/tooling/go` |
 | Android SDK | 35 + 36，build-tools 36.0.0，CMake 3.22.1 |
 | Tailscale | 环境中有 `100.66.8.3` 地址，但 WSL 内无 `tailscale` CLI；需在 Windows/宿主侧配置 |
 
@@ -914,7 +914,7 @@ Flutter 实现建议：
 ### 9.1 当前
 
 ```text
-/home/user/DSH/
+/path/to/dsh-mobile/
 ├── contract/
 │   ├── openapi.yaml
 │   ├── events.schema.json
@@ -952,7 +952,7 @@ Flutter 实现建议：
 ### 9.2 目标
 
 ```text
-/home/user/DSH/
+/path/to/dsh-mobile/
 ├── contract/
 ├── host-plugin/              # 不变
 ├── android/                  # Kotlin host/core；保留 FlutterMainActivity + bridge
@@ -992,20 +992,20 @@ Flutter 实现建议：
 
 | 工具 | 当前状态 | 路径/版本 |
 |---|---|---|
-| JDK | ✅ | `/home/user/Zcode/.tooling/jdk-21.0.2` |
-| Android SDK | ✅ | `/home/user/Zcode/.tooling/android-sdk` |
+| JDK | ✅ | `/path/to/tooling/jdk-21.0.2` |
+| Android SDK | ✅ | `/path/to/tooling/android-sdk` |
 | Gradle | ✅ | 8.13 |
 | Node | ✅ | v24.24.0 |
 | pnpm | ✅ | 9.15.9 |
-| Flutter | ✅ | 3.50.3 / Dart 3.14.3；`/home/user/Zcode/.tooling/flutter` |
-| Go | ✅ | 1.27.5；`/home/user/Zcode/.tooling/go` |
+| Flutter | ✅ | 3.50.3 / Dart 3.14.3；`/path/to/tooling/flutter` |
+| Go | ✅ | 1.27.5；`/path/to/tooling/go` |
 | Android SDK | ✅ | platform 35/36、build-tools 36.0.0、CMake 3.22.1 |
 | Tailscale | 🚧 | WSL 无 CLI；需 Windows/宿主配置；环境有 `100.66.8.3` |
 
 ### 10.2 宿主开发
 
 ```sh
-cd /home/user/DSH
+cd /path/to/dsh-mobile
 tools/dev.sh start
 tools/dev.sh status
 tools/dev.sh smoke
@@ -1020,7 +1020,7 @@ tools/dev.sh restart
 ### 10.3 原生 Android
 
 ```sh
-cd /home/user/DSH
+cd /path/to/dsh-mobile
 source tools/env.sh
 tools/build-android.sh                 # :app:assembleDebug
 tools/build-android.sh :app:lintDebug
@@ -1050,7 +1050,7 @@ adb shell am start -n dev.dsh.mobile/.FlutterMainActivity
 ### 10.4 Flutter
 
 ```sh
-cd /home/user/DSH
+cd /path/to/dsh-mobile
 source tools/env.sh
 cd flutter_ui
 flutter pub get
@@ -1068,7 +1068,7 @@ cd ../android
 ### 10.5 Go 网关
 
 ```sh
-cd /home/user/DSH
+cd /path/to/dsh-mobile
 source tools/env.sh
 cd gateway
 go test ./...
@@ -1213,17 +1213,17 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 
 | 主题 | 路径 |
 |---|---|
-| DSH 仓库规则 | `/home/user/deepseek-harness/AGENTS.md` |
+| DSH 仓库规则 | `/path/to/deepseek-harness/AGENTS.md` |
 | 架构/扩展点 | `docs/architecture.md`、`docs/subsystems/web-client.md` |
 | 会话语义 | `docs/subsystems/conversation.md` |
 | Web 载体/信任围栏 | `docs/subsystems/web-server.md`、`docs/user/guide/public-deployments.md` |
 | API/权限 | `docs/api-gateway.md`、`packages/api/remote-access/README.md` |
 | 配对 | `packages/client/remote-connection/README.md` |
 | 移动端 UI 规范 | `.agents/skills/dsh-responsive-ui/SKILL.md`、`docs/ui-radius.md`、`docs/web-styling.md` |
-| 本项目契约 | `/home/user/DSH/contract/` |
-| 界面信息架构 | `/home/user/DSH/DSH-界面设计方案.md` |
-| 宿主插件 | `/home/user/DSH/host-plugin/README.md` |
-| Android 运行说明 | `/home/user/DSH/android/README.md` |
+| 本项目契约 | `/path/to/dsh-mobile/contract/` |
+| 界面信息架构 | `/path/to/dsh-mobile/DSH-界面设计方案.md` |
+| 宿主插件 | `/path/to/dsh-mobile/host-plugin/README.md` |
+| Android 运行说明 | `/path/to/dsh-mobile/android/README.md` |
 
 ## 附录 B：当前工程事实
 

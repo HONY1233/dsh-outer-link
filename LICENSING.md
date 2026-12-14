@@ -22,7 +22,7 @@
 - 不能把客户端再按闭源或 MIT 条款分发；
 - 可以与 MIT/BSD/Apache-2.0 代码共存（这些许可证与 AGPL 兼容），但整体分发物按 AGPL-3.0 处理。
 
-上游 `WNLUO/dsh-mobile-plugin` 与 `your-org/dsh-outer-link` 的 MIT 代码保持原许可证；本客户端没有把它们的代码重新授权。
+上游 `WNLUO/dsh-mobile-plugin` 与本仓库早期二改分支 `dsh-outer-link` 的 MIT 代码保持原许可证；本客户端没有把它们的代码重新授权。
 
 ## 第三方组件
 

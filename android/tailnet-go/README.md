@@ -25,8 +25,8 @@ by `core/tailnet`.
 Toolchain used here: Go 1.27.5, JDK 21, Android SDK 36, NDK 28.2.13676358.
 
 ```sh
-export PATH=/home/user/Zcode/.tooling/go/bin:/home/user/go/bin:/home/user/Zcode/.tooling/jdk-21.0.2/bin:$PATH
-export ANDROID_HOME=/home/user/Zcode/.tooling/android-sdk
+export PATH=/path/to/tooling/go/bin:$HOME/go/bin:/path/to/tooling/jdk-21.0.2/bin:$PATH
+export ANDROID_HOME=/path/to/tooling/android-sdk
 export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358
 
 cd android/tailnet-go

@@ -62,7 +62,7 @@ DSH 的 Android 客户端。Flutter 是唯一前端（`FlutterMainActivity` 为 
 WSL 里的工具链不在 PATH，先加载统一环境：
 
 ```sh
-cd /home/user/DSH
+cd /path/to/dsh-mobile
 source tools/env.sh
 tools/build-android.sh                 # 默认 :app:assembleDebug
 tools/build-android.sh :app:lintDebug
@@ -71,7 +71,7 @@ tools/build-android.sh :app:lintDebug
 等价的原生命令（Flutter 版本检查是必须绕过的，见上）：
 
 ```sh
-cd /home/user/DSH/android
+cd /path/to/dsh-mobile/android
 ./gradlew :app:assembleDebug -PskipDependencyChecks=true
 ./gradlew :app:testDebugUnitTest -PskipDependencyChecks=true
 ./gradlew :core:net:testDebugUnitTest -PskipDependencyChecks=true
@@ -87,19 +87,19 @@ Release 构建：
 ```sh
 # 生产签名：复制 keystore.properties.example，或设置 DSH_RELEASE_* 环境变量。
 # 未配置签名时产物为 app-release-unsigned.apk（仅用于冒烟）。
-DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-outer-link' | base64 -w0)
+DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-mobile' | base64 -w0)
 ./gradlew :app:assembleRelease -PskipDependencyChecks=true -Pdart-defines="$DEF"
 # 产物：app/build/outputs/apk/release/app-release.apk（约 60 MB）
 ```
 
-`DSH_SOURCE_URL` 会显示在设置→关于，并供 AGPL §6 的 Corresponding Source 使用；默认已内置 `https://github.com/your-org/dsh-outer-link`，发布镜像可用 Dart define 覆盖。Gradle 会自动把 `android/LICENSE` 与根目录 `THIRD_PARTY_NOTICES.md` 拷进 APK 的 `assets/legal/`，设置页可直接阅读。签名、`apksigner`/`zipalign` 核验和发布验收清单见 [`../DSH-APK开发文档.md`](../DSH-APK开发文档.md)。
+`DSH_SOURCE_URL` 会显示在设置→关于，并供 AGPL §6 的 Corresponding Source 使用；源码里没有内置默认值，发布构建必须通过上面的 Dart define 传入真实地址。Gradle 会自动把 `android/LICENSE` 与根目录 `THIRD_PARTY_NOTICES.md` 拷进 APK 的 `assets/legal/`，设置页可直接阅读。签名、`apksigner`/`zipalign` 核验和发布验收清单见 [`../DSH-APK开发文档.md`](../DSH-APK开发文档.md)。
 
 `app/build.gradle.kts` 固定 `ndkVersion = 28.2.13676358`，否则 AGP 不会剥离 Flutter release 引擎的调试符号（解压后 `libflutter.so` 会从 11 MB 膨胀到 162 MB，APK 从 60 MB 涨到 228 MB）。gomobile AAR 发布为本地 Maven 模块后，lint 能正常建模依赖：`lintDebug` 与 release 的 `lintVitalRelease` 都通过（当前仅 42 条 warning、0 error）。`syncFlutterAssets*` 同时被声明为对应 variant 的 lint 任务依赖，避免 lint 模型与资产拷贝竞态。签名配置只从 `android/keystore.properties` 或环境变量读取，仓库内不保存密钥。
 
 Flutter 自身检查和测试：
 
 ```sh
-cd /home/user/DSH/flutter_ui
+cd /path/to/dsh-mobile/flutter_ui
 flutter analyze
 flutter test            # 120/120：模型两级选择器/插件页/排队插话/bridge/Markdown/待办卡/配对页/设置/线路/自动选路/会话搜索改名/工作区与附件/多电脑/统计终端 Git/玻璃三档/回合轨与工具分型/流式 Markdown 节流/本地搜索与吸顶分区/入场动效/关于与许可证/双抽屉/输入区用量条/+ 菜单/空会话像素鲸鱼/启动页/390dp+320dp 布局/10 张 golden
 # 视觉改动后重新生成：flutter test --update-goldens test/golden_test.dart
@@ -111,7 +111,7 @@ flutter test            # 120/120：模型两级选择器/插件页/排队插话
 - **真实宿主集成**：先签发一张一次性票据，再跑：
 
 ```sh
-cd /home/user/DSH
+cd /path/to/dsh-mobile
 URI=$(node tools/pair.mjs new --instance dev4001 --url http://127.0.0.1:3090)
 cd android
 DSH_PAIR_URI="$URI" ./gradlew :core:net:testDebugUnitTest \

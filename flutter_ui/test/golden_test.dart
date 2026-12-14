@@ -37,7 +37,7 @@ DshAppState _state({
         {
           'workspaceId': 'w1',
           'title': 'DSH',
-          'path': '/home/user/DSH',
+          'path': '/work/DSH',
           'sessionIds': ['s1', 's2'],
         },
       ],
@@ -71,14 +71,14 @@ DshAppState _state({
         {
           'sessionId': 's1',
           'title': 'Fix the build',
-          'cwd': '/home/user/DSH',
+          'cwd': '/work/DSH',
           'updatedAt': 0,
           'lastSeq': 12,
         },
         {
           'sessionId': 's2',
           'title': 'Review transport fallback',
-          'cwd': '/home/user/DSH',
+          'cwd': '/work/DSH',
           'updatedAt': 0,
           'running': true,
           'lastSeq': 3,
@@ -133,14 +133,14 @@ DshAppState _state({
                   'count': 2,
                   'items': [
                     {
-                      'path': '/home/user/DSH/RELEASE.md',
+                      'path': '/work/DSH/RELEASE.md',
                       'description': '构建与签名说明',
                       'turn': 2,
                       'seq': 8,
                       'index': 0,
                     },
                     {
-                      'path': '/home/user/DSH/coverage.png',
+                      'path': '/work/DSH/coverage.png',
                       'turn': 2,
                       'seq': 9,
                       'index': 1,

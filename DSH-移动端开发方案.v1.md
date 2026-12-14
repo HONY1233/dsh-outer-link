@@ -1,6 +1,6 @@
 # DSH 移动端（原生 Android）开发方案 v1
 
-> 依据：`/home/user/deepseek-harness`（DSH 0.2.3-alpha.4，master `da0d984253`）的开发文档与源码，以及 `/home/user/dsh-mobile-plugin`（`dsh-outer-link` 0.5.177）现有 Android 工程。
+> 依据：`/path/to/deepseek-harness`（DSH 0.2.3-alpha.4，master `da0d984253`）的开发文档与源码，以及 `/path/to/dsh-outer-link`（`dsh-outer-link` 0.5.177）现有 Android 工程。
 > 结论先行：在现有原生工程上继续做，但按 DSH 的扩展点规范重构为 **App + Host 内移动网关（BFF）** 两层，冻结一份小而稳定的移动契约；UI 按 DSH 移动端设计规范逐条对齐，并用可度量的验收标准定义"完美适配"。
 
 ---
@@ -63,7 +63,7 @@
 
 | 项 | 现状 |
 |---|---|
-| 工程 | `/home/user/dsh-mobile-plugin/android`，3 个模块：`app`、`core-model`、`core-net`，40 个 `.kt` 文件 / 5,936 行 |
+| 工程 | `/path/to/dsh-outer-link/android`，3 个模块：`app`、`core-model`、`core-net`，40 个 `.kt` 文件 / 5,936 行 |
 | 技术栈 | Kotlin 2.0.21 / AGP 8.7.3 / compileSdk 35 / minSdk 26 / Compose BOM 2024.12.01 / Material3 / OkHttp 4.12 / kotlinx.serialization / CameraX / ML Kit 条码 |
 | 已实现 | 扫码配对、LAN 发现、网络与前后台监听、前台服务、通知、会话列表、会话详情（纯文本消息）、发送、审批/提问作答、断线续传 |
 | 协议 | `/api/mobile/v1`，`X-Dsh-Proto: 2`，设备凭据 + 每请求签名；AES-256-GCM / HKDF / HMAC，与宿主 `lib/shared/e2ee.js` 有逐字节等价测试向量 |
@@ -410,7 +410,7 @@ DSH 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同�
 ## 7. 工程结构
 
 ```
-/home/user/DSH
+/path/to/dsh-mobile
 ├── contract/                 # 契约单一来源
 │   ├── openapi.yaml          # /api/mobile/v2
 │   ├── events.schema.json    # SSE 事件联合类型
@@ -538,7 +538,7 @@ DSH 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同�
 
 ## 附录 A：本方案引用的 DSH 文档
 
-| 主题 | 路径（相对 `/home/user/deepseek-harness`） |
+| 主题 | 路径（相对 `/path/to/deepseek-harness`） |
 |---|---|
 | 仓库规则与命令 | `AGENTS.md`、`docs/development.md` |
 | 架构与扩展点 | `docs/architecture.md`、`docs/subsystems/web-client.md` |
@@ -551,7 +551,7 @@ DSH 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同�
 | 客户端分层红线 | `packages/client/AGENTS.md` |
 | API 防御性规则 | `docs/defensive-patterns/remote-and-api.md` |
 | 移动测试范式 | `apps/web/tests/composer-focus.e2e.ts`、`apps/web/tests/schedule-phone.e2e.ts` |
-| 现有移动契约（插件侧） | `/home/user/dsh-mobile-plugin/docs/mobile-api-contract.md` |
+| 现有移动契约（插件侧） | `/path/to/dsh-outer-link/docs/mobile-api-contract.md` |
 
 ## 附录 B：现有工程关键事实
 

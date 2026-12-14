@@ -8,12 +8,10 @@ import '../models.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-/// Public Corresponding Source URL for AGPL §6. Release builds may override it
-/// with `--dart-define=DSH_SOURCE_URL=https://...`.
-const _sourceUrl = String.fromEnvironment(
-  'DSH_SOURCE_URL',
-  defaultValue: 'https://github.com/your-org/dsh-outer-link',
-);
+/// Public Corresponding Source URL for AGPL §6. Release builds must supply it
+/// via `--dart-define=DSH_SOURCE_URL=https://...`; without it the About page
+/// shows a hint instead of a link.
+const _sourceUrl = String.fromEnvironment('DSH_SOURCE_URL');
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.bridge, required this.state});

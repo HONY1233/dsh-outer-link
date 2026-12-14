@@ -1,17 +1,33 @@
 # DSH Mobile
 
-DSH 的 Android 客户端与宿主插件。**Flutter 是唯一用户前端**，Kotlin 负责协议、E2EE、凭据、P2P、前台服务与平台能力，Node 插件作为宿主侧 v2 网关。
+DSH 的 Android 客户端与宿主插件。**Flutter 是唯一用户前端**；Kotlin 负责 E2EE、凭据、传输、前台服务与平台能力；Node 插件以 v2 网关身份嵌入 DSH 宿主，也可独立作为插件分发。
 
-当前源码版本：`0.1.0 (1)`，applicationId `dev.dsh.mobile`，minSdk 26 / targetSdk 36。APK 构建、签名、发布与验收的完整说明见 **[`DSH-APK开发文档.md`](DSH-APK开发文档.md)**。
+| 项 | 值 |
+|---|---|
+| 应用 | `dev.dsh.mobile`，`0.1.0 (1)`，minSdk 26 / targetSdk 36 |
+| 协议 | v2（`/api/mobile/v2`），契约与夹具在 [`contract/`](contract/) |
+| 前端 | Flutter 3.50.3（add-to-app，Android only） |
+| 基线 | Flutter 132 个测试 / 11 张 golden；宿主插件 104 个测试；Kotlin JVM 测试 + lint 通过 |
 
-## 形态
+## 能力
+
+- **配对与多电脑**：扫码、粘贴、`dshpair://` 深链；Keystore 加密的凭据库可同时保存多台电脑并记住当前电脑。
+- **会话**：列表、正文检索、新建（admin）、改名、停止；SSE 实时流；消息/上下文/工具卡/审批/提问；加载更早。
+- **输入区**：模型 seat（两级选择：模型 + 推理档位，可搜索）、图片/手机文件/电脑工作区文件三种附件、运行中的「排队 / 插话」、常驻上下文与 token 用量条。
+- **双抽屉**：左抽屉为导航、当前电脑、全局面板、工作区过滤与设置；右抽屉为会话环境、**插件内容**、工具与会话操作。
+- **右抽屉插件内容**：宿主聚合的官方五区——交付物、子智能体、共享任务、后台任务——加上未适配插件的“其他插件数据”（脱敏 JSON）。空区隐藏、每区计数与 5 行折叠、单区失败可重试；后台任务可增量看输出并两击停止；交付物支持文本/图片内嵌预览，其他格式写入缓存后经 `FileProvider` 交给系统应用。
+- **子会话导航**：点开子智能体会话并保留父栈；一次性/外部子会话只读，返回先回父会话。
+- **工具**：只读工作区文件浏览、Git 摘要/单文件 diff/提交记录、会话统计、管理员专属宿主终端。
+- **传输**：LAN 直连、Cloudflare 隧道、内嵌 userspace Tailscale（tsnet）、WebRTC P2P；全程 v2 信封 + 每请求签名 + AES-256-GCM。
+- **实验 Web 面板**：仅当主人在宿主配置 `webUi.url` 时出现，用原生 WebView 打开完整桌面 Web UI（同源导航、无 JS bridge、退出清会话）。
+
+## 形态与边界
 
 这不是 WebView 套壳：
 
-- `FlutterMainActivity` 是唯一 launcher，并接管 `dshpair://` 深链；原生 Compose 只保留无 UI 的兼容转发壳。
-- Flutter 直接渲染会话列表、对话、Markdown、审批/提问、工作区、设置和终端。
-- Kotlin 通过 `dev.dsh.mobile/bridge` / `dev.dsh.mobile/state` 提供明文视图模型；设备密钥与配对凭据不跨桥。
-- 宿主侧 Node 插件提供 v2 网关、会话投影、工作区、P2P 信令和 Cloudflare/Tailscale 线路。
+- `FlutterMainActivity` 是唯一 launcher，并接管 `dshpair://`；原生 Compose 前端已冻结，只保留无 UI 的旧通知转发壳。
+- Flutter 渲染列表、对话、Markdown、审批/提问、工作区、设置与终端；Kotlin 通过 `dev.dsh.mobile/bridge` / `dev.dsh.mobile/state` 只传展示字段，设备密钥与配对凭据不跨桥。
+- 桌面端浏览器专属的插件面板（如 forge 变更请求、sidechat）没有宿主数据接口，不会原生渲染；要原样查看只能用上面的实验 Web 面板，且没有逐面板深链。
 
 ## 架构
 
@@ -21,11 +37,12 @@ Flutter UI (flutter_ui/)
 Kotlin core (android/)
     ├─ core:net        E2EE、签名请求、SSE
     ├─ core:model      v2 DTO
+    ├─ core:design     Markdown 等共享渲染
     ├─ core:tailnet    内嵌 tsnet（gomobile AAR）
-    └─ app             Flutter 宿主、Keystore、扫码、通知、前台服务
+    └─ app             Flutter 宿主、Keystore、扫码、通知、前台服务、原生 Web 面板
     │  v2 HTTPS/SSE + E2EE（LAN / P2P / tsnet / Cloudflare）
 Node host plugin (host-plugin/)
-    └─ DSH v2 网关、会话、工作区、P2P 信令
+    └─ v2 网关：会话、插件内容、工作区、终端、P2P 信令、运行时线路
 ```
 
 ## 目录
@@ -33,33 +50,43 @@ Node host plugin (host-plugin/)
 | 路径 | 内容 |
 |---|---|
 | `android/` | Android 工程：Kotlin 协议/网络核心、Flutter 宿主、扫码、前台服务 |
-| `flutter_ui/` | Flutter 前端：会话、对话、抽屉、Markdown、审批/提问、设置、工作区、终端 |
-| `host-plugin/` | 宿主侧 Node 插件：v2 网关、会话、工作区、P2P 信令、线路 |
-| `contract/` | v2 协议文档、OpenAPI 与测试夹具 |
+| `flutter_ui/` | Flutter 前端：会话、对话、抽屉、插件内容、Markdown、审批/提问、设置、工作区、终端 |
+| `host-plugin/` | 宿主侧 Node 插件：v2 网关、会话、插件内容、工作区、P2P 信令、线路 |
+| `contract/` | v2 协议文档、OpenAPI、事件 schema 与测试夹具 |
 | `gateway/` | 早期 Go 网关（归档参考，已被 Node 插件取代） |
-| `tools/` | 本地工具链、构建与配对脚本 |
-| 根目录 `DSH-*.md` | 总体方案、插件文档、APK 开发文档 |
+| `design/`、`tools/` | 品牌源图、构建/配对/开发脚本 |
+| 根目录 `DSH-*.md` | 总体方案、界面设计、插件开发、APK 开发与发布文档 |
 
 ## 快速开始
 
 ### 1. 工具链
 
 ```sh
-cd /home/user/DSH
+cd /path/to/dsh-mobile
 source tools/env.sh
 ```
 
-需要 Android SDK 36、NDK `28.2.13676358`、JDK 17+、Flutter 3.50.3、Node.js 24。首次构建在 `android/local.properties` 写入 `sdk.dir=...`（或设置 `ANDROID_HOME`）；该文件与签名配置都被 git 忽略。
+需要 Android SDK 36、NDK `28.2.13676358`、JDK 21、Flutter 3.50.3、Node.js 24。首次构建在 `android/local.properties` 写入 `sdk.dir=...`（或设置 `ANDROID_HOME`）；该文件与签名配置都被 git 忽略。
 
 ### 2. 启动宿主
 
-按 [`host-plugin/README.md`](host-plugin/README.md) 安装/加载宿主插件，或使用开发脚本：
+按 [`host-plugin/README.md`](host-plugin/README.md) 安装/加载宿主插件，或使用隔离的开发 profile：
 
 ```sh
-cd /home/user/DSH
-tools/dev.sh start
+cd /path/to/dsh-mobile
+tools/dev.sh start       # 127.0.0.1:3090，手机侧需 adb reverse
 tools/dev.sh status
 tools/dev.sh smoke
+tools/dev.sh restart     # 宿主插件代码改动后必须重启
+```
+
+可选配置（加到 `mobile-gateway` 的 `config` 下，改完重启宿主）：
+
+```yaml
+pluginContent:
+  pluginRecords: true   # 把 plugin:* 持久事件也纳入“其他插件数据”（默认关闭）
+webUi:
+  url: https://dsh.example.com   # 手机可访问的桌面 Web UI；不配置则隐藏实验入口
 ```
 
 ### 3. 构建并安装 Debug APK
@@ -77,6 +104,8 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n dev.dsh.mobile/.FlutterMainActivity
 ```
 
+`tools/build-android.sh` 会带上 `-PskipDependencyChecks=true`：Flutter 3.50 的 Gradle 插件要求 Gradle 9.3/AGP 9.1，而工程当前是 Gradle 8.13/AGP 8.7.3，绕过的是版本门禁而不是实际构建。
+
 > 不要卸载应用：设备凭据在 Android Keystore 中，卸载/清数据会丢失配对。Debug 与 Release 共用 `dev.dsh.mobile` 但签名不同，不能互相覆盖安装。
 
 ### 4. 连接宿主
@@ -88,7 +117,34 @@ node tools/pair.mjs new --instance dev4001 --url http://127.0.0.1:3090
 
 把输出的 `dshpair://...` 扫码或粘贴到 App。**不要用 `10.0.2.2:3090`**：开发宿主只监听 `127.0.0.1`，DSH Web 会对非本机 Host 返回 403。LAN 场景需要宿主绑定局域网地址并把访问来源加入 Host 允许列表。
 
-## 构建与发布
+## 测试与门禁
+
+```sh
+# Flutter
+cd flutter_ui && flutter analyze && flutter test
+
+# 宿主插件（Node 内置 test runner）
+cd host-plugin && npm test
+
+# 契约夹具
+cd contract && python3 validate.py
+
+# Kotlin JVM 测试 + lint
+cd android
+./gradlew :app:testDebugUnitTest :app:lintDebug -PskipDependencyChecks=true
+./gradlew :core:net:testDebugUnitTest -PskipDependencyChecks=true
+```
+
+视觉改动后重新生成 golden 并人工检查：
+
+```sh
+cd flutter_ui
+flutter test --update-goldens test/golden_test.dart
+```
+
+`core:net` 的跨端加密向量直接读取 `host-plugin/test/vectors/e2ee-vectors.json`；真实宿主集成测试命令见 `android/README.md`。仓库当前未配置 CI，发布前必须本地跑完上述门禁。
+
+## 发布
 
 ```sh
 source tools/env.sh
@@ -96,52 +152,21 @@ source tools/env.sh
 # 生产签名：android/keystore.properties 或 DSH_RELEASE_* 环境变量
 ./tools/build-android.sh :app:assembleRelease
 
-# 覆盖“关于”页源码地址
-DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-outer-link' | base64 -w0)
+# 发布版必须传入源码地址（AGPL §6 的 Corresponding Source）
+DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-mobile' | base64 -w0)
 ./tools/build-android.sh :app:assembleRelease -Pdart-defines="$DEF"
 ```
 
-产物：`android/app/build/outputs/apk/release/app-release.apk`（arm64，约 60 MB）。`LICENSE` 与 `THIRD_PARTY_NOTICES.md` 会自动打进 `assets/legal/`，设置 → 关于可阅读。
-
-签名、`apksigner` / `zipalign` 核验、ABI/体积检查、装机验收清单见 [`DSH-APK开发文档.md`](DSH-APK开发文档.md) §5、§9。
-
-## 界面现状
-
-- 根导航：splash → 配对 → 会话列表 ↔ 对话；对话是根状态，不是 Navigator route。
-- **左抽屉**：品牌头 + 当前电脑卡、新建会话（admin）、全局面板（插件页 / 自动化任务占位）、工作区过滤、底部设置。
-- **右抽屉**（仅对话页）：当前会话环境（目录/分支/变更）与工具（文件/终端/变更/统计）；会话操作在 AppBar `⋮`。
-- 抽屉只挂在两个根页面；设置、工作区、终端、Git Diff 保留返回箭头。
-- 系统返回键先关抽屉；对话页再按一次才回会话列表。
-- **输入区**：输入框右侧模型 seat（两级 Sheet：模型/推理等级，支持搜索与档位）、下方常驻上下文用量（可点开明细）；`+` 菜单提供图片、手机文件、电脑工作区文件三种来源；运行中且有草稿显示“排队 / 插话”。
-- **空会话背景 / 启动动画**：桌面端官方像素鲸鱼（137 帧点阵图集）在空白会话下自动播放一次，点击空白重播；启动页以 2× 速度循环播放同一动画。有消息后移除，reduced-motion 下不播放。
-- 视觉使用 `DshGlass` G1/G2/G3，测试与 golden 走实心模式。
-- 品牌：蓝底白鲸 adaptive 桌面图标；API 31+ 系统图标 splash → Flutter 像素鲸鱼启动页（约 0.9 秒最短展示，可循环）。源图与生成脚本在 `design/branding/`、`tools/generate_branding.mjs`。
-
-> 完整信息架构与验收见 [`DSH-界面设计方案.md`](DSH-界面设计方案.md)（v3，已实现）。
-
-## 测试
-
-```sh
-cd flutter_ui && flutter analyze && flutter test
-cd ../host-plugin && npm test
-cd ../android && ./gradlew :app:testDebugUnitTest :app:lintDebug -PskipDependencyChecks=true
-```
-
-当前 Flutter 基线：**120 个测试**，10 张 golden（pair/sessions/sessions_left_drawer/plugins/conversation/conversation_left_drawer/conversation_right_drawer/pixel_whale/splash/settings），布局覆盖 390×844 @2x 与 320×640。宿主插件 98 个测试。视觉改动后：
-
-```sh
-cd flutter_ui
-flutter test --update-goldens test/golden_test.dart
-```
-
-`core:net` 的跨端加密向量直接读取 `host-plugin/test/vectors/e2ee-vectors.json`；真实宿主集成测试命令见 `android/README.md`。仓库当前未配置 CI，发布前必须本地跑完门禁。
+产物：`android/app/build/outputs/apk/release/app-release.apk`（arm64，约 60 MB）。`LICENSE` 与 `THIRD_PARTY_NOTICES.md` 会自动打进 `assets/legal/`，设置 → 关于可阅读。签名、`apksigner`/`zipalign` 核验、ABI/体积检查与装机验收清单见 [`DSH-APK开发文档.md`](DSH-APK开发文档.md)。
 
 ## 安全底线
 
 - 设备密钥只存在 Android Keystore；配对凭据不跨 Flutter bridge、不写日志。
-- 业务载荷每请求签名 + AES-256-GCM；SSE 每帧加密。
-- 终端、新建会话、设备作用域修改需要 admin，宿主最终拒绝越权请求。
+- 业务载荷每请求签名 + AES-256-GCM；SSE 每帧单独加密。
+- 终端、新建会话、修改设备作用域需要 admin，宿主最终拒绝越权请求。
 - tsnet 是 userspace 节点 + 回环 SOCKS5，不建 VpnService、不接管整机流量；P2P 不使用 MQTT。
+- 插件内容只读：交付物仅限本会话 `deliverables/presented` 白名单，拒绝符号链接；后台任务停止前校验 owner；`others` 统一脱敏与限长。
+- 实验 Web 面板默认关闭，只能由主人显式配置 URL；不注入设备凭据、不放宽 ingress、不提供 JS bridge。
 - 不要把开发宿主无确认地暴露到公网/Tailnet；临时隧道用完关闭。
 - 正式签名密钥只放在仓库外，至少离线备份两份。
 
@@ -150,13 +175,14 @@ flutter test --update-goldens test/golden_test.dart
 | 文档 | 内容 |
 |---|---|
 | [`DSH-APK开发文档.md`](DSH-APK开发文档.md) | **APK 构建、签名、发布、安装、验收、安全、排障** |
-| [`DSH-界面设计方案.md`](DSH-界面设计方案.md) | **v3 信息架构：左抽屉（新建/面板/工作区）、右抽屉（环境/工具）、输入区模型与用量** |
-| [`DSH-移动端开发方案.md`](DSH-移动端开发方案.md) | 总体架构、协议、传输、路线图 |
-| [`DSH-插件开发文档.md`](DSH-插件开发文档.md) | Node 宿主插件集成与 v2 网关 |
+| [`DSH-界面设计方案.md`](DSH-界面设计方案.md) | **v3 信息架构：双抽屉、输入区模型与用量、右抽屉插件内容** |
+| [`DSH-移动端开发方案.md`](DSH-移动端开发方案.md) | 总体架构、协议、传输、路线图与变更记录 |
+| [`DSH-插件开发文档.md`](DSH-插件开发文档.md) | Node 宿主插件集成、v2 网关与插件数据面 |
 | [`DSH-插件集成方案-v4.md`](DSH-插件集成方案-v4.md) | v4 传输与插件装配 |
 | [`android/README.md`](android/README.md) | Kotlin 模块、Flutter 宿主、配对、运行细节 |
-| [`flutter_ui/README.md`](flutter_ui/README.md) | Flutter 结构、状态导航、双抽屉、视觉与测试 |
-| [`contract/PROTOCOL.md`](contract/PROTOCOL.md) | v2 协议与端点 |
+| [`flutter_ui/README.md`](flutter_ui/README.md) | Flutter 结构、状态导航、双抽屉、插件内容、视觉与测试 |
+| [`contract/PROTOCOL.md`](contract/PROTOCOL.md) | v2 协议、端点和能力协商 |
+| [`contract/openapi.yaml`](contract/openapi.yaml) | 机器可读契约 |
 | [`LICENSING.md`](LICENSING.md) | 许可证说明 |
 
 ## 许可证

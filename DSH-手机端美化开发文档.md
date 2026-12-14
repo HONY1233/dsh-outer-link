@@ -1,7 +1,7 @@
 # DSH 手机端界面美化总文档
 
 > **状态（2026-12-14）**：Flutter 已成为唯一前端（launcher、配对深链、通知全部直达 `FlutterMainActivity`）；第一轮重设计、P2.5 液态玻璃、P2 回合化与工具卡分型、P1 流式 Markdown 回退、P3 本地搜索与分区吸顶、P4 入场动效与交互四态、双抽屉、v3 信息架构（输入区模型 seat / 排队插话 / 左抽屉全局面板 / 右抽屉环境与工具 / AppBar ⋮ / 插件页 / 空会话像素鲸鱼背景）已实现并全量测试通过；lucide 图标试点待定。
-> **代码**：`/home/user/DSH/flutter_ui`（Flutter 前端）、`/home/user/DSH/android`（Kotlin 壳/桥，Compose 回退）
+> **代码**：`/path/to/dsh-mobile/flutter_ui`（Flutter 前端）、`/path/to/dsh-mobile/android`（Kotlin 壳/桥，Compose 回退）
 > **参考项目详表**：`DSH-手机端美化参考项目与落地方案.md`
 > **信息架构**：[`DSH-界面设计方案.md`](DSH-界面设计方案.md)（v3，已实现）
 > **许可证**：`LICENSING.md`、`THIRD_PARTY_NOTICES.md`（客户端 AGPL-3.0-only）
@@ -373,7 +373,7 @@
 | 入场动效 + 交互四态 | ✅ 已落地（P4） | `DshEnterMotion`：活跃 turn 80ms 淡入+4dp、审批/提问 120ms 0.98→1、自己发送 120ms 淡入；只动 opacity/transform，不改变滚动尺寸；`disableAnimations` 直接跳过。令牌补 focus/hover/highlight/splash、输入错误/禁用描边、按钮禁用态、文本选择色 |
 | 默认前端翻转 | ✅ 已落地（P4） | `FlutterMainActivity` 为唯一 launcher + `dshpair` 入口；`UiPrefs.target()` 恒指向 Flutter；`MainActivity` 退化为无 UI 旧通知转发壳；预览开关/入口已删除 |
 | 双抽屉 / 信息架构 v3 | ✅ 已落地（v5.9/v5.10） | 左抽屉：品牌/电脑卡、新建会话、全局面板（插件页/自动化占位）、工作区过滤、底部设置；右抽屉（仅对话页）：环境 + 工具；会话操作进 AppBar `⋮`；模型 seat 与排队/插话在输入区；返回键先关抽屉；10 张 golden，120/120 测试；空会话背景与启动页均为桌面端像素鲸鱼点阵 |
-| 发布材料 | ✅ 已签名 | 源码地址 `https://github.com/your-org/dsh-outer-link`；生产 keystore 在仓库外（`~/.dsh-signing/dsh-release.p12`），`keystore.properties` 已忽略；`LICENSE` 与第三方声明自动进 `assets/legal/`；设置→关于显示版本、源码地址、许可证全文；release 60MB，apksigner v2+v3 通过 |
+| 发布材料 | ✅ 已签名 | 源码地址通过构建期 `DSH_SOURCE_URL` 传入（源码不内置默认值）；生产 keystore 在仓库外（`~/.dsh-signing/dsh-release.p12`），`keystore.properties` 已忽略；`LICENSE` 与第三方声明自动进 `assets/legal/`；设置→关于显示版本、源码地址、许可证全文；release 60MB，apksigner v2+v3 通过 |
 
 推荐顺序：**P2.5 玻璃（最可见）→ P2 回合化/工具分型 → P1 流式（已落地）→ P3 列表 → P4 长尾。**
 
@@ -400,8 +400,8 @@
 ## 12. 测试与验收
 
 ```sh
-source /home/user/DSH/tools/env.sh
-cd /home/user/DSH/flutter_ui
+source /path/to/dsh-mobile/tools/env.sh
+cd /path/to/dsh-mobile/flutter_ui
 flutter analyze
 flutter test
 flutter test --update-goldens test/golden_test.dart   # 有意改视觉后
