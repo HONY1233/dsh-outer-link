@@ -39,5 +39,3 @@ gateway/*.test
 # Agent plans / local tool state
 .zcode/
 
-# Flutter generated metadata
-flutter_ui/.metadata

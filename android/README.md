@@ -2,7 +2,7 @@
 
 DSH 的 Android 客户端。Flutter 是唯一前端（`FlutterMainActivity` 为 launcher），协议层仍是 Kotlin。协议是 `contract/` 里的 v2：设备凭据 + 每请求签名 + AES-256-GCM 信封，SSE 每帧单独加密。
 
-> 当前源码版本 `0.1.0 (1)`，applicationId `dev.dsh.mobile`，minSdk 26 / targetSdk 36。APK 构建、签名、发布、安装与验收见 [`../DSH-APK开发文档.md`](../DSH-APK开发文档.md)；Flutter 结构见 [`../flutter_ui/README.md`](../flutter_ui/README.md)。
+> 当前源码版本 `0.2.1 (3)`，applicationId `dev.dsh.mobile`，minSdk 26 / targetSdk 36。APK 构建、签名、发布、安装与验收见 [`../DSH-APK开发文档.md`](../DSH-APK开发文档.md)；Flutter 结构见 [`../flutter_ui/README.md`](../flutter_ui/README.md)。
 >
 > Debug 与 Release 共用同一个 applicationId 但签名不同，不能互相覆盖安装；不要用卸载来切换，否则会丢 Android Keystore 中的配对凭据。
 
@@ -36,17 +36,17 @@ DSH 的 Android 客户端。Flutter 是唯一前端（`FlutterMainActivity` 为 
 - 对话页 AppBar 保留返回箭头、标题和状态，右侧为 `☰ / ▤ / ⋮`；`⋮` 提供重命名、统计、终端（admin）、停止（running）、结束会话。
 - 空会话背景 / 启动页（Flutter）：桌面端官方像素鲸鱼图集（`assets/branding/pixel_whale_atlas.webp`，137 帧/5.7s/24fps）在空白会话自动播放一次，点击空白重播；启动页 2× 速度循环。有消息后移除，`disableAnimations` 下不播放。点阵按 alpha/半径分桶批量绘制，图集缺失静默跳过。
 - Git / 统计 / 终端（Flutter；Compose 实现已冻结）：对话页右抽屉打开会话统计与终端；工作区浏览顶部「Git」看分支/工作区计数/最近提交，文件页「差异」可在未暂存/已暂存之间切换。统计读宿主投影（`sessionStats`/`tokenUsage`/`contextPressure`），手机不重算；终端是**管理员专属**，用宿主用户权限跑在会话目录，输出由宿主剥离 ANSI 后按 `after` 轮询，返回/关闭即 `DELETE` 宿主进程。终端 transcript 通过一次性 `terminalOutput` 推送（`reset` 表示整段替换），不塞进每个 state 事件；离开会话、切换电脑、删除电脑都会停轮询并关闭宿主终端。
-- 会话右抽屉插件内容（Flutter）：宿主 `GET /v2/sessions/{id}/plugin-content` 聚合官方六区（交付物/子智能体/共享任务/后台任务/计划与待办），未适配插件以“其他插件数据”显示脱敏 JSON；空区隐藏、每区计数与 5 行折叠、单区失败可重试；打开抽屉拉取、运行中 3 秒刷新、展开后台任务输出按 1 秒增量（宿主 `readAt` 不推进模型游标），停止按钮两次点击确认。交付物文本/图片内嵌预览，其他文件写入 `cache/deliverables/` 后经 `FileProvider`（authority `${applicationId}.fileprovider`，仅该目录）交给系统应用。子智能体行打开子会话并保留父栈，一次性/外部子会话只读并显示提示条，系统返回先回父会话。宿主配置 `webUi.url` 时右抽屉底部出现“电脑 Web 面板（实验）”，由原生 `ui.WebPanelActivity` 加载完整 Web UI：只允许同源导航、无 JS bridge、拒绝文件选择/下载/权限请求，退出时清 cookie/storage/cache；未配置则入口隐藏，宿主不推导回环地址。
+- 会话右抽屉插件内容（Flutter）：宿主 `GET /v2/sessions/{id}/plugin-content` 聚合官方五区（交付物/子智能体/共享任务/后台任务/计划与待办），未适配插件以“其他插件数据”（第六区）显示脱敏 JSON；空区隐藏、每区计数与 5 行折叠、单区失败可重试；打开抽屉拉取、运行中 3 秒刷新、展开后台任务输出按 1 秒增量（宿主 `readAt` 不推进模型游标），停止按钮两次点击确认。交付物文本/图片内嵌预览，其他文件写入 `cache/deliverables/` 后经 `FileProvider`（authority `${applicationId}.fileprovider`，仅该目录）交给系统应用。子智能体行打开子会话并保留父栈，一次性/外部子会话只读并显示提示条，系统返回先回父会话。宿主配置 `webUi.url` 时右抽屉底部出现“电脑 Web 面板（实验）”，由原生 `ui.WebPanelActivity` 加载完整 Web UI：只允许同源导航、无 JS bridge、拒绝文件选择/下载/权限请求，退出时清 cookie/storage/cache；未配置则入口隐藏，宿主不推导回环地址。
 - 审批/提问卡已在真实宿主跑通：Flutter 新建会话 → `ask_user_question` 实时提问 → 选 Blue 提交 → 工具 `ok`；另触发 sandbox 升级审批 → 允许一次 → `bash · ok · dsh-approval-test`。widget 测试同时断言 `answerApproval`/`answerQuestion` 参数。
 - 设置页支持管理员切换设备作用域（viewer/operator/admin，需二次确认撤销）；系统返回键回到会话列表；`FlutterMainActivity` 自己会请求通知权限。
-- 设置页「线路」：配对 payload 的 `urls` 全部保存为候选；支持添加/移除、并发探测 `/health`（显示可达与延迟）、点击切换。切换会清空会话/设备缓存并按新 origin 重拉。已用 `127.0.0.1:3091` 的 Go 网关作第二线路，验证会话、SSE、探测和切换。
+- 设置页「线路」：配对 payload 的 `urls` 全部保存为候选；支持添加/移除、并发探测 `/health`（显示可达与延迟）、点击切换。切换会清空会话/设备缓存并按新 origin 重拉。已验证多线路（LAN/`mobile-ingress` 等）间的探测、切换与会话/SSE 重拉。
 - 线路模型：`Line{url,name,transport,source}`（`core:model/Lines.kt`），最多 16 条；旧 `altUrls` 加载时迁移成 `source=pair`。宿主通过 `capabilities.lines` 下发 `source=host` 的运行时线路（当前是 Cloudflare），手机只读显示（锁图标），不能改名/删除/排序；`transport` 目前只支持 http。添加对话框可填名称。
 - 宿主线路在启动、回前台、探测前重新拉取；Flutter 通过 `appResumed` 触发，Compose 的 `MainActivity.onResume` 已不再参与导航。
-- 自动选路：启动、回前台、网络变化都会并发探测；当前线路可达则保持，否则切到首个可达线路。SSE 连续失败 2 次（约 3.5 秒）自动探测并切换后重放历史。手动选择会关闭自动开关。已验证“首选 3091 不可达时冷启动自动切回 3090”。
+- 自动选路：启动、回前台、网络变化都会并发探测；当前线路可达则保持，否则切到首个可达线路。SSE 连续失败 2 次（约 3.5 秒）自动探测并切换后重放历史。手动选择会关闭自动开关。已验证“首选线路不可达时冷启动自动切回可达线路”。
 - Markdown 链接经 Kotlin 校验后交给系统浏览器，只放行 http(s)。
 - Flutter 内配对：`scanPairQr` 通过 `startActivityForResult` 拉起 `ui.QrScanActivity`（复用 CameraX/ZXing），取消按普通结果处理；深链 `dshpair://` 由 `FlutterMainActivity` 交给 `DshBridge`，冷启动先用 `ready()` 重放缓冲链接。模拟器用 189 字符深链完成配对（模拟器无相机，只验证到扫码预览）。
 - 深链/通知路由：`UiPrefs.target()` 恒为 `FlutterMainActivity`；`StreamService`/`InteractionAlerts` 的 PendingIntent 直达 Flutter，旧通知由无 UI 的 `MainActivity` 转发。launcher 与 `dshpair://` 都已切到 `FlutterMainActivity`。
-- Flutter 3.50.3 的 Gradle 插件要求 Gradle 9.3/AGP 9.1；当前宿主仍在 8.13/8.7.3，因此构建必须带 `-PskipDependencyChecks=true`。插件没有把生成的 assets 注册进 AGP 8.7 的 variant，`app/build.gradle.kts` 里加了 `syncFlutterAssets*` 显式拷贝；升级 AGP 后可删。
+- Flutter 3.50.3 的 Gradle 插件要求 Gradle 9.3.1 / AGP 9.1.1 / Kotlin 2.4.10；当前宿主仍在 8.13 / 8.7.3 / Kotlin 2.0.21，因此构建必须带 `-PskipDependencyChecks=true`。插件没有把生成的 assets 注册进 AGP 8.7 的 variant，`app/build.gradle.kts` 里加了 `syncFlutterAssets*` 显式拷贝；升级 AGP 后可删。
 - Android 16 模拟器上 Impeller/GLES 黑屏，Manifest 暂时关闭 Impeller；真机可再打开验证。
 
 ## 内嵌 Tailnet
@@ -80,7 +80,7 @@ cd /path/to/dsh-mobile/android
 
 `local.properties` 已指向本机 SDK；换机器时改它或设置 `ANDROID_HOME`。
 
-Debug 构建默认只打包 `x86_64`（模拟器），当前约 141 MB；真机 debug 加 `-PdshDebugAbi=arm64-v8a`。Release 只打包 `arm64-v8a`。Debug APK 里的 Flutter 资源路径必须是 `assets/flutter_assets/…`，缺了会表现为 Flutter 黑屏且 Dart isolate 为空。
+Debug 构建默认只打包 `x86_64`（模拟器），当前约 125 MB；真机 debug 加 `-PdshDebugAbi=arm64-v8a`。Release 只打包 `arm64-v8a`。Debug APK 里的 Flutter 资源路径必须是 `assets/flutter_assets/…`，缺了会表现为 Flutter 黑屏且 Dart isolate 为空。
 
 Release 构建：
 
@@ -94,14 +94,14 @@ DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-mobile' | base64
 
 `DSH_SOURCE_URL` 会显示在设置→关于，并供 AGPL §6 的 Corresponding Source 使用；源码里没有内置默认值，发布构建必须通过上面的 Dart define 传入真实地址。Gradle 会自动把 `android/LICENSE` 与根目录 `THIRD_PARTY_NOTICES.md` 拷进 APK 的 `assets/legal/`，设置页可直接阅读。签名、`apksigner`/`zipalign` 核验和发布验收清单见 [`../DSH-APK开发文档.md`](../DSH-APK开发文档.md)。
 
-`app/build.gradle.kts` 固定 `ndkVersion = 28.2.13676358`，否则 AGP 不会剥离 Flutter release 引擎的调试符号（解压后 `libflutter.so` 会从 11 MB 膨胀到 162 MB，APK 从 60 MB 涨到 228 MB）。gomobile AAR 发布为本地 Maven 模块后，lint 能正常建模依赖：`lintDebug` 与 release 的 `lintVitalRelease` 都通过（当前仅 42 条 warning、0 error）。`syncFlutterAssets*` 同时被声明为对应 variant 的 lint 任务依赖，避免 lint 模型与资产拷贝竞态。签名配置只从 `android/keystore.properties` 或环境变量读取，仓库内不保存密钥。
+`app/build.gradle.kts` 固定 `ndkVersion = 28.2.13676358`，否则 AGP 不会剥离 Flutter release 引擎的调试符号（解压后 `libflutter.so` 会从 11 MB 膨胀到 162 MB，APK 从 60 MB 涨到 228 MB）。gomobile AAR 发布为本地 Maven 模块后，lint 能正常建模依赖：`lintDebug` 与 release 的 `lintVitalRelease` 都通过（0 error；warning 数随 AGP 版本变化，不设门禁）。`syncFlutterAssets*` 同时被声明为对应 variant 的 lint 任务依赖，避免 lint 模型与资产拷贝竞态。签名配置只从 `android/keystore.properties` 或环境变量读取，仓库内不保存密钥。
 
 Flutter 自身检查和测试：
 
 ```sh
 cd /path/to/dsh-mobile/flutter_ui
 flutter analyze
-flutter test            # 120/120：模型两级选择器/插件页/排队插话/bridge/Markdown/待办卡/配对页/设置/线路/自动选路/会话搜索改名/工作区与附件/多电脑/统计终端 Git/玻璃三档/回合轨与工具分型/流式 Markdown 节流/本地搜索与吸顶分区/入场动效/关于与许可证/双抽屉/输入区用量条/+ 菜单/空会话像素鲸鱼/启动页/390dp+320dp 布局/10 张 golden
+flutter test            # 146/146：模型两级选择器/插件页/排队插话/bridge/Markdown/待办卡/配对页/设置/线路/自动选路/会话搜索改名/置顶归档恢复/计划与待办/断线缺口修复/TalkBack 语义/工作区与附件/多电脑/统计终端 Git/玻璃三档/回合轨与工具分型/流式 Markdown 节流/本地搜索与吸顶分区/入场动效/关于与许可证/双抽屉/输入区用量条/+ 菜单/空会话像素鲸鱼/启动页/390dp+320dp 与 2x 布局/11 张 golden
 # 视觉改动后重新生成：flutter test --update-goldens test/golden_test.dart
 ```
 
@@ -174,8 +174,7 @@ node tools/pair.mjs new --instance dev4001 --url http://127.0.0.1:3090
 
 ### 局域网发现
 
-配对页的「发现局域网宿主」用 `NsdManager` 浏览 `_dsh-v2._tcp`，只接受 TXT 里 `proto=2` 的 v2 宿主，
-选中后把 `http://<地址>:<端口>` 填进「宿主地址」。**发现不配对**：票据仍要扫码或粘贴。宿主必须是
+`LanDiscovery.kt`（`NsdManager` 浏览 `_dsh-v2._tcp`，只接受 TXT 里 `proto=2` 的 v2 宿主）目前只保留在已冻结的原生 Compose 配对界面；Flutter 配对页尚未接入“发现局域网宿主”入口，仍靠扫码、粘贴配对串或手填地址。**发现也不配对**：票据仍要扫码或粘贴。宿主必须是
 v2 网关绑定在局域网地址上（`DSH_DEV_HOST=<LAN IP> tools/dev.sh restart`）；宿主监听 `127.0.0.1` 时不会广播，
 App 会提示检查同一局域网/绑定地址。旧版 `_dsh-mobile._tcp` 属于上游 0.5.x，不会出现在列表里。
 

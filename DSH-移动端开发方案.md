@@ -64,166 +64,59 @@
 
 ---
 
-## 2. 当前状态（2026-12-12）
+## 2. 当前状态（2026-12-15）
 
 ### 2.1 完成度总览
 
 | 模块 | 状态 | 说明 |
 |---|---|---|
-| v2 契约 | ✅ | OpenAPI、SSE schema、PROTOCOL、fixtures、校验脚本 |
-| Node 宿主网关 | ✅ | 配对、设备、会话、消息、SSE、prompt、cancel、审批/提问、工具/上下文节点 |
-| 宿主 mDNS 发现 | ✅ | `_dsh-v2._tcp`，非回环绑定时广播 |
-| 原生 Android 主路径 | ✅ | 配对、列表、对话、Markdown、工具卡、审批/提问、设置、通知、重连、多电脑切换、进程恢复、锁屏审批 |
-| 扫码配对 | ✅ | CameraX + ZXing core（Apache-2.0）；模拟器相机黑屏，解码由设备端测试覆盖 |
-| LAN 发现（App） | ✅ | `NsdManager` 浏览、TXT 过滤、预填地址；设备端测试通过 |
-| Flutter 前端 | 🚧 | M2a/M2b 主路径全通（扫码/深链/通知/FGS/审批提问）；M2c 多 URL/自动选路/失败回退已完成；多电脑切换/改名/删除已完成；Tailscale/Cloudflare 直连待配 |
-| Go 宿主网关 | 🚧 | health、HTTP/SSE 代理、WS 控制通道、`/rtc/ws` 信令 + DataChannel HTTP/SSE 隧道、内嵌 TURN（UDP/TCP） |
-| Tailscale P2P | ⬜ | 未接入 |
-| WebRTC/Pion P2P | 🧪 | 模拟器打通 SDP/ICE、DataChannel ping、v2 HTTP/SSE 隧道，并作为可持久化的 P2P 线路（重启/网关重启自动恢复、15s keepalive 回退、换网重建、TURN relay-only）；ICE restart 未做 |
-| P1 对话完整性 | 🚧 | 工作区选择/浏览、附件/图片、多电脑/韧性、Git/终端/统计、运行中排队/引导发送、rich tool cards 已做 |
-| 硬化/发布 | 🚧 | 进程恢复、锁屏审批、多电脑凭据库已完成；性能门禁、CI 发布未做 |
+| v2 契约 | ✅ | OpenAPI、SSE schema、PROTOCOL、fixtures、校验脚本；含 `sessionLifecycle`、pin/archive、`PluginPlan`、断线续传语义 |
+| Node 宿主网关 | ✅ | 配对（限流）/设备（撤销即断流）/会话（置顶归档）/消息（`after` 多页回填）/SSE（`resumeFrom`）/prompt/cancel/审批/提问/工作区/Git/统计/终端/插件/插件内容六区 |
+| Flutter 前端 | ✅ | 唯一 launcher/深链/通知；v3 信息架构（模型 seat、排队插话、双抽屉）；插件内容六区含计划与待办；置顶/归档/恢复；断线缺口修复条；TalkBack 合并语义与 2x 布局 |
+| Kotlin 核心 | ✅ | E2EE 信封与签名、Keystore 多电脑凭据库、SSE 水位/看门狗、FGS/通知/锁屏审批、扫码、WebRTC P2P、tsnet、终端/统计/Git |
+| 传输 | ✅/🚧 | LAN、Cloudflare、内嵌 Tailscale（tsnet）、WebRTC P2P（含 TURN relay-only）持久线路与自动回退均已通；WebRTC ICE restart/弱网矩阵未做 |
+| 硬化与发布 | ✅/🚧 | 0.2.1 release（arm64、v2+v3 签名）、CI 工作流（契约/宿主/Flutter/Android 单测+lint）、AGPL/THIRD_PARTY_NOTICES；性能门禁与 RTL 未专项 |
 
-### 2.2 已完成（✅）
-
-#### 契约与宿主
-
-- ✅ `contract/openapi.yaml`、`events.schema.json`、`PROTOCOL.md`、`fixtures/`、`validate.py` 已冻结并通过校验。
-- ✅ v2 配对：`dshpair://v1`、120 秒一次性票据、365 天设备凭据。
-- ✅ 设备身份：`GET/PATCH/DELETE /devices`；viewer/operator/admin；撤销立即生效。
-- ✅ 会话：`GET /sessions`（基础全量列表）、`GET /sessions/{id}`（详情）、`POST /sessions`（admin）。列表的 `archived/before/limit` 已进契约，宿主尚未实现。
-- ✅ 消息：`GET /sessions/{id}/messages?before=&after=&limit=`，返回 `hasMore/oldestSeq/lastSeq`。
-- ✅ SSE：`baseline`、`user/message`、`context`、`assistant/chunk`、`assistant/message`、`tool/call`、`tool/result`、`turn/start`、`turn/end`、审批/提问、心跳。
-- ✅ 输入：`POST /prompt` 支持 `auto|queue|steer`；`POST /cancel`；`POST /stop`（别名）。
-- ✅ 会话管理（P1）：`POST /sessions/{id}/rename`、`GET /sessions/search?q=`、`GET /sessions/{id}/models`、`POST /sessions/{id}/model`。模型目录在 DSH 0.2.3 上经 `typertGateway` 的 `models.catalog` + `session/projections` 读取；正文检索关闭时如实回 503，不伪造空结果。
-- ✅ 交互：`POST /approvals/{rpcId}`、`POST /questions/{rpcId}`。
-- ✅ 节点折叠：工具按 `callId` 合并；上下文 `kind:"context"`；`turn/end` reason 规范化为 `completed|cancelled|failed|interrupted` + `error`。
-- ✅ 工具标题：技能名、首个问题、命令/路径等优先，UI 不再显示 `<skill_content…>` 包装。
-- ✅ 宿主 mDNS：非回环绑定时发布 `_dsh-v2._tcp`（PTR/SRV/TXT/A，TXT `proto=2`），不含凭据；真实查询已验证。
-- ✅ 宿主单测 **80/80** 通过。
-
-#### Android 原生
-
-- ✅ 四模块：`app`、`core:model`、`core:net`、`core:design`；Kotlin 2.0.21 / AGP 8.7.3 / compileSdk 36 / minSdk 26。
-- ✅ E2EE：AES-256-GCM、HKDF-SHA256、HMAC-SHA256、base64url；与宿主 `e2ee-vectors.json` 逐字节一致。
-- ✅ 真实宿主集成测试：配对 → 会话 → 消息 → SSE → 设备 → 撤销。
-- ✅ 配对页：粘贴、`dshpair://` 深链、前台热深链、扫码、LAN 发现、手填地址。
-- ✅ 扫码：CameraX 1.4.1 + ZXing core 3.5.3，QR only，只接受 `dshpair://`，权限被拒可回退；直接解码 CameraX Y 平面，设备端测试 2/2。
-- ✅ 会话列表：刷新、空态、错误态、按钮刷新、管理员新建会话、operator 隐藏入口；搜索（宿主正文检索）、长按重命名。
-- ✅ 对话页：历史分页（加载更早）、实时流、Markdown（标题/粗斜体/行内代码/围栏代码/列表/任务列表/引用/表格/链接/实体）、推理、上下文折叠、工具卡、审批卡、提问卡、发送/停止、失败提示、模型目录与选择（含推理档位）。
-- ✅ 设置：设备列表、作用域调整（admin 设备）、撤销、断开本机。
-- ✅ 凭据：Android Keystore AES-256-GCM 加密后存 SharedPreferences。
-- ✅ 前台服务 + 常驻通知；审批/提问后台高优先级通道 `dsh-actions`；通知点回会话；回前台清除。
-- ✅ 多电脑与韧性（本轮）：`CredentialStore` 改为 Keystore 加密的多主机凭据库（active + hosts，旧单凭据自动迁移），会话页标题即入口，支持切换、改名（别名仅本机）和删除当前电脑（自动切到下一台）；`OpenSessionStore` 记录打开的会话，进程回收后重启直接回到该会话；`StreamService` 改 `START_STICKY`，空 intent 用保存的会话恢复常驻通知。审批通知加「拒绝 / 允许一次」动作与 `VISIBILITY_PUBLIC`（锁屏可操作），动作由未导出的 `ApprovalActionReceiver` 走同一 `answerApproval`；仓库在进程刚重启时会等会话恢复再提交。模拟器验证：两台本机宿主（dev4001:3090 / dev4002:3091）切换、改名、删除；force-stop 后重启回到原会话；锁屏通知「允许一次」后宿主实际执行 `echo lock-screen-test`。
-- ✅ 停宿主/重启后自动重连，错误文案为“网络中断，请确认宿主仍在运行”。
-- ✅ 模拟器真实 UI 全链路：配对、列表、历史、上下文、工具、设置、通知点回、断线重连。
-- ✅ 完整提问闭环：新建会话 → 手机发送 → 实时提问卡 → 退后台通知 → 点回 → 选 Blue → 提交 → agent 继续。
-
-#### Flutter M2a/M2b
-
-- ✅ `flutter_ui/` add-to-app module；Flutter 3.50.3 / Dart 3.14.3。
-- ✅ `DshBridge`：`snapshot()` + `dev.dsh.mobile/state` revision 事件；命令覆盖配对/会话/发送/取消/审批/提问/设备。
-- ✅ Flutter 只接收明文视图模型；`credential`、`deviceKey` 不出现在 bridge 映射中（有 Kotlin 单测）。
-- ✅ 页面：配对（粘贴/地址）、会话列表（搜索/长按重命名）、对话（历史、上下文、工具卡、推理、模型选择、发送/停止）、设置。
-- ✅ 模拟器跑通：Flutter 列表 → 打开会话 → 历史/工具/上下文 → 输入 `hi` → 收到助手回复。
-- ✅ `FlutterMainActivity` 为唯一 launcher，并接管 `dshpair://`；Compose `MainActivity` 已退化为无 UI 旧通知转发壳，原生设置/列表/对话不再可达。
-- ✅ Flutter 配对闭环：`scanPairQr` 拉起原生 `QrScanActivity`（复用现有 CameraX + ZXing），深链 `dshpair://` 经 `FlutterMainActivity` 落到配对页并回填；模拟器用 189 字符深链完成配对，列表显示 operator。模拟器无相机，扫码只验证到权限/预览界面。
-- ✅ Markdown：标题、粗斜体、行内/围栏代码（复制/超长折叠）、列表/任务列表、引用、表格、链接、分隔线；模拟器验证。
-- ✅ 审批/提问卡：Flutter 侧可渲染、选择/提交，widget 测试覆盖 `answerQuestion`/`answerApproval` 参数。
-- ✅ Flutter 打开会话时由 bridge 同步启动 `StreamService`；回到列表停止。模拟器确认 `isForeground=true`。
-- ✅ Markdown 链接经 Kotlin 校验后交给系统浏览器；只允许 http(s)。
-- ✅ 深链/通知路由：`UiPrefs.target()` 恒为 `FlutterMainActivity`；`StreamService`/`InteractionAlerts` 的 PendingIntent 直达 Flutter，旧通知由无 UI 的 `MainActivity` 转发；`DshBridge` 用 `ready()` 重放冷启动期间缓冲的深链。模拟器确认：`resolve-activity` 的 launcher 与 `dshpair://` 均为 `.FlutterMainActivity`。
-- ✅ 真实宿主 pending 闭环（本轮）：Flutter 新建会话 → 发送提问 → `ask_user_question` 实时提问卡 → 选 Blue/提交 → 工具卡 `ok` 且 agent 继续；再触发 sandbox 升级审批 → `允许一次` → `bash · ok · dsh-approval-test`。两条 pending 路径均已在模拟器跑通。
-- ✅ Flutter 设置页补齐管理员操作：设备作用域切换（viewer/operator/admin）与撤销确认；系统返回键回到会话列表而不是退出 App（`PopScope` + `closeSession`）；只有 Flutter 入口时也会请求通知权限。
-- ✅ 多 URL/选路（M2c）：配对 payload 的 `urls` 全部落入 `Credentials.altUrls`；设置页可添加/移除、并发探测 `/health`（可达/延迟）、手动切换（自动关闭）、自动选路开关。启动、回前台、网络变化都会重探；SSE 连续失败约 3.5 秒后自动切到可用线路。已用 Go 网关 `127.0.0.1:3091` 验证探测、切换、会话/SSE，并验证“持久化的首选线路不可达时冷启动自动切回 3090”。
-- ✅ 多电脑（本轮）：会话页主机名变为入口，底部弹层列出全部已配对电脑（当前标记、切换、改名、删除）并带「添加电脑」；添加走同一配对页（AppBar 返回、`PopScope`），配对成功后自动切到新电脑，旧电脑凭据保留；深链 `dshpair://` 在已配对时进入添加流程。模拟器用第二台本机宿主完成添加/切换/删除，widget 测试覆盖 hosts 解析与五个主机命令的转发。
-
-#### Go 网关
-
-- ✅ `gateway/` 单二进制：`/gateway/health`、`/api/mobile/v2/*` HTTP/SSE 代理、`GET /ws` 控制通道。
-- ✅ Host 重写为上游 authority；SSE `FlushInterval=-1`、禁压缩、`X-Accel-Buffering: no`。
-- ✅ Go 单测 7/7（health、代理 Host/SSE 头、WS ping、RTC DataChannel ping、HTTP/SSE 隧道、TURN relay-only、hello 载荷），`go vet` 通过；对真实宿主 `127.0.0.1:3090` 代理 health 成功。
-- ✅ `/rtc/ws`：Pion 应答 SDP、非 trickle answer、DataChannel `dsh` 上 ping→pong；Android 侧用 `io.github.webrtc-sdk:android` 建通道并显示 RTT（模拟器 22ms）。
-- ✅ DataChannel 二进制分帧（`[type][id][len][payload]`，12 KiB 分片）承载真实 v2 HTTP/SSE：App 内 `P2pTunnel` 暴露 loopback HTTP 代理，`DshApi` 原样使用；模拟器验证 health、签名会话列表、SSE baseline 均经 WebRTC。
-- ✅ 持久 P2P 线路：`Credentials.tunnelEnabled` 落盘；仓库把 OkHttp 指向 loopback HTTP 代理（必须用 IPv4 `127.0.0.1`，`getLoopbackAddress()` 在 Android 上可能给出 `::1`）；进程启动自动重建，5s ping/15s 无响应判定断开并回退直连，10s 后自动重试。模拟器验证：重启 App 自动恢复、杀掉网关回退、网关恢复后自动重连并继续走隧道。
-- ✅ 内嵌 TURN + relay-only：`DSH_TURN_ENABLE=1` 起 Pion TURN（UDP 与 TCP 同址），`hello` 下发 `iceServers` 与 `relayOnly`；客户端等 `hello` 后再 offer，`DSH_RTC_RELAY_ONLY=1` 时用 `IceTransportsType.RELAY`。模拟器（`adb reverse` 3478）确认：仅存在 TURN TCP 连接与 `127.0.0.1` 中继分配，隧道请求全部 200；进程内单测同样覆盖 relay-only。
-- ✅ 换网重建：`ConnectivityManager.registerDefaultNetworkCallback.onAvailable` → `restartTunnel()` 关闭旧隧道、清理状态并重新建连。模拟器用飞行模式开关验证：旧通道先 closed，0.7s 内新通道 open，会话/设备请求继续 200。
-- 🚧 ICE restart（当前用重建而非 in-place restart）、弱网矩阵、背压与多路公平性未做。
-
-#### 工具与开发环境
-
-- ✅ `tools/dev.sh start|stop|restart|status|smoke`，独立 `mobile-dev` profile，默认 `127.0.0.1:3090`。
-- ✅ `DSH_DEV_HOST=<LAN IP>` 绑定局域网地址；模拟器已直连 `192.168.0.101:3090` 完成配对。
-- ✅ `tools/pair.mjs new|claim|devices|revoke|new-session|prompt|cancel|stream`。
-- ✅ `mobile-dev` 默认模型指向本地 magpie（`opencode-go/deepseek-v4.1-flash`），新会话可真实跑回合。
-- ✅ 上游插件自动更新已停用，测试不使用用户真实会话写入。
-
-#### 测试证据
+### 2.2 测试与构建基线
 
 | 测试 | 结果 |
 |---|---|
-| 宿主 `npm test` | ✅ 89/89 |
+| Flutter `flutter analyze` / `flutter test` | ✅ 0 issue / 146 测试，11 张 golden（含 2x 布局与语义断言） |
+| 宿主 `npm test` | ✅ 114/114 |
 | 契约 fixtures | ✅ `contract/validate.py` OK |
-| `:core:design:testDebugUnitTest` | ✅ 5/5 Markdown |
-| `:core:net:testDebugUnitTest` | ✅ E2EE/配对/集成用例 |
-| `:app:assembleDebug` / `:app:lintDebug` | ✅ 0 error |
-| `QrDecodeTest` | ✅ 2/2（ZXing 生成二维码 → Y 平面 → `QrDecoder`；非配对内容被忽略） |
-| `LanDiscoveryTest` | ✅ 2/2（IPv6 URL + NSD 自注册/发现） |
-| `:app:testDebugUnitTest` | ✅ 7/7 bridge 映射（凭据裁剪、工具/待办、P2P、隧道、持久线路、统计/终端/Git） |
-| Flutter `flutter analyze` / `test` | ✅ 0 issue / 120/120（含 10 张 golden、双抽屉、玻璃三档、流式 Markdown、本地搜索/吸顶、入场动效、模型选择器、插件页、像素鲸鱼与启动页） |
-| Go `go test` / `go vet` | ✅ 7/7 / 通过 |
-| 模拟器 UI | ✅ 原生配对/列表/对话/工具/审批/提问/通知/重连；Flutter 列表/对话/发送 |
-| 真机 | ⬜ 尚未系统验证 |
+| Android `:app:testDebugUnitTest` / `:app:lintDebug` | ✅ 通过（`-PskipDependencyChecks=true`） |
+| Android `:core:net:testDebugUnitTest` / `:core:model:testDebugUnitTest` | ✅ 通过（E2EE 向量、事件与插件内容契约） |
+| Release 0.2.1 | ✅ 64,576,252 B，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77…`，APK SHA-256 `d023d632…`，`zipalign -c 4` 通过 |
 
-### 2.3 部分完成（🚧）
+### 2.3 已知缺口（下一轮）
 
-| 能力 | 已有 | 缺口 |
-|---|---|---|
-| 会话列表 | 标题/cwd 本地即时过滤；正文搜索；运行中/最近/更早吸顶分组；长按改名 | 宿主 `GET /sessions` 未实现 archived/before/limit；无会话列表无限滚动、归档视图、今天/昨天细分 |
-| 工具卡 | terminal/diff/search/read/web/image 分型、状态、退出码、路径、增删行、展开参数/输出 | 无 subagent/plan 专用卡；无子代理进入 |
-| 排队/steer | 运行中发送弹出“排队发送 / 打断并引导”；宿主支持 `auto/queue/steer` | 无排队消息区/删除 |
-| 工作区/模型 | 会话级模型目录与选择（含推理档位）；`GET /workspaces` + 新建会话选工作区；只读工作区文件浏览（目录/文本页） | 无工作区改名/排序/新建；文件只读，无编辑/下载/搜索；单页 1000 行 |
-| 附件/图片 | 图片内联 prompt、其他文件上传拿 receiptId、历史图片按需读回并显示 | 无拍摄、无多选批量、无重试断点；Flutter 依赖原生 picker |
-| 设备管理 | 列表/作用域/撤销/重命名 | 无审计日志 |
-| 进程死亡 | 前台服务降低被杀概率 | 进程被杀后不恢复 SSE；需服务持有连接 + 进程重建 |
-| 扫码实拍 | 模拟器权限/界面/返回/解码测试 | 模拟器 `hw.camera.back=emulated` 黑屏；未用真机对准二维码 |
-| LAN 跨机 mDNS | 宿主广播、App NSD 自注册测试 | WSL 与 Windows 模拟器多播不互通；未跨机端到端 |
-| 错误恢复 | 断线提示/重连 | 缺口修复、resync 全量替换、弱网矩阵未系统化 |
-| Flutter 构建 | add-to-app 可用 | Flutter 要求 Gradle 9.3/AGP 9.1，宿主仍是 8.13/8.7.3；靠 `-PskipDependencyChecks=true` + 显式 assets 同步 |
-| Flutter 状态 | revision 全量快照 | 流式仍可能整棵树重建；未做 item diff/append；扫码/通知未 parity |
+- 发布自动化：GitHub Release 资产上传、真机/arm64 验收、应用内更新未做。
+- 传输：WebRTC ICE restart、弱网矩阵、隧道指纹/分片/背压与长稳耗电未做。
+- 客户端：`.debug` 独立包名、终端流式输出、会话列表服务端分页/双向无限滚动、完整计划编辑/时间线面板。
+- 平台化：平板双栏、i18n、局域网零接触配对、推送 relay。
+- 工程：性能门禁、RTL、minSdk 26 旧设备/厂商后台策略未覆盖；文件/Git/终端写操作保持不做。
 
-### 2.4 未开始（⬜）
-
-- 子代理、计划/待办 UI。
-- 会话归档/分组、审计日志。
-- 离线缓存、性能门禁、CI 发布。
-- 局域网零接触配对（明确后置）。
-- 平板双栏、多语言（P2/P3）。
-
-### 2.5 当前运行态
+### 2.4 当前运行态
 
 | 项 | 值 |
 |---|---|
 | 开发宿主 | `mobile-dev` profile，默认 `127.0.0.1:3090` |
-| 模拟器 | Android 16 `dsh_test`（Windows `emulator.exe`），Wi-Fi 已连 `AndroidWifi` |
+| 模拟器 | Android 15/16 x86_64 AVD（当前 `zcode_test`），Wi-Fi 已连 `AndroidWifi` |
 | 配对方式 | 默认 `adb reverse tcp:3090 tcp:3090` + `127.0.0.1`；LAN 模式直连宿主局域网 IP |
 | 模型 | `magpie` / `opencode-go/deepseek-v4.1-flash` |
-| APK | `android/app/build/outputs/apk/debug/app-debug.apk`；x86_64 debug 约 141 MB（Flutter 引擎已按 `ndkVersion` 剥离符号）；release arm64 约 60 MB（配置签名时为正式签名包） |
-| Flutter | 3.50.3 / Dart 3.14.3，`/path/to/tooling/flutter` |
-| Go | 1.27.5，`/path/to/tooling/go` |
-| Android SDK | 35 + 36，build-tools 36.0.0，CMake 3.22.1 |
-| Tailscale | 环境中有 `100.66.8.3` 地址，但 WSL 内无 `tailscale` CLI；需在 Windows/宿主侧配置 |
-
----
+| APK | `android/app/build/outputs/apk/debug/app-debug.apk`（x86_64，约 125 MB）；`android/app/build/outputs/apk/release/app-release.apk`（arm64，约 61.6 MB） |
+| Flutter | 3.50.3 / Dart 3.14.3，`$HOME/Zcode/.tooling/flutter` |
+| Go | 1.27.5（早期 Go 网关已归档，仅作参考） |
 
 ## 3. 已确认决策
 
 | # | 决策 | 结论 | 状态 |
 |---|---|---|---|
 | 1 | 目标平台 | **仅 Android**；不做 iOS/KMP | ✅ 已确认 |
-| 2 | 前端 | **Flutter 做前端**，add-to-app 嵌入现有 Android | ✅ 已确认，未开始 |
+| 2 | 前端 | **Flutter 做前端**，add-to-app 嵌入现有 Android | ✅ 已落地（唯一界面） |
 | 3 | 协议核心 | **Kotlin 保留** E2EE、SSE、凭据、Keystore、FGS、通知、LAN 发现 | ✅ 已确认 |
 | 4 | Flutter 边界 | Flutter 只拿明文视图模型；不接触 deviceKey/credential；不直连宿主 | ✅ 已确认 |
-| 5 | Go 边界 | **Go 只跑宿主侧**；做 WS/P2P/协议转换；不进手机、不重写 Node 网关 | ✅ 已确认，未开始 |
+| 5 | Go 边界 | **Go 只跑宿主侧**；做 WS/P2P/协议转换；不进手机、不重写 Node 网关 | ⚠️ 宿主 Go 已归档（P2P 迁入 Node/werift；tsnet AAR 仅覆盖 App 流量） |
 | 6 | P2P | **P2P 最优先**；Tailscale 与 WebRTC 都要，分阶段 | ✅ 已确认 |
 | 7 | 穿透/中继 | 用 **Tailscale + Cloudflare**；不建多租户公网 relay | ✅ 已确认 |
 | 8 | 网络优先级 | LAN → P2P（Tailscale/WebRTC）→ Cloudflare；可手动切换 | ✅ 已确认 |
@@ -231,7 +124,7 @@
 | 10 | 规模 | **单用户**；无多租户、计费、HA | ✅ 已确认 |
 | 11 | 新设备作用域 | 默认 `operator`；终端/写入默认关闭 | ✅ 已实现 |
 | 12 | LAN 发现 | `_dsh-v2._tcp`；不复用上游 `_dsh-mobile._tcp`；不做零接触配对 | ✅ 已实现 |
-| 13 | 推送 | P2 做自建 relay，可自托管；当前不做第三方推送 | ✅ 已确认，未开始 |
+| 13 | 推送 | P2 做自建 relay，可自托管；当前不做第三方推送 | ⬜ 未开始 |
 | 14 | 自动更新 | 禁止 App/插件进程内自更新，显式发版 | ✅ 已停用 |
 
 ### 3.1 与 v1 的差异
@@ -259,18 +152,19 @@
 │ Kotlin Core（Android，当前已存在）                     │
 │  SessionRepository / DshApi / E2ee / CredentialStore  │
 │  StreamService（FGS）/ InteractionAlerts / LanDiscovery│
-│  DshTransport：HTTP/SSE | WebRTC DataChannel（规划）   │
+│  DshTransport：HTTP/SSE | WebRTC DataChannel | tsnet  │
 └───────┬───────────────────────────────┬──────────────┘
         │ HTTP/SSE                      │ WebRTC DataChannel
         │                               │
         │                     ┌─────────▼──────────────┐
-        │                     │ Go Host Agent（规划）   │
-        │                     │ Pion Peer + Signaling  │
+        │                     │ Node host-plugin       │
+        │                     │ werift /rtc/ws + 隧道  │
+        │                     │ mobile-ingress :51887  │
         │                     │ HTTP/SSE ↔ DataChannel │
         │                     └─────────┬──────────────┘
         │                               │ local HTTP/SSE
 ┌───────▼───────────────────────────────▼──────────────┐
-│ DSH Host Plugin（Node，已存在）                        │
+│ DSH Host Plugin（Node）                               │
 │  /api/mobile/v2：配对、设备、会话、SSE、输入、交互      │
 └───────────────────────┬──────────────────────────────┘
                         │ 进程内扩展点
@@ -279,8 +173,9 @@
 └──────────────────────────────────────────────────────┘
 
 外部路径：
-  LAN 直连 / Tailscale（私有 P2P 或 DERP）/ Cloudflare Tunnel（公网兜底）
-  WebRTC 信令：经 Tailscale/Cloudflare 暴露的 Go 服务
+  LAN 直连 / 内嵌 tsnet（tailnet 或 DERP）/ Cloudflare Tunnel（公网兜底）
+  WebRTC 信令：经 Tailscale/Cloudflare 暴露的 mobile-ingress /rtc/ws（werift）
+  Go 宿主进程已归档（见 5.9）
 ```
 
 ### 4.2 职责划分
@@ -289,10 +184,9 @@
 |---|---|---|
 | Flutter | UI、导航、Markdown、工具卡、设置、草稿、线路展示 | 不实现 E2EE/SSE/凭据；不直连宿主 |
 | Kotlin Core | 协议、E2EE、SSE、重连、Keystore、FGS、通知、LAN 发现、传输选择 | 不做页面；不把凭据交给 Flutter |
-| Go Host Gateway/Agent | WS、P2P signaling、Pion peer、HTTP/SSE 桥、Host 重写、STUN/TURN（可选） | 不解密 v2；不存凭据；不进手机 |
+| Node host-plugin（含 P2P/入口） | v2 契约、设备/作用域、会话投影、SSE、werift `/rtc/ws`、`mobile-ingress` Host 改写 | 不感知 Flutter；不解密 v2；不存明文凭据 |
 | Tailscale | 私有 ingress、WireGuard P2P/DERP 兜底 | 不参与应用层协议 |
 | Cloudflare Tunnel | 公网 ingress、兜底 | 不参与应用层协议 |
-| Node host-plugin | v2 契约、设备/作用域、会话投影、SSE | 不感知 Flutter/Go/Tailscale |
 
 ### 4.3 Flutter 与 Kotlin 的边界
 
@@ -332,13 +226,13 @@ EventChannel("dev.dsh.mobile/state")
 - **凭据、deviceKey、签名密钥永不出现在 Channel 参数/日志里**。
 - Flutter 卸载/被杀不影响 Kotlin repository 与 FGS；回来重新 snapshot 补齐。
 - QR 解码在 Flutter（`mobile_scanner`），结果交给 Kotlin `pair()`；LAN 发现留在 Kotlin。
-- 附件（未来）：Flutter 选择 URI → Kotlin 读取/上传；Flutter 不实现 v2 上传协议。
+- 附件：Flutter 选择 URI → Kotlin 读取/上传；工作区文件由宿主生成一次性 receipt，字节不经手机；Flutter 不实现 v2 上传协议。
 
 ### 4.4 Go 宿主网关边界（已归档，见 5.9）
 
 > v4.0 起 Go 宿主进程不再随产品发布；下列内容仅记录历史实现。P2P 对端迁入 Node 插件（`werift`），入口由 `mobile-ingress` 承担。
 
-规划中的 Go 进程（单二进制，默认 `127.0.0.1:3091`）：
+历史设计（Go 进程已归档，不再随产品发布；以下仅存档）：
 
 - `/api/mobile/v2/*`：HTTP/SSE 透明代理。
 - `/ws`：WebSocket 统一传输（请求/事件/取消/心跳）。
@@ -372,7 +266,7 @@ DSH 的内部 Typert API 是 pre-stable、按 Host 构建期生成，Kotlin/Flut
 - Kotlin `AppContainer` 属于 Application，`SessionRepository` 在进程存活期间持续持有 SSE。
 - `StreamService` 是 `dataSync` 前台服务，只负责保持进程优先级和常驻通知，不持有协议状态。
 - Flutter Activity 销毁不影响 repository；重新挂载时 `snapshot()` 补齐。
-- 进程被系统杀死后目前**不会**自动恢复 SSE；这是 M5 的工作：服务持有连接/进程重建/通知恢复。
+- 进程被系统杀死后由 `START_STICKY` 空 intent 恢复前台服务，`OpenSessionStore` 恢复上次会话并重连 SSE（模拟器已验证；厂商后台策略未逐一验证）。
 - 通知点击、`dshpair://` 深链仍由 Activity 接收并写入 Kotlin repository；Flutter 只按状态导航。
 
 ---
@@ -386,17 +280,17 @@ DshTransport（Kotlin 接口）
   ├─ LanHttpTransport        LAN 直连
   ├─ TailscaleHttpTransport  Tailscale 内 HTTP/SSE
   ├─ CloudflareHttpTransport Cloudflare Tunnel
-  └─ WebRtcTransport         DataChannel（阶段 2）
+  └─ WebRtcTransport         DataChannel（werift /rtc/ws）
 ```
 
 | 路径 | 状态 | 数据是否直连 | 说明 |
 |---|---|---|---|
 | LAN 直连 | ✅ | 是 | 最低延迟；模拟器/真机同网 |
 | LAN mDNS 发现 | ✅ | — | 只预填地址，不配对 |
-| Tailscale HTTP/SSE | ⬜ | 取决于 Tailscale（direct/DERP） | 手机需装 Tailscale；私有 |
-| Cloudflare Tunnel | ⬜ | 否，中继 | 公网兜底；可加 Access |
-| Tailscale P2P | ⬜ | WireGuard direct 优先 | 阶段 1 |
-| WebRTC/Pion P2P | 🧪 | UDP 直连优先，对称 NAT 走 TURN | 持久线路 + relay-only 已验证；ICE restart/弱网未做 |
+| Tailscale HTTP/SSE | ✅ | 取决于 Tailscale（direct/DERP） | APK 内 `tsnet` + 本地 SOCKS5；仅 App 流量；MagicDNS 名称暂不支持 |
+| Cloudflare Tunnel | ✅ | 否，中继 | 插件拉起 `cloudflared` 快速/命名双档；Access Service Token 未做 |
+| Tailscale P2P | ✅/🚧 | WireGuard direct 优先 | `tsnet` 登录态与路由已通；数据面待真实 tailnet 账号授权验证 |
+| WebRTC P2P（werift） | 🧪 | UDP 直连优先，对称 NAT 走 TURN | 持久线路 + relay-only 已验证；ICE restart/弱网/指纹校验未做 |
 | 自建公网 relay / P2P 打洞 | ❌ | — | 不做 |
 
 默认优先级建议：
@@ -415,23 +309,23 @@ DshTransport（Kotlin 接口）
   - SRV：实例名 → 端口/target
   - TXT：`proto=2`、`instance`、`path`、`name`
   - A/AAAA：绑定地址
-- App `NsdManager` 浏览，过滤 `proto=2`，选中后填 base URL；仍要扫码/粘贴票据。
+- App `NsdManager` 浏览，过滤 `proto=2`，选中后填 base URL；仍要扫码/粘贴票据。注：`LanDiscovery` 仅保留在冻结的 Compose 前端，Flutter 配对页当前没有发现入口。
 - 旧版 `_dsh-mobile._tcp` 属于上游 0.5.x，不复用。
 - 绑定 `127.0.0.1` 时不广播；WSL 与 Windows 模拟器多播不互通，跨机 mDNS 未端到端验证。
 
-### 5.3 Tailscale（阶段 1）
+### 5.3 Tailscale（已改为 APK 内 tsnet，见 5.9）
 
-- 宿主加入 tailnet；手机装 Tailscale 并登录同一 tailnet。
-- `tailscale serve --bg 3091` 暴露 Go Gateway，或直接用 tailnet IP + 端口。
+- 宿主加入 tailnet；手机端用 APK 内嵌的 `tsnet`（gomobile AAR，回环 SOCKS5）交互登录授权，不做整机 VPN。
+- 线路填宿主 tailnet IP 与 ingress 端口（`51887`），OkHttp 对 `100.64.0.0/10` 与 `fd7a:115c:a1e0::/48` 自动走 SOCKS；MagicDNS 名称暂不支持。
 - ACL 只允许单用户设备；Tailscale 负责 WireGuard direct/DERP。
-- App 保存 Tailscale MagicDNS URL；`/health` 探活；显示“直连/中继”状态。
-- 验收：`tailscale status`/`tailscale ping` 确认 direct/relay；关 Tailscale 自动落 Cloudflare。
-- 当前 WSL 环境无 `tailscale` CLI，需在 Windows/宿主侧配置；WSL 有 `100.66.8.3` 地址可作参考。
+- 设置页显示登录链接/状态；验收需真实 tailnet 账号授权后确认数据面与直连/中继显示。
+- 当前 WSL 环境无 `tailscale` CLI；宿主侧需自行加入 tailnet。
 
 ### 5.4 Cloudflare Tunnel
 
-- `cloudflared tunnel` 指向 `127.0.0.1:3091`；公网 HTTPS/WSS。
-- 可选 Cloudflare Access 做单用户身份层；v2 设备凭据仍是最终授权。
+- `cloudflared tunnel` 指向 `127.0.0.1:51887`（`mobile-ingress`）；公网 HTTPS/WSS。
+- 插件负责拉起快速/命名隧道并经 `capabilities.lines` 下发只读线路；DNS 与 tunnel ingress 需用户预先配置。
+- Cloudflare Access Service Token 注入未做（开启 Access 时手机会被 302 拦下）。
 - SSE 需禁缓冲、逐帧 flush；WebSocket 需心跳。
 - 作为 Tailscale/P2P 失败时的兜底；不作为默认路径。
 
@@ -452,11 +346,11 @@ DshTransport（Kotlin 接口）
 Android Kotlin core
   WebRTC PeerConnection + DataChannel
   Signaling WSS client
-        │ SDP/ICE（经 Tailscale/Cloudflare 暴露的 Go 服务）
+        │ SDP/ICE（经 Tailscale/Cloudflare 暴露的 /rtc/ws）
         ▼
-Go Host Agent
-  Pion PeerConnection + DataChannel
-  Signaling WebSocket
+Node host-plugin（werift）
+  PeerConnection + DataChannel
+  Signaling WebSocket（设备凭据鉴权）
   DataChannel ↔ HTTP/SSE 桥
         │
         ▼
@@ -468,7 +362,7 @@ DSH host-plugin（127.0.0.1:3090）
 规则：
 
 - Kotlin 仍是协议核心；DataChannel 只承载现有 v2 加密信封。
-- Go 只在宿主侧；不做 gomobile，不进手机。
+- Go 宿主进程已归档；`tsnet` 以 gomobile AAR 形式仅在 APK 内覆盖 App 流量（见 5.9）。
 - 信令只交换 SDP/ICE；消息数据不走信令。
 - 配对串下发 `signalUrl`、`signalToken`、`hostFingerprint`；App 校验 DTLS 指纹，防中间人。
 - DataChannel 帧（示例）：
@@ -494,7 +388,7 @@ P2P 线路开启时，`tunnelEnabled` 会禁用自动选路与其他线路切换
 
 ```sh
 node tools/pair.mjs new --instance dev4001 \
-  --url http://192.168.0.101:3091 \
+  --url http://192.168.0.101:51887 \
   --url https://dsh-host.tailnet.ts.net \
   --url https://dsh.example.com
 ```
@@ -502,7 +396,7 @@ node tools/pair.mjs new --instance dev4001 \
 App 现状：
 
 - ✅ 配对时保存 `urls`；设置页「线路」可添加/删除、并发探测、手动切换，选择持久化到加密凭据。
-- ✅ 探测显示可达/延迟；切换到第二线路（Go 网关）后会话列表与 SSE 正常。
+- ✅ 探测显示可达/延迟；切换到第二线路后会话列表与 SSE 正常。
 - ✅ 自动选路：启动/回前台/网络变化并发探测；当前线路可达时保持不动，否则切到第一个可达线路；最近成功的 origin 就是持久化的 `baseUrl`，下次优先。
 - ✅ 失败回退：SSE 连续失败 2 次（约 3.5 秒）且开启自动选路时，探测其他 origin 并切换后重放历史。
 - ⬜ 用户自定义优先级（目前顺序 = 当前 + 添加顺序）；Tailscale/Cloudflare 地址仍由用户手工加入，宿主 CLI 已支持重复 `--url`。
@@ -512,10 +406,10 @@ App 现状：
 - Kotlin FGS + repository 持有 SSE；Flutter Activity 可被杀。
 - 回前台：`snapshot()` + 增量补齐。
 - 网络切换：立即重连；失败按 0.5s→1s→2s→…→30s 退避 + 抖动。
-- 心跳 15 秒；连续 2 次丢失视为断线。
-- 进程死亡恢复、缺口修复、resync 全量替换：M5。
+- 心跳 15 秒；客户端 35 秒看门狗判定断线并进入修复态。
+- 进程死亡恢复（`OPEN_SESSION`/`START_STICKY`）、缺口修复（`messages?after=` 多页回填与 `repairing` 状态条）、`resyncRequired` 全量重拉均已实现（v5.14）。
 
-### 5.9 v4.0 传输架构修订（2026-12-13，规划中）
+### 5.9 v4.0 传输架构修订（2026-12-13 规划，已落地）
 
 本节取代 4.4（Go 宿主网关）与 5.6（Pion P2P）中的运行时实现部分。目标：**去掉 Go 宿主进程**，把 WebRTC 对端搬进 Node 插件，把 tailnet 嵌进 APK，同时保留 Cloudflare 作为正式线路。
 
@@ -608,7 +502,7 @@ data class Line(
 #### Cloudflare
 
 - 两档：`trycloudflare` 快速隧道用于验证；命名隧道 + 自有域名用于长期。
-- `cloudflared` ingress 指向 `http://127.0.0.1:51887`；宿主侧自动写 ingress/CNAME，端口变更跟随。
+- `cloudflared` ingress 指向 `http://127.0.0.1:51887`；DNS 与 ingress 需用户预先配置（插件不调用 Cloudflare API）。
 - CF API Token 只在宿主；手机只拿到 URL。Access 可选，启用时对匹配 host 注入 `CF-Access-Client-Id/Secret`，存 Keystore。
 - SSE 依赖现有 15s heartbeat 保活；Cloudflare 侧不缓存、不改写。
 
@@ -661,16 +555,19 @@ data class Line(
 | `POST /pair/claim` | ✅ | 一次性票据兑换 |
 | `GET /devices` | ✅ | 设备列表 + 当前设备 |
 | `PATCH /devices/{id}` | ✅ | 改作用域、重命名 |
-| `DELETE /devices/{id}` | ✅ | 撤销 |
-| `GET /sessions` | 🚧 | 基础列表已实现；archived/before/limit 未实现，当前 hasMore=false |
+| `DELETE /devices/{id}` | ✅ | 撤销（立即断开该设备 SSE） |
+| `GET /sessions` | ✅ | 列表（`pinned`/`archived` 注解，`archived=true` 过滤；宿主无分页，`hasMore=false`） |
 | `POST /sessions` | ✅ | admin；workspaceId/cwd/agentPreset |
 | `GET /sessions/{id}` | ✅ | 会话详情/水位 |
-| `PATCH /sessions/{id}` | ⬜ | 模型/预设/归档 |
-| `GET /sessions/{id}/messages` | ✅ | before/after/limit |
-| `GET /sessions/{id}/stream` | ✅ | SSE |
+| `POST /sessions/{id}/rename` | ✅ | 重命名 |
+| `POST /sessions/{id}/pin` | ✅ | 置顶/取消置顶（`POST /sessions/{id}/archive` 归档/恢复） |
+| `POST /sessions/{id}/stop` | ✅ | 结束/停止会话（admin） |
+| `GET /sessions/{id}/messages` | ✅ | before/after/limit；`after` 支持多页回填（≤10×200） |
+| `GET /sessions/{id}/stream` | ✅ | SSE；支持 `?after=`/`Last-Event-ID` 续传，`baseline.resumeFrom` |
 | `POST /sessions/{id}/prompt` | ✅ | auto/queue/steer |
-| `POST /sessions/{id}/cancel` | ✅ | 停止 |
-| `POST /sessions/{id}/queue` | ⬜ | 队列快照/删除 |
+| `POST /sessions/{id}/cancel` | ✅ | 停止当前回合 |
+| `GET /plugins` / `POST /plugins/{id}/enabled` | ✅ | 插件清单（30s 缓存）与 admin 开关 |
+| `GET /sessions/{id}/plugin-content` | ✅ | 右抽屉六区（交付物/子智能体/共享任务/后台任务/计划与待办/其他）与 jobs 输出/停止、交付物文件 |
 | `POST /approvals/{rpcId}` | ✅ | 审批 |
 | `POST /questions/{rpcId}` | ✅ | 提问 |
 | `GET /workspaces` | ✅ | 工作区列表 |
@@ -679,8 +576,9 @@ data class Line(
 | `GET /sessions/{id}/models` | ✅ | 模型列表 |
 | `POST /sessions/{id}/model` | ✅ | 会话模型选择 |
 | `POST /sessions/{id}/upload` | ✅ | 文件暂存 → receiptId |
+| `POST /sessions/{id}/attach-workspace` | ✅ | 电脑工作区文件生成一次性 receipt（字节不经手机） |
 | `POST /sessions/{id}/attachment` | ✅ | 历史图片读回 |
-| `GET /search` | ✅ | 消息正文检索（宿主索引关闭时 503） |
+| `GET /sessions/search` | ✅ | 消息正文检索（宿主索引关闭时 503） |
 | `GET /workspaces/{id}/git` | ✅ | 只读摘要：分支/HEAD/上游/工作区计数 |
 | `GET /workspaces/{id}/git/diff` | ✅ | 单文件受限 diff（仓内路径、200 KiB） |
 | `GET /workspaces/{id}/git/log` | ✅ | 最近提交（新→旧） |
@@ -690,15 +588,16 @@ data class Line(
 | `GET …/terminals/{tid}/output` | ✅ | `after` 轮询去 ANSI 增量 |
 | `DELETE …/terminals/{tid}` | ✅ | 结束宿主进程 |
 | `POST /pair/request` | ❌ | 零接触配对，不做 |
+| `GET /pair/status` / `POST /pair/cancel` | ⬜ | 契约占位，宿主未实现 |
 
-正式面目标 ≤30；当前实现 15 条主路径。
+正式面核心主路径约 20 条；含工作区只读、终端、插件内容等扩展共 40 余条路径（见 `contract/openapi.yaml`）。
 
 ### 6.3 SSE 语义
 
 - 首帧 `baseline { lastSeq, running, status, pendingInteractions }`。
 - 之后按 `seq` 单调递增；`seq <= watermark` 丢弃；同 seq 只应用一次。
-- 缺口：`GET /messages?after=watermark` 补齐；`resyncRequired` 时重拉 baseline + 尾部一页并整表替换（🚧 未完整实现）。
-- 心跳 15 秒；2 次丢失断线。
+- 缺口：`GET /messages?after=watermark` 多页补齐；`resyncRequired` 时重拉 baseline + 尾部一页并整表替换（✅ 已实现，客户端显示修复态状态条）。
+- 心跳 15 秒；35 秒静默看门狗判定断线并触发重连。
 - 前后台：退后台由前台服务保持 SSE，不主动断开；回前台先 snapshot 再用 `after` 补齐。
 - 网络切换：立即重连；其他失败指数退避 + 抖动。
 - 流式合帧目标：16–33ms 合并 `assistant/chunk`，不改最终文本；当前消息合并逻辑已按事件去重。
@@ -713,16 +612,16 @@ data class Line(
 | `context` | ✅ | `kind:"context"`，默认折叠 |
 | 审批/提问 | ✅ | 待办卡片 + 通知 |
 | 回合状态 | ✅ | running/completed/failed/cancelled |
-| 未知事件 | 🚧 | 建议保留 `type` 折叠；当前 DTO 未完整覆盖 |
-| terminal/diff/read/search/web/image | 🚧 | `meta.kind` 已有，UI 通用渲染 |
-| subagent/plan/todo/goal/deliverable | ⬜ | 需契约 + UI |
+| 未知事件 | ✅ | 保留原始类型并折叠显示；`session/resync-required`、`tool/update` 已接入 |
+| terminal/diff/read/search/web/image | ✅ | `meta.kind` 分型工具卡，Flutter/Compose parity |
+| subagent/plan/todo/goal/deliverable | ✅/🚧 | 右抽屉六区（含计划与待办）、子会话父栈与交付物预览已接入；完整计划编辑/时间线未做 |
 
 原则：信息不丢，只分层；折叠内容一次点击可见；错误/审批命令不折叠。
 
-### 6.5 WS/P2P 帧（规划）
+### 6.5 WS/P2P 帧（werift 已落地，见 5.9）
 
 - 传输层统一 `req/res/evt/end/cancel/ping/pong`。
-- 请求保留 method/path/query/headers/body；Go 不重签、不解密。
+- 请求保留 method/path/query/headers/body；中转侧不重签、不解密。
 - SSE 帧逐条 `evt`，保序；`end` 结束；慢客户端断开。
 - DataChannel 大帧分片；控制/流分离。
 - 信令：`hello/offer/answer/ice/ready/error`；单用户 token + 指纹校验。
@@ -778,10 +677,10 @@ data class Line(
 
 | 页面 | 内容 |
 |---|---|
-| 配对 | 扫码、粘贴、深链、LAN 发现、多 URL 选择、失败分类 |
-| 会话列表 | 刷新、空态/错误、管理员新建、作用域门禁、线路状态 |
-| 对话 | 流式文本、推理、上下文、工具卡、审批/提问、发送/停止、加载更早 |
-| 设置 | 设备列表/作用域/撤销/重命名、线路选择、关于 |
+| 配对 | 扫码、粘贴、深链、多 URL 选择、失败分类（Flutter 配对页无 LAN 发现入口；`LanDiscovery` 只在已冻结的原生 Compose 中） |
+| 会话列表 | 刷新、空态/错误、管理员新建、作用域门禁、线路状态、置顶/归档分区、长按操作 |
+| 对话 | 流式文本、推理、上下文、工具卡、审批/提问、发送/停止、加载更早、模型 seat、排队/插话、右抽屉插件内容/计划区、断线修复条 |
+| 设置 | 设备列表/作用域/撤销/重命名、线路选择、外观/玻璃、P2P/tsnet、插件页、关于/许可证 |
 | 线路 | 当前路径、延迟、直连/中继、手动切换 |
 
 ### 7.5 设计规范
@@ -817,9 +716,9 @@ Flutter 实现建议：
 | 前台服务 | Kotlin `StreamService`；Flutter 不持有 |
 | 通知点回 | Kotlin 打开 session；Flutter 按 state 导航 |
 | 深链 | Activity 接收 `dshpair://`；Kotlin 配对 |
-| LAN 发现 | Kotlin `LanDiscovery` → events |
+| LAN 发现 | Kotlin `LanDiscovery` → events（仅冻结 Compose 使用；Flutter 配对页未接入） |
 | 凭据 | Kotlin Keystore；Flutter 无接口读取 |
-| 文件/图片（未来） | Flutter 选择 URI → Kotlin 上传/读取 |
+| 文件/图片 | Flutter 选择 URI → Kotlin 上传/读取；工作区文件由宿主生成一次性 receipt |
 
 ### 7.7 Parity 与冻结
 
@@ -836,8 +735,8 @@ Flutter 实现建议：
 
 | 层 | 内容 | 数据来源 |
 |---|---|---|
-| 官方六区（原生） | 交付物、子智能体、共享任务、后台任务、计划与待办 | 宿主 `GET /v2/sessions/{id}/plugin-content` |
-| 通用回退 | 未适配插件的 wire projection / `plugin:*` record，原始 JSON | 同一响应里的 `others`（默认仅 projection；record 需宿主配置 `pluginContent.pluginRecords`） |
+| 官方五区（原生） | 交付物、子智能体、共享任务、后台任务、计划与待办 | 宿主 `GET /v2/sessions/{id}/plugin-content` |
+| 通用回退（第六区） | 未适配插件的 wire projection / `plugin:*` record，原始 JSON | 同一响应里的 `others`（默认仅 projection；record 需宿主配置 `pluginContent.pluginRecords`） |
 | Web 面板（实验） | 任意浏览器插件面板原样显示 | 主人配置的 `webUi.url`；手机原生 WebView 打开完整 Web UI |
 
 - 右抽屉顺序：会话卡 → 环境 → 官方六区/其他插件数据 → 工具（文件/终端/变更/统计）→ 电脑 Web 面板（仅配置后）。
@@ -857,8 +756,8 @@ Flutter 实现建议：
 |---|---|---|
 | M2a PoC | Flutter module、bridge、只读会话/对话、发送 | 🧪 已完成，模拟器验证 |
 | M2b UI parity | 配对/列表/对话/设置/工具/审批/提问/Markdown | ✅ 主路径、真实 pending、扫码/深链/通知/FGS 全通 |
-| M2c 传输基础 | 多 URL、线路 UI、自动选路、Tailscale/Cloudflare | 🚧 多 URL/探测/切换/自动选路/失败回退已完成；Tailscale/Cloudflare 待配 |
-| M2d 测试 | widget/golden/bridge/integration | ✅ 28 个 widget/bridge 用例 + 4 张 golden + 390dp/200% 布局守卫；真实宿主集成测试与模拟器 P2P 隧道验证通过 |
+| M2c 传输基础 | 多 URL、线路 UI、自动选路、Tailscale/Cloudflare | ✅ 多 URL/探测/切换/自动选路/失败回退；内嵌 tsnet 与插件 Cloudflare 双档已落地 |
+| M2d 测试 | widget/golden/bridge/integration | ✅ 146 测试 / 11 golden + 390dp/200% 2x 布局守卫 + 4 条语义断言；真实宿主集成测试与模拟器 P2P 隧道验证通过 |
 
 验收：
 
@@ -872,31 +771,30 @@ Flutter 实现建议：
 
 | 子阶段 | 内容 | 状态 |
 |---|---|---|
-| M3a Tailscale | 多 URL、`tailscale serve`、ACL、直连/中继显示、Cloudflare 兜底 | ⬜ 1 周 |
-| M3b WebRTC PoC | Go Pion + Kotlin WebRTC + 信令 + DataChannel 跑通 v2 SSE | ✅ 信令、DataChannel、HTTP/SSE 隧道、持久线路/keepalive/自动重连、内嵌 TURN relay-only、换网重建已通；ICE restart/弱网矩阵待做 |
-| M3c 生产化 | ICE/STUN、可选 TURN、ICE restart、切网、FGS、指纹校验、分片/背压 | ⬜ 4–6 周 |
-| M3d 硬化 | NAT/蜂窝/长稳/耗电/安全审计 | ⬜ 1–2 周 |
+| M3a Tailscale | 多 URL、tailnet 入口、ACL、直连/中继显示、Cloudflare 兜底 | ✅/🚧 改为 APK 内 `tsnet` + 本地 SOCKS5（登录态/路由已验证；数据面待真实账号授权） |
+| M3b WebRTC PoC | Kotlin WebRTC + 信令 + DataChannel 跑通 v2 SSE | ✅ 信令、DataChannel、HTTP/SSE 隧道、持久线路/keepalive/自动重连、TURN relay-only、换网重建已通（对端已迁 Node/werift） |
+| M3c 生产化 | ICE/STUN、可选 TURN、ICE restart、切网、FGS、指纹校验、分片/背压 | 🚧 12 KiB 分片/重连/换网重建/relay-only 已做；ICE restart、DTLS 指纹、背压与弱网矩阵未做 |
+| M3d 硬化 | NAT/蜂窝/长稳/耗电/安全审计 | ⬜ 1–2 周（下一轮批次 2） |
 
 验收矩阵：LAN、家庭 NAT、蜂窝、CGNAT、对称 NAT、IPv6、Wi-Fi↔蜂窝、后台 30 分钟、1 小时长连接。
 
 ### 8.3 M4：P1 对话完整性（4–6 周）
 
-- 附件/图片：宿主上传/下载、App picker/预览/重试；20MB；作用域校验。
-- 工作区/模型：`GET /workspaces`、`GET /models`、`PATCH /sessions/{id}`；新建/切换 UI。
-- 排队/steer：App 发送模式、排队区、删除；宿主队列快照/事件。
-- Rich tool cards：terminal/diff/read/search/web/image/plan；子代理进入/返回。
-- 会话列表：无限滚动、归档、本地搜索、分组。
-- 设备：审计日志（重命名已完成）。
-- 验收：5 工具 + 审批 + 提问顺序与桌面一致；20MB 图片；队列可见可删；子代理返回位置不丢。
+- 附件/图片：宿主上传/下载、App picker/预览/重试；20MB；作用域校验。 ✅
+- 工作区/模型：`GET /workspaces`、`GET /models`、模型选择、`PATCH` 等价路由（rename/pin/archive/model）；新建/切换 UI。 ✅
+- 排队/steer：App 发送模式与分段 UI；宿主队列快照/删除 ⬜（当前只做发送模式透传）。
+- Rich tool cards：terminal/diff/read/search/web/image/plan；子代理进入/返回；右抽屉计划与待办。 ✅
+- 会话列表：归档/恢复、置顶、本地搜索、分组；服务端分页/无限滚动 ⬜（宿主无分页）。
+- 设备：审计日志 ⬜（重命名/作用域/撤销已完成）。
 
 ### 8.4 M5：硬化与发布（2–3 周）
 
-- 进程死亡恢复：服务持有连接、进程重建、通知恢复。
-- 缺口修复/resync、弱网矩阵、时钟偏移。
-- 200% 字体/深色/TalkBack/RTL；390dp 截图基线。
-- 性能：冷启动、1 小时流、内存、耗电。
-- CI：契约、宿主、Kotlin、Flutter、Go、instrumented、lint、APK 产物。
-- 签名、版本号、升级说明、许可证/NOTICE。
+- 进程死亡恢复：服务持有连接、进程重建、通知恢复。 ✅
+- 缺口修复/resync ✅、时钟偏移 ✅；弱网矩阵 ⬜。
+- 200% 字体/深色/TalkBack ✅；RTL ⬜；390dp 截图（golden）基线 ✅。
+- 性能：冷启动、1 小时流、内存、耗电 ⬜（未专项）。
+- CI：契约、宿主、Kotlin、Flutter、lint ✅（Go 已归档，instrumented/APK 产物未进 CI）。
+- 签名、版本号、升级说明（Release）、许可证/NOTICE ✅。
 
 ### 8.5 P2/P3 待办
 
@@ -924,24 +822,29 @@ Flutter 实现建议：
 │   └── validate.py
 ├── host-plugin/
 │   ├── src/
-│   │   ├── index.js
-│   │   ├── routes.js / sessions.js / project.js / interactions.js
-│   │   ├── pairing.js / store.js / auth.js / http.js / discovery.js
+│   │   ├── index.js / routes.js / sessions.js / workspaces.js
+│   │   ├── interactions.js / terminals.js / stats.js / git.js
+│   │   ├── plugins.js / plugin-content.js / model-catalog.js / models.js
+│   │   ├── cloudflare.js / ingress.js / discovery.js / rtc/
+│   │   ├── pairing.js / store.js / auth.js / http.js
 │   │   └── vendor/
-│   ├── test/                 # 40 tests
+│   ├── test/                 # 114 tests
 │   └── README.md
 ├── android/
 │   ├── app/src/main/kotlin/dev/dsh/mobile/
-│   │   ├── MainActivity.kt / DshApp.kt / AppContainer.kt
-│   │   ├── StreamService.kt / Alerts.kt / AppViewModel.kt
-│   │   ├── data/{SessionRepository,CredentialStore,LanDiscovery,Errors}.kt
-│   │   └── ui/{PairScreen,SessionsScreen,ConversationScreen,Cards,SettingsScreen,QrScannerScreen,Format}.kt
+│   │   ├── FlutterMainActivity.kt / MainActivity.kt / DshApp.kt / AppContainer.kt
+│   │   ├── StreamService.kt / Alerts.kt / ApprovalActionReceiver.kt / AppViewModel.kt
+│   │   ├── bridge/{DshBridge,BridgeState,PickedAttachment}.kt
+│   │   ├── data/{SessionRepository,CredentialStore,OpenSessionStore,LanDiscovery,Errors}.kt
+│   │   └── ui/               # 冻结的 Compose 前端（仅作 parity 参考）
 │   ├── app/src/androidTest/kotlin/dev/dsh/mobile/{QrDecodeTest,LanDiscoveryTest}.kt
-│   ├── core/model/           # Contract.kt / Events.kt
-│   ├── core/net/             # DshApi.kt / E2ee.kt / PairingUri.kt
-│   └── core/design/          # Theme.kt / Components.kt / Markdown.kt
-├── flutter_ui/               # Flutter module（lib/bridge、screens、theme）
-├── gateway/                  # Go：health、HTTP/SSE proxy、WS 控制通道
+│   ├── core/model/           # Contract.kt / Events.kt / Lines.kt / GitStats
+│   ├── core/net/             # DshApi / E2ee / PairingUri / P2P / transports
+│   ├── core/design/          # Theme.kt / Components.kt / Markdown.kt
+│   ├── core/tailnet/         # tsnet AAR 封装与 SOCKS 路由
+│   └── tailnet-go/           # gomobile 源码（tsnet + 回环 SOCKS5）
+├── flutter_ui/               # Flutter module（lib/bridge、screens、theme、plugin_content）
+├── gateway/                  # Go 早期原型（已归档，不随产品发布）
 ├── tools/
 │   ├── dev.sh
 │   ├── env.sh                # JDK/SDK/Flutter/Go 与镜像
@@ -962,20 +865,17 @@ Flutter 实现建议：
 │   ├── lib/features/         # pairing/sessions/conversation/settings
 │   ├── lib/design/           # DSH 令牌/主题/Markdown
 │   └── lib/platform/         # 仅极薄平台适配
-├── gateway/                  # Go 宿主侧
-│   ├── main.go               # HTTP/SSE proxy、WS 控制通道、health
-│   ├── main_test.go          # proxy/WS/health 单测
-│   └── internal/             # 后续拆出 p2p/signal（阶段 2）
+├── gateway/                  # 已归档：Go 宿主进程不随产品发布
 ├── tools/
 └── docs/
 ```
 
 ### 9.3 模块边界
 
-- `android/core:net` 是唯一协议实现；Flutter/Go 不得重新实现 E2EE。
+- `android/core:net` 是唯一协议实现；Flutter 不得重新实现 E2EE。
 - `android/core:model` 契约 DTO；Flutter 的 DTO 只对应 bridge 明文视图模型。
 - `flutter_ui` 不依赖 Android 内部类；只依赖 bridge。
-- Go 不依赖 Node 内部模块；只通过本地 HTTP/SSE 与 host-plugin 通信。
+- Go 宿主进程已归档；`tailnet-go` 只导出 tsnet 封装给 Kotlin，不接触 v2 协议。
 - `contract/` 与 `e2ee-vectors.json` 是跨语言唯一真相。
 
 ### 9.4 构建集成
@@ -983,7 +883,7 @@ Flutter 实现建议：
 - Flutter module 与 `android/` 平级，避免 `android/android` 命名冲突。
 - `android/settings.gradle.kts` 引入 `flutter_ui`，`app` 依赖该 module。
 - `FlutterMainActivity` 为 launcher；`MainActivity` 仅做旧通知转发。
-- Go 单独 `go build` 产出二进制；不作为 Android 依赖。
+- `android/tailnet-go` 用 `gomobile` 产出 AAR 放入仓库本地 Maven；Go 宿主二进制不再构建。
 
 ---
 
@@ -995,13 +895,12 @@ Flutter 实现建议：
 |---|---|---|
 | JDK | ✅ | `/path/to/tooling/jdk-21.0.2` |
 | Android SDK | ✅ | `/path/to/tooling/android-sdk` |
-| Gradle | ✅ | 8.13 |
-| Node | ✅ | v24.24.0 |
-| pnpm | ✅ | 9.15.9 |
+| Gradle / AGP / Kotlin | ✅ | 8.13 / 8.7.3 / 2.0.21（Flutter 3.50.3 插件门禁要求 9.3.1 / 9.1.1 / 2.4.10，构建带 `-PskipDependencyChecks=true`） |
+| Node | ✅ | v24.24.0；`npm ci`（`host-plugin/package-lock.json`） |
 | Flutter | ✅ | 3.50.3 / Dart 3.14.3；`/path/to/tooling/flutter` |
-| Go | ✅ | 1.27.5；`/path/to/tooling/go` |
-| Android SDK | ✅ | platform 35/36、build-tools 36.0.0、CMake 3.22.1 |
-| Tailscale | 🚧 | WSL 无 CLI；需 Windows/宿主配置；环境有 `100.66.8.3` |
+| Go | ✅/📦 | 1.27.5；宿主网关已归档；仅用于 `android/tailnet-go` 的 gomobile 构建 |
+| Android SDK | ✅ | platform 35/36、build-tools 36.0.0、NDK 28.2.13676358、CMake 3.22.1 |
+| Tailscale | 📦 | 已改为 APK 内 `tsnet`，无需宿主 CLI；真实账号数据面待授权验证 |
 
 ### 10.2 宿主开发
 
@@ -1026,9 +925,9 @@ source tools/env.sh
 tools/build-android.sh                 # :app:assembleDebug
 tools/build-android.sh :app:lintDebug
 cd android
-./gradlew :app:testDebugUnitTest -PskipDependencyChecks=true
-./gradlew :core:design:testDebugUnitTest -PskipDependencyChecks=true
-./gradlew :core:net:testDebugUnitTest -PskipDependencyChecks=true
+./gradlew :core:model:testDebugUnitTest :core:net:testDebugUnitTest \
+  :core:design:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug \
+  -PskipDependencyChecks=true
 ```
 
 模拟器：
@@ -1061,21 +960,16 @@ cd ../android
 ./gradlew :app:assembleDebug -PskipDependencyChecks=true
 ```
 
-- 当前 debug APK 默认只含 `x86_64`（约 141 MB）；真机 debug 用 `-PdshDebugAbi=arm64-v8a`；release 只含 `arm64-v8a`（约 60 MB）。
-- Flutter 3.50 要求 Gradle 9.3/AGP 9.1；宿主暂不升级，构建带 `-PskipDependencyChecks=true`。
-- 宿主 AGP 8.7 不识别 Flutter 生成的 assets，`app/build.gradle.kts` 的 `syncFlutterAssets*` 显式拷贝；缺失时表现为黑屏且 Dart isolate 为空。
+- 当前 debug APK 默认只含 `x86_64`（约 125 MB）；真机 debug 用 `-PdshDebugAbi=arm64-v8a`；release 只含 `arm64-v8a`（64,576,252 B）。
+- Flutter 3.50.3 要求 Gradle 9.3.1/AGP 9.1.1/Kotlin 2.4.10；宿主暂不升级（8.13/8.7.3/2.0.21），构建带 `-PskipDependencyChecks=true`。
+- Flutter 3.50 插件未把生成的 assets 注册进 AGP 8.7 variant，`app/build.gradle.kts` 的 `syncFlutterAssets*` 显式拷贝；缺失时表现为黑屏且 Dart isolate 为空。
 - Android 16 模拟器 Impeller/GLES 黑屏，Manifest 暂时关闭 Impeller。
 
-### 10.5 Go 网关
+### 10.5 Go 网关（已归档）
 
 ```sh
-cd /path/to/dsh-mobile
-source tools/env.sh
-cd gateway
-go test ./...
-go vet ./...
-go build -o /tmp/dsh-gateway .
-/tmp/dsh-gateway -listen 127.0.0.1:3091 -upstream http://127.0.0.1:3090
+# 仓库保留 gateway/ 作为历史原型，不再构建或随产品发布；
+# P2P 对端在 host-plugin/src/rtc，tailnet 在 android/tailnet-go + android/core/tailnet。
 ```
 
 ### 10.6 质量门禁
@@ -1083,14 +977,15 @@ go build -o /tmp/dsh-gateway .
 | 层级 | 门禁 |
 |---|---|
 | 契约 | `python3 -I contract/validate.py`；OpenAPI/schema/fixtures 全过 |
-| 宿主 | `cd host-plugin && npm test`（98/98） |
-| Kotlin 单测 | `core:design`、`core:net`；E2EE 向量逐字节 |
+| 宿主 | `cd host-plugin && npm ci && npm test`（114/114） |
+| Kotlin 单测 | `core:model`、`core:net`、`core:design`、`app`；E2EE 向量逐字节、插件内容/事件/线路契约 |
 | Kotlin lint | `:app:lintDebug` 0 error |
 | 设备端 | QR 解码、NSD 发现、通知/流 smoke |
-| Flutter | `flutter analyze` 0 issue；`flutter test` 120/120（含 10 张 golden、双抽屉、流式 Markdown、本地搜索/吸顶、入场动效、模型选择器、插件页、像素鲸鱼与启动页）；Kotlin bridge 映射 7/7 |
-| Go | `go test` 7/7；`go vet`；SSE flush、WS、DataChannel HTTP/SSE 隧道、TURN relay-only |
-| 集成 | 真实宿主配对→列表→SSE→审批→通知 |
-| 安全 | 无明文日志/凭据；撤销 401；P2P 指纹校验 |
+| Flutter | `flutter analyze` 0 issue；`flutter test` 146/146（11 张 golden、双抽屉、流式 Markdown、本地搜索/吸顶、入场动效、模型选择器、插件页、插件内容/计划区、像素鲸鱼与启动页、语义断言、2x 布局） |
+| CI | `.github/workflows/ci.yml`：contract / host / flutter / android 四 job（见 §15 发布记录） |
+| Go | 归档；`tsnet` Go 测试 3/3（`android/tailnet-go`） |
+| 集成 | 真实宿主配对→列表→SSE→审批→通知；模拟器 P2P 隧道与置顶/归档流程 |
+| 安全 | 无明文日志/凭据；撤销 401/立即断流；P2P 信令设备凭据；DTLS 指纹校验未做 |
 
 ---
 
@@ -1105,10 +1000,10 @@ go build -o /tmp/dsh-gateway .
 | 传输 | E2EE v2；TLS 建议；HTTP 时 UI 警示 | ✅ |
 | 日志 | 不记 body/credential/pairing URI；deviceId 只留前 8 位 | ✅ |
 | 缓存 | 当前不缓存消息正文；未来缓存需 Keystore 包裹密钥 | 🚧 |
-| Flutter | 不接触 deviceKey/credential；bridge 映射有单测 | 🧪 |
-| Go | 不终止 E2EE；不重签；不持久化请求体 | 🚧 代理已具备，公网入口鉴权未接 |
-| P2P | DTLS + E2EE；信令 token；DTLS 指纹校验 | ⬜ |
-| Tailscale/Cloudflare | 只见密文/元数据；ACL/Access 单用户 | ⬜ |
+| Flutter | 不接触 deviceKey/credential；bridge 映射有单测 | ✅ |
+| Go | 宿主 Go 已归档；`mobile-ingress` 仅转发移动 API/信令，不终止 E2EE | ✅/📦 |
+| P2P | DTLS + E2EE；信令设备凭据鉴权 | 🚧 指纹校验/ICE restart 未做 |
+| Tailscale/Cloudflare | 只见密文/元数据；tsnet 仅 App 流量 | ✅/🚧 Access Service Token 未做 |
 | 供应链 | 锁定版本、许可证/NOTICE；禁 OTA 自更新 | ✅ |
 
 威胁模型：
@@ -1130,11 +1025,11 @@ go build -o /tmp/dsh-gateway .
 | Tailscale/Cloudflare 依赖/配置复杂 | 中/中 | 明确支持矩阵；一键诊断；Cloudflare Access |
 | Flutter bridge 状态量过大 | 中/高 | revision + 增量 + append；不在每个 token 发全量 |
 | Flutter/Kotlin 双状态不一致 | 中/高 | Kotlin 唯一真相；回前台强制 snapshot |
-| Go + Flutter + Kotlin + Node 四语言 | 中/高 | Go 限宿主侧 ~2k 行；契约/日志统一 |
+| Node + Flutter + Kotlin 三语言（Go 宿主已归档） | 中/高 | 契约/日志统一；tsnet 封装隔离在 `core:tailnet` |
 | add-to-app Gradle/AGP 兼容 | 已发生/中 | 8.13/8.7.3 可用但需跳过版本检查；下阶段升级 Gradle 9.3/AGP 9.1 后移除 assets 同步/跳过开关 |
 | Flutter debug 包体过大 | 已发生/中 | debug 只打 x86_64；release arm64；后续按 ABI 拆分 |
 | Flutter 状态整树重建 | 中/中 | M2b 做 item diff/append；流式节流 |
-| 进程被杀后 SSE 丢失 | 高/中 | M5 服务持有连接/进程重建；当前明确限制 |
+| 进程被杀后 SSE 丢失 | 中/中 | `START_STICKY` + `OpenSessionStore` + SSE 续传/缺口修复已落地；厂商后台策略未逐一验证 |
 | DSH pre-stable 内部 API 漂移 | 高/高 | BFF 隔离；契约测试；版本矩阵；fail loud |
 | 隧道/代理缓冲 SSE | 中/高 | 逐帧 flush、禁缓存、心跳；PoC 实测 |
 | 模拟器相机黑屏 | 已知/中 | 解码用 instrumented test；真机补实拍 |
@@ -1148,10 +1043,10 @@ go build -o /tmp/dsh-gateway .
 |---|---|---|---|
 | M0 契约与骨架 | contract/host-plugin/Android 四模块 | ✅ | 已完成 |
 | M1 原生 P0 + 扫码/LAN | 当前日常可用基线 | ✅/🚧 | 已完成主路径 |
-| M2 Flutter parity + 传输基础 | Flutter UI、bridge、多 URL、Tailscale/Cloudflare | ⬜ | 6–8 周 |
-| M3 P2P | Tailscale 1 周 + WebRTC PoC 2 周 + 生产 4–6 周 | ⬜ | 8–12 周 |
-| M4 P1 完整性 | 附件、工作区/模型、排队、rich tools、列表、审计 | ⬜ | 4–6 周 |
-| M5 硬化/发布 | 进程恢复、性能、无障碍、CI/签名 | 🚧 无障碍/CI/签名已落地；性能与 RTL 未专项 | 2–3 周 |
+| M2 Flutter parity + 传输基础 | Flutter UI、bridge、多 URL、tsnet/Cloudflare | ✅ | 6–8 周（已完成） |
+| M3 P2P | Tailscale（tsnet）+ Node/werift PoC + 持久线路/relay-only | ✅/🚧 生产化剩 ICE restart/弱网矩阵 | 8–12 周 |
+| M4 P1 完整性 | 附件、工作区/模型、排队/插话、rich tools、插件内容/计划区、置顶归档、列表分区 | ✅/🚧 队列快照删除、审计日志、服务端分页未做 | 4–6 周 |
+| M5 硬化/发布 | 进程恢复、缺口修复、无障碍/2x、CI/签名、Release | ✅/🚧 发布/CI/无障碍已落地；性能、RTL、真机 arm64 验收未完成 | 2–3 周 |
 
 单人总计约 **20–29 周**；两人并行（Flutter 与 Go/P2P 分轨）约 **14–18 周**。  
 Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flutter parity。
@@ -1159,7 +1054,7 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 关键路径：
 
 1. Flutter PoC（1 周）→ bridge → parity。
-2. 传输抽象 + Go Gateway → Tailscale → Cloudflare。
+2. 传输抽象 + 统一入口（`mobile-ingress`）→ tsnet → Cloudflare（Go 宿主已归档）。
 3. WebRTC PoC → 生产化。
 4. P1 功能在 parity 后并行。
 
@@ -1205,14 +1100,52 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 | v5.9 | 2026-12-14 | 信息架构 v3 落地（对齐桌面端）：模型 seat 移入输入区（两级模型/档位 Sheet、>4 搜索、异步目录跟随、键盘上移、12s 超时强制重试）；排队/插话常驻分段；左抽屉改为品牌/电脑卡 + 新建会话 + 全局面板（插件页/自动化占位）+ 工作区过滤 + 底部设置，移除列表页 FAB 与最近会话；右抽屉改为环境 + 工具，会话操作进 AppBar `⋮`；宿主新增 `GET /v2/plugins` 与 admin `POST /v2/plugins/{id}/enabled`（30s 缓存、受保护条目只读），Kotlin/Flutter 全链路与插件页；Flutter 113/113、宿主 98/98、8 张 golden，模拟器验证模型选择、插件页、左右抽屉与 `⋮` |
 | v5.10 | 2026-12-14 | 空会话背景：移植桌面端官方 `home-whale` 点阵鲸鱼（137 帧 192×108 图集、5.7s、24fps）；仅空白会话显示，进入自动播放一次、点击空白重播，有消息后移除；点阵按 alpha/半径分桶、`drawRawPoints` 批量绘制，`disableAnimations` 不播放，图集缺失静默跳过；新增 `pixel_whale.dart`、3 个组件测试与 `pixel_whale.png` golden，Flutter 117/117、9 张 golden，模拟器验证自动播放与点击重播 |
 | v5.11 | 2026-12-14 | 启动动画：启动页改用同一像素鲸鱼（2× 速度循环、3.2× 墨量、主题蓝），下方保留 `DSH / 移动控制台` wordmark 与连接/错误态；启动页抽到 `lib/splash.dart`（`SplashScreen`），底部内容限高 42% 可滚动；新增 2 个启动页测试与 `splash.png` golden；Flutter 120/120、10 张 golden，模拟器冷启动确认系统图标 splash → 鲸鱼启动页 → 根页面 |
-
----
-
 | v5.12 | 2026-12-14 | 会话右抽屉插件内容：宿主 `GET /v2/sessions/{id}/plugin-content` 聚合交付物/子智能体/共享任务/后台任务 + 未适配插件的 projection/`plugin:*` 原始数据回退（脱敏、限长、每区独立失败）；jobs 输出增量（`readAt`，不推进游标）与归属校验停止、交付物白名单/符号链接/25MB 限制；Kotlin/Flutter 模型、桥接、子会话父栈、只读输入区、FileProvider 系统打开；右抽屉五区 UI（计数、5 行折叠、JSON 查看器、预览 Sheet）与 `conversation_plugin_content` golden；原生硬化 WebView（同源导航、无 JS bridge、退出清会话）仅在宿主配置 `webUi.url` 时出现；宿主 104/104、Flutter 132/132、11 张 golden、Kotlin 单测通过 |
 | v5.13 | 2026-12-14 | 发布 0.2.0：`versionCode 2` / `versionName 0.2.0`；release 62 MB、仅 `arm64-v8a`、v2+v3 签名（证书 SHA-256 `9fe8eb77…`）、`zipalign -c 4` 通过、APK SHA-256 `c238b840…d106bd`；源码地址经 `DSH_SOURCE_URL` 注入并在“关于”页显示；包内含 `assets/legal/` 与像素鲸鱼资源；模拟器验收：卸载 debug → 装 release → 重配对 → 冷启动回到上次会话 → `install -r` 后配对/会话保留；设置→关于显示 `0.2.0 (2)` |
 | v5.14 | 2026-12-14 | 可靠性与功能对齐：宿主 `messages?after=` 多页回填（≤10×200，按原始 record seq 判连续性、未覆盖才 `resyncRequired`），SSE 接受 `?after`/`Last-Event-ID` 并在 baseline 返回 `resumeFrom`；设备撤销即断流，配对按来源 60s/20 次限流（429 `rate-limited`）；客户端水位去重、缺口修复状态（`repairing/repairFromSeq/repairTargetSeq` + 修复条）、35s 心跳看门狗、`session/resync-required`/`tool/update` 事件；会话置顶/归档（宿主 workspaceRegistry、`/pin`/`/archive`、列表分区与恢复，宿主无分页故客户端分区）；右抽屉新增“计划与待办”区（`todos`/`plan` 投影，六区）；契约 `sessionLifecycle` feature、pin/archive schema、`PluginPlan`；宿主 114/114、Flutter 146/146、11 张 golden、Kotlin 单测通过 |
 | v5.15 | 2026-12-14 | 工程质量：新增 `.github/workflows/ci.yml`（契约夹具、宿主 `npm test`、`flutter analyze/test`、Android 单测/lint，JDK 21 + `-PskipDependencyChecks=true`，release 签名不进 CI）；无障碍合并语义（设置开关行、插件开关卡、会话卡、抽屉项/主机卡、底部动作行），补 workspace 返回按钮 tooltip；200% 字体把发送模式 chip、配对按钮改为最小高度，分区头随字体缩放，统计值列可换行；新增 `semantics_test.dart`（4 例）并扩展 `layout_test.dart` 到插件内容/模型选择/审批提问/统计/终端；Flutter 146/146、宿主 114/114、11 张 golden |
 | v5.16 | 2026-12-14 | 发布 0.2.1：`versionCode 3` / `versionName 0.2.1`；release 61.6 MB（64,576,252 B）、仅 `arm64-v8a`、v2+v3 签名（证书 SHA-256 `9fe8eb77…`）、`zipalign -c 4` 通过、APK SHA-256 `d023d632…`；源码地址经 `DSH_SOURCE_URL` 注入；本机 AVD 只有 x86_64 镜像（arm64 release 报 `INSTALL_FAILED_NO_MATCHING_ABIS`），改用 debug x86_64 验证 0.2.1 安装/启动/配对页；置顶/归档/缺口修复沿用 0.2.0 同代码线的模拟器验收；Flutter 146/146、宿主 114/114 |
+| v5.17 | 2026-12-15 | 0.2.1 发布收尾：文档与代码/基线对齐（方案状态、端点表、里程碑、Backlog）；GitHub Release v0.2.1 创建并上传 `dsh-mobile-0.2.1-arm64-v8a.apk`，下载校验 SHA-256 一致；CI 首跑定位 android job 的 setup-android `tools` 包失败并修复（预装 SDK + 显式安装 platform/build-tools/NDK/CMake、补 core:design 测试与 pub 镜像）；arm64 真机验收如实标注未验证；仓库 gc/unreachable 清理；新增 §15 发布收尾记录与下一轮路线图 |
+
+## 15. 0.2.1 发布收尾记录与下一轮路线图（2026-12-15）
+
+### 15.1 发布收尾（Phase A）
+
+| 项 | 结果 |
+|---|---|
+| GitHub Release | ✅ [v0.2.1](https://github.com/HONY1233/dsh-outer-link/releases/tag/v0.2.1)，资产 `dsh-mobile-0.2.1-arm64-v8a.apk`（64,576,252 B） |
+| 资产校验 | ✅ 从 Release 下载后 SHA-256 与本地 `app-release.apk` 一致：`d023d6323310deeb32e18c837fadc17a101ac42d8b7537f8ae0907729f2ab618` |
+| CI 首跑 | 93f90ba0 推送触发：contract / host / flutter 三个 job 通过（Host 114、Flutter 146 含 golden）；android job 失败于 `android-actions/setup-android@v3` 的 `sdkmanager "tools"`（cmdline-tools 16.x 已移除该包）。修复：改用 runner 预装 SDK（`/usr/local/lib/android/sdk`）并显式安装 platform 35/36、build-tools 36.0.0、platform-tools、NDK 28.2.13676358、CMake 3.22.1；补 `:core:design:testDebugUnitTest` 与 `PUB_HOSTED_URL` |
+| CI 修复后运行 | ⏳ 待推送 `6e37eb55` 后回填 |
+| arm64 真机验收 | ⚠️ 未验证：当前环境只有 x86_64 AVD，无 arm64 设备；`INSTALL_FAILED_NO_MATCHING_ABIS` 已在 0.2.1 构建时记录，不写成已通过 |
+| 仓库卫生 | ✅ `.git/gc.log` 移除，`git gc --prune=now` 后 unreachable loose objects = 0；tag `v0.2.1`（附注 tag `ff4a366c`）指向 `93f90ba0` |
+
+### 15.2 下一轮路线图（Phase B）
+
+保留既有安全边界：终端/文件/Git 只读、凭据只留 Kotlin/Keystore、不暴露宿主、不引入 MQTT/整机 VPN、不做 iOS。
+
+### 批次 1：客户端日常体验（推荐优先，约 2–3 周）
+
+- `.debug` 独立包名：`dev.dsh.mobile.debug`（`applicationIdSuffix`），核对 FileProvider `${applicationId}.fileprovider`、深链 `dshpair://`、UiPrefs/Keystore 命名与通知 channel；补测试与文档。
+- 终端流式输出：宿主 `spawnTerminal` 输出由 `after` 轮询升级为增量事件/SSE（保留游标兼容），Kotlin/Flutter 订阅，关闭即 kill。
+- 应用内更新：可配置更新源（默认空）+ GitHub Release 清单检查、下载缓存、签名校验、FileProvider 安装；设置页入口（需单独安全评审）。
+- 会话列表：先做客户端增量渲染/归档折叠；宿主 `sessionController.list()` 无非分页，真分页需另立宿主扩展。
+
+### 批次 2：传输与真机可靠性（约 2–4 周）
+
+- WebRTC ICE restart（werift 信令 + Kotlin P2P）：网络变化优先 restart，弱网矩阵（Wi‑Fi↔蜂窝、NAT/CGNAT、后台 30 分钟）、DTLS 指纹校验、隧道背压/长稳耗电。
+- 传输回退矩阵：LAN/Tailscale/Cloudflare/P2P 优先级与失败回退的自动化/真机验证；tailnet 真实账号数据面验收。
+- Cloudflare Access Service Token 端到端注入（Keystore + OkHttp/WS 头）。
+
+### 批次 3：平台化（按需，约 3–6 周）
+
+- 平板双栏（≥840dp 分栏适配）；RTL 与 i18n（抽取中文、gen-l10n，保留 en）；局域网零接触配对（宿主确认 + mDNS，默认关闭，单独安全评审）；推送 relay（可选自建，保留 FGS/SSE 通知）。
+- 性能专项：冷启动、1 小时流、内存、耗电；`minSdk 26` 旧设备与厂商后台策略验证。
+- 发布自动化：CI 产物归档与 release 资产上传（仍不进签名材料）。
+
+**明确不做**：终端/文件/Git 写操作、整机 VPN、MQTT、iOS。
+
+---
 
 ## 附录 A：参考文档
 
@@ -1234,20 +1167,20 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 
 | 项 | 值 |
 |---|---|
-| 原生 Android | 32 个 `.kt` / 5,430 行；模块 `app`、`core:model`、`core:net`、`core:design` |
-| Flutter 测试 | 120/120（模型/bridge/Markdown/待办卡/配对/设置/线路/搜索改名/工作区附件/多电脑/统计终端 Git/玻璃三档/回合轨与工具分型/流式 Markdown 节流/本地搜索与吸顶分区/入场动效/双抽屉/模型选择器/插件页/像素鲸鱼/启动页/布局/10 张 golden） |
-| 宿主测试 | 98/98 |
+| 原生 Android | 55 个 `.kt` / 约 13,990 行；模块 `app`、`core:model`、`core:net`、`core:design`、`core:tailnet`，以及 `tailnet-go`（gomobile AAR） |
+| Flutter 测试 | 146/146，11 张 golden（含插件内容/计划区、语义断言、2x 布局守卫） |
+| 宿主测试 | 114/114 |
 | Design Markdown 单测 | 5/5 |
 | 设备端测试 | 4/4（QR 2 + NSD 2） |
-| APK | debug x86_64 约 141 MB；release arm64 约 60 MB（配置签名时生成正式签名包） |
-| 宿主端点 | 15 条主路径（目标 ≤30） |
+| APK | debug x86_64 约 125 MB；release arm64 64,576,252 B（v2+v3 签名，`app-release.apk`） |
+| 宿主端点 | 契约 44 条路径（核心主路径约 20 条；含工作区只读/终端/插件/插件内容扩展） |
 | 协议 | v2 / `dshpair://v1` / AES-256-GCM / HKDF-SHA256 / HMAC-SHA256 |
 | 开发宿主 | `mobile-dev`，`127.0.0.1:3090` |
 | 局域网宿主 | `DSH_DEV_HOST=192.168.0.101`，已验证直连配对 |
 | 模型 | magpie / `opencode-go/deepseek-v4.1-flash` |
-| 模拟器 | Android 16 `dsh_test`，1080×2400；Wi-Fi `AndroidWifi` |
-| Flutter | 3.50.3 / Dart 3.14.3；9 个 Dart 文件，`flutter_ui/` |
-| Go | 1.27.5，`gateway/`；单测 3/3 |
+| 模拟器 | Android 15/16 x86_64 AVD（`zcode_test`），Wi-Fi `AndroidWifi` |
+| Flutter | 3.50.3 / Dart 3.14.3；23 个 Dart 文件，`flutter_ui/` |
+| Go | 1.27.5；宿主 `gateway/` 已归档；`tailnet-go` 测试 3/3 |
 
 ## 附录 C：Backlog
 
@@ -1261,28 +1194,29 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 - [x] 扫码、LAN 发现、深链
 - [x] Markdown、工具卡、审批/提问、设置
 - [x] 前台服务、通知、点回、断线重连
-- [x] 宿主 89 测试、Design 5、设备端 4
+- [x] 宿主 114 测试、Design 5、core:model/core:net 契约测试、设备端 4
 - [x] Flutter add-to-app + bridge（M2a）
-- [x] Go gateway health/HTTP/SSE/WS 控制通道
-
-### 待办（按优先级）
-
-- [ ] Flutter parity（审批/提问/Markdown/扫码/通知/线路）
-- [x] 多 URL 持久化 + 健康探测 + 线路 UI + 自动选路/失败回退
-- [ ] Go Gateway（HTTP/SSE/WS/health）
-- [ ] Tailscale + Cloudflare 路径
-- [x] WebRTC/Pion PoC（信令/DataChannel/隧道/持久线路/TURN relay-only）
-- [ ] WebRTC 生产化（ICE restart/弱网矩阵/指纹/分片）
-- [x] 附件/图片（内联图片、文件上传收据、历史图片读回）
-- [x] 工作区/模型（列表、新建选工作区、只读文件浏览、模型选择）
-- [x] 排队/steer UI
-- [x] Rich tool cards（子代理/计划/待办仍未 parity）
-- [ ] 会话归档/搜索/分组/无限滚动
-- [ ] 设备审计日志（重命名已完成）
-- [ ] 进程死亡恢复/缺口修复
-- [ ] 性能/无障碍/200% 字体
-- [ ] CI/发布/签名
-- [ ] 推送 relay、多设备、平板、多语言（P2/P3）
+- [x] Flutter parity（审批/提问/Markdown/扫码/通知/线路）；Compose 冻结
+- [x] 多 URL 持久化 + 健康探测 + 线路 UI + 自动选路/失败回退 + 线路模型 `name/transport/source`
+- [x] Go gateway health/HTTP/SSE/WS 控制通道（早期；v4.0 起归档）
+- [x] Node P2P（werift `/rtc/ws`、DataChannel 分片/隧道/持久线路/TURN relay-only）+ `mobile-ingress`
+- [x] Tailscale + Cloudflare 路径（APK 内 `tsnet`；插件 `cloudflared` 快速/命名双档）
+- [x] 附件/图片（内联图片、文件上传收据、工作区文件一次性 receipt、历史图片读回）
+- [x] 工作区/模型（列表、新建选工作区、只读文件浏览/Git/统计/终端、模型选择 seat）
+- [x] 排队/插话 UI（发送模式透传；队列快照/删除未做）
+- [x] Rich tool cards + 右抽屉插件内容六区（交付物/子智能体/共享任务/后台任务/计划与待办/其他）+ 原生 Web 面板
+- [x] 会话置顶/归档/恢复、本地搜索、分组分区（服务端分页/无限滚动未做）
+- [x] 进程死亡恢复、SSE 续传、多页缺口回填与 `resyncRequired` 全量替换
+- [x] 无障碍（TalkBack 合并语义）、200% 字体布局守卫、390dp golden
+- [x] CI（contract/host/flutter/android）、签名、0.2.0/0.2.1 release、许可证/NOTICE
+- [x] 多电脑凭据库与切换
+- [x] 0.2.x 收尾：配对限流/撤销即断流、会话生命周期、计划区、CI、语义/2x
+- [ ] WebRTC 生产化（ICE restart、弱网矩阵、DTLS 指纹校验、背压/长稳）
+- [ ] 设备审计日志
+- [ ] 客户端体验：`.debug` 包名、终端流式输出、应用内更新、列表分页增量
+- [ ] 性能专项、RTL、minSdk 26 设备/厂商后台策略
+- [ ] 发布自动化（Release 资产上传、arm64 真机验收）
+- [ ] 推送 relay、平板、多语言（P2/P3）
 - [ ] 局域网零接触配对（后置）
 
 ## 附录 D：术语

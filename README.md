@@ -104,7 +104,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n dev.dsh.mobile/.FlutterMainActivity
 ```
 
-`tools/build-android.sh` 会带上 `-PskipDependencyChecks=true`：Flutter 3.50 的 Gradle 插件要求 Gradle 9.3/AGP 9.1，而工程当前是 Gradle 8.13/AGP 8.7.3，绕过的是版本门禁而不是实际构建。
+`tools/build-android.sh` 会带上 `-PskipDependencyChecks=true`：Flutter 3.50 的 Gradle 插件要求 Gradle 9.3.1 / AGP 9.1.1 / Kotlin 2.4.10，而工程当前是 Gradle 8.13 / AGP 8.7.3 / Kotlin 2.0.21，绕过的是版本门禁而不是实际构建。
 
 > 不要卸载应用：设备凭据在 Android Keystore 中，卸载/清数据会丢失配对。Debug 与 Release 共用 `dev.dsh.mobile` 但签名不同，不能互相覆盖安装。
 

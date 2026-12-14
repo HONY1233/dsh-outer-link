@@ -20,14 +20,16 @@ DSH Host 内的移动网关：对原生 Android 客户端提供版本化的 REST
 | POST | `{basePath}/pair/claim` | 匿名（一次性票据） | 解封配对请求，签发设备凭据 |
 | GET | `{basePath}/devices` | 设备（≥ operator） | 列出已配对设备 |
 | PATCH | `{basePath}/devices/{id}` | 设备（自己改名 ≥ operator；改作用域/改他人 ≥ admin） | 改名或调整作用域 |
-| DELETE | `{basePath}/devices/{id}` | 设备（自己 ≥ operator；他人 ≥ admin） | 撤销设备，凭据立即失效 |
-| GET | `{basePath}/sessions` | 设备（≥ viewer） | 会话列表；标题取自 Host 投影 |
+| DELETE | `{basePath}/devices/{id}` | 设备（自己 ≥ operator；他人 ≥ admin） | 撤销设备，凭据立即失效并断开该设备的 SSE |
+| GET | `{basePath}/sessions` | 设备（≥ viewer） | 会话列表（行带 `pinned`/`archived`）；`?archived=true` 只列已归档；标题取自 Host 投影 |
 | POST | `{basePath}/sessions` | 设备（= admin） | 新建会话；`workspaceId` / `cwd` 二选一，缺省用 Host 默认目录 |
 | GET | `{basePath}/sessions/search?q=` | 设备（≥ viewer） | 消息正文检索；宿主未开启索引时回 503，不伪造空结果 |
 | GET | `{basePath}/sessions/{id}` | 设备（≥ viewer） | 会话摘要与当前水位 |
-| GET | `{basePath}/sessions/{id}/messages` | 设备（≥ viewer） | 消息分页；`before` / `after` / `limit` |
-| GET | `{basePath}/sessions/{id}/stream` | 设备（≥ viewer） | SSE：baseline + 文本增量 + 落定消息 + 回合边界 + 心跳 |
+| GET | `{basePath}/sessions/{id}/messages` | 设备（≥ viewer） | 消息分页；`before` / `after` / `limit`；`after` 从尾部向前多页回填并带 `resyncRequired` |
+| GET | `{basePath}/sessions/{id}/stream` | 设备（≥ viewer） | SSE：baseline（含 `resumeFrom`）+ 文本增量 + 落定消息 + 回合边界 + 心跳；接受 `?after=` / `Last-Event-ID` |
 | POST | `{basePath}/sessions/{id}/rename` | 设备（≥ operator） | 改名；回传宿主导航化后的标题与 `seq` |
+| POST | `{basePath}/sessions/{id}/pin` | 设备（≥ operator） | 置顶/取消置顶（`{pinned}`，走宿主 workspaceRegistry） |
+| POST | `{basePath}/sessions/{id}/archive` | 设备（≥ operator） | 归档/恢复（`{archived}`；运行中 409 `session-active`，已归档不可置顶 409 `session-archived`） |
 | POST | `{basePath}/sessions/{id}/stop` | 设备（≥ operator） | `/cancel` 的别名，额外回 `accepted` |
 | GET | `{basePath}/sessions/{id}/models` | 设备（≥ viewer） | 模型目录 + 本会话当前模型；0.2.3 宿主经 `typertGateway` 读取 |
 | POST | `{basePath}/sessions/{id}/model` | 设备（≥ operator） | 只改本会话的模型选择 |
@@ -71,7 +73,7 @@ DSH Host 内的移动网关：对原生 Android 客户端提供版本化的 REST
 | `basePath` | `/api/mobile/v2` | 挂载点，必须 `/` 开头且无尾斜杠 |
 | `instanceId` | 每进程随机 8 位 | 宿主实例号；**生产必须配置**，否则重启即变 |
 | `instanceName` | 空 | 展示给手机的宿主名；空则不出现 |
-| `features` | `sessions, stream, prompt, cancel, approvals, questions, tools, create, rename, search, models, workspaces, files, attachments, stats, git, terminal, plugins, pluginContent` | 实际实现的能力名，必须是契约枚举内的字符串 |
+| `features` | `sessions, stream, prompt, cancel, approvals, questions, tools, create, rename, search, models, workspaces, files, attachments, stats, git, terminal, plugins, pluginContent, sessionLifecycle` | 实际实现的能力名，必须是契约枚举内的字符串 |
 | `limits.messagePage` | 50 | 单页消息上限 |
 | `limits.attachmentBytes` | 26214400 | 附件上限 |
 | `limits.eventBatch` | 200 | 单批事件上限 |
@@ -204,7 +206,7 @@ Cloudflare 命名隧道的 ingress 指向 `http://127.0.0.1:51887`；tailnet 场
 
 ```sh
 cd host-plugin
-pnpm test          # 等价于 node --test test/*.test.js
+npm ci && npm test  # 等价于 node --test test/*.test.js
 ```
 
 插件为纯 ESM、无构建步骤：DSH Loader 直接 import `src/index.js`。注册一律通过 `ctx.effect()`，随插件 fiber 卸载。
@@ -326,5 +328,5 @@ Host 的审批与提问都是 Cordis waterfall，没有「按 id 作答」的接
 - 配对按来源地址 + 实例限流（20 次/分钟，`429 rate-limited`）；LAN 零接触与设置页二维码尚未实现，当前用 `tools/pair.mjs` 签发。
 - 网关没有事件日志：流只回显 `resumeFrom`，不重放持久帧；重连缺口由 `/messages?after=` 从尾部回填（最多 10 页），无法证明连续时返回 `resyncRequired`。
 - 工具卡展示结果文本与 `meta`，但没有实时的 stdout/stderr 增量（Host 没有对应的持久事件）；终端/ diff 的专用渲染由 App 根据 `meta.kind` 与 `output` 决定。
-- 计划、待办、目标等其它卡片尚未进入历史投影；`assistant/attempt` 与失败重试不单独出卡。
+- 计划与待办在右抽屉通过 `plugin-content` 的 `plan` 区读取 `todos`/`plan` 投影；完整计划编辑/时间线面板未做；`assistant/attempt` 与失败重试不单独出卡。
 - SSE 的 `assistant/chunk` 与四类交互帧复用当前水位 `seq`，按 `PROTOCOL.md` §2 不参与去重。

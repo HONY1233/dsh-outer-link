@@ -97,10 +97,10 @@ flutter analyze
 flutter test
 ```
 
-当前基线：**135 个测试**，11 张 golden：
+当前基线：**146 个测试**，11 张 golden：
 
 - `pair.png`、`sessions.png`、`sessions_left_drawer.png`、`plugins.png`
-- `conversation.png`、`conversation_left_drawer.png`、`conversation_right_drawer.png`
+- `conversation.png`、`conversation_left_drawer.png`、`conversation_right_drawer.png`、`conversation_plugin_content.png`
 - `pixel_whale.png`、`splash.png`、`settings.png`
 
 布局测试覆盖 390×844 @2x 与 320×640，包括左抽屉、对话右抽屉、插件内容、模型选择、审批/提问、统计与终端；抽屉行为测试在 `test/drawers_test.dart`，模型选择在 `test/model_picker_test.dart`，插件页在 `test/plugins_test.dart`，排队/插话在 `test/session_extras_test.dart`，像素鲸鱼在 `test/pixel_whale_test.dart`，启动页在 `test/splash_test.dart`，插件内容在 `test/plugin_content_test.dart`，Web 面板入口在 `test/drawers_test.dart`，无障碍语义在 `test/semantics_test.dart`。

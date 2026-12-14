@@ -27,7 +27,7 @@ DSH APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 发布 ABI | `arm64-v8a` |
 | Debug 默认 ABI | `x86_64`（模拟器）；真机用 `-PdshDebugAbi=arm64-v8a` |
 
-当前工作区实测体积：Debug 约 141 MB（x86_64），Release 上次构建约 60 MB（arm64）。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
+当前工作区实测体积：Debug 约 125 MB（x86_64），Release 0.2.1 为 64,576,252 B（约 61.6 MB，arm64）。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
 
 ## 2. APK 分层
 
@@ -54,7 +54,7 @@ APK 内的关键大件：Flutter 引擎（`libflutter.so`）、AOT 代码（`lib
 
 - 根导航是状态驱动：splash → 配对 → 会话列表 ↔ 对话；对话不是 Navigator route。
 - 左右抽屉只挂在 `SessionsScreen` 和 `ConversationScreen` 两个根 Scaffold 上；设置、工作区、终端、Git Diff 等 pushed routes 保留返回箭头。
-- 左抽屉 = 品牌头 + 当前电脑卡 + 新建会话（admin）+ 全局面板（插件/自动化任务占位）+ 工作区过滤 + 底部设置；右抽屉（仅对话页）= 当前会话环境 + 工具（文件/终端/变更/统计）。
+- 左抽屉 = 品牌头 + 当前电脑卡 + 新建会话（admin）+ 全局面板（插件/自动化任务占位）+ 工作区过滤 + 底部设置；右抽屉（仅对话页）= 当前会话环境 + 插件内容六区（交付物/子智能体/共享任务/后台任务/计划与待办/其他插件数据）+ 工具（文件/终端/变更/统计）+ 电脑 Web 面板（宿主配置后）。
 - 模型选择在输入区右侧 seat，两级 Sheet（模型/推理等级）；会话操作在 AppBar `⋮`；列表页无右抽屉、无 FAB。
 - 系统返回键：抽屉打开时先关抽屉；对话页再按一次才回会话列表。实现见 `drawers.dart` 与两个根页面的 `PopScope`。
 - 边缘滑动打开抽屉被关闭，避免与 Android 返回手势竞争；入口是显式按钮。
@@ -300,7 +300,7 @@ npm test
 ### 构建与包体
 
 - [ ] `flutter analyze` 无问题，`flutter test` 全绿
-- [ ] `:app:testDebugUnitTest`、`:app:lintDebug`、`core:net` 单测通过
+- [ ] `:app:testDebugUnitTest`、`:app:lintDebug`、`core:net`、`core:model` 单测通过（`-PskipDependencyChecks=true`）
 - [ ] `host-plugin` 的 `npm test` 通过
 - [ ] versionName/versionCode 已递增
 - [ ] Release 使用正式签名，未使用 debug/unsigned 包代替验收
@@ -323,20 +323,21 @@ npm test
 
 ### 核心界面
 
-- [ ] 会话列表：搜索、刷新、主机切换、长按重命名；无 FAB、无右抽屉
+- [ ] 会话列表：搜索、刷新、主机切换、长按重命名/置顶/归档；置顶/运行中/最近/更早/已归档分区；无 FAB、无右抽屉
 - [ ] 左抽屉：新建会话（admin）、插件页、自动化任务占位、工作区过滤、底部设置/版本/状态
-- [ ] 对话：历史、发送、流式 Markdown、工具卡、审批/提问
+- [ ] 对话：历史、发送、流式 Markdown、工具卡、审批/提问；断线重连显示“重连中”，补缺口显示“补缺口中”
 - [ ] 输入框下方显示上下文/token/回合用量；点击展开明细；打开会话和回合结束后刷新，失败可重试
 - [ ] `+` 菜单包含图片、文件、电脑工作区文件；工作区选文件后出现附件 chip，发送后进入 prompt
 - [ ] 输入区模型 seat 显示模型名/档位；两级 Sheet 可搜索、切模型、切档位；超时可重试
 - [ ] 运行中且有草稿显示“排队/插话”，发送按当前模式提交
 - [ ] 空白会话背景显示桌面端像素鲸鱼，自动播放一次，点击空白重播；有消息后消失
-- [ ] 右抽屉：环境（目录/分支/变更）与工具（文件/终端/变更/统计）
+- [ ] 右抽屉：环境（目录/分支/变更）、插件内容六区（空区隐藏、5 行折叠、单区重试、计划与待办状态）、工具（文件/终端/变更/统计）
 - [ ] AppBar `⋮`：重命名、统计、终端（admin）、停止（running）、结束会话
 - [ ] 插件页：admin 可确认后开关；非 admin 只读；受保护条目显示“电脑端管理”
 - [ ] 抽屉打开时系统返回只关抽屉；再次返回才离开当前页
 - [ ] 工作区、Git、diff、终端（admin）可用
-- [ ] 320dp 与 2x 字体无 RenderFlex/裁切
+- [ ] 320dp 与 2x 字体无 RenderFlex/裁切（含插件内容、模型选择、审批/提问、统计、终端）
+- [ ] TalkBack：抽屉项、会话卡、设置开关、插件开关具名并朗读开关状态
 
 ### 网络与后台
 
@@ -344,6 +345,19 @@ npm test
 - [ ] P2P、tsnet、Cloudflare 中至少验证本次改动涉及的路径
 - [ ] 后台通知、审批动作、会话恢复符合改动范围
 - [ ] 未验证项在发布记录中明确列出，不写成“已通过”
+
+### 0.2.1 验收记录（2026-12-15）
+
+| 项 | 结果 |
+|---|---|
+| 构建门禁 | ✅ `contract/validate.py`、宿主 114/114、`flutter analyze` 0 issue / 146 测试、Gradle 单测 + lint 通过 |
+| 包体与签名 | ✅ 64,576,252 B，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `d023d6323310deeb32e18c837fadc17a101ac42d8b7537f8ae0907729f2ab618`，`zipalign -c 4` 通过 |
+| 资源/元数据 | ✅ `assets/legal/` 与像素鲸鱼图集存在；`aapt2 dump badging` 版本 `0.2.1 (3)` |
+| 模拟器（x86_64 AVD，Android 15） | ✅ debug x86_64 安装、启动到配对页；置顶/取消置顶/归档/恢复在设备端验证并核对宿主 `workspace.json`；断线修复条、Plugins 开关、抽屉与 `⋮` 等由测试/前序同代码线验证 |
+| TalkBack / 200% 字体 | ✅ `semantics_test.dart` 4 例与 `layout_test.dart` 2x 用例通过；未做真人 TalkBack 全程走查 |
+| arm64 真机 / release 装机 | ⚠️ 未验证：本机只有 x86_64 AVD，arm64 release 报 `INSTALL_FAILED_NO_MATCHING_ABIS`；待真机补验 |
+| CI | ⚠️ 首跑结果记录在方案 §15（工作流首次推送后补） |
+| GitHub Release 资产 | ⚠️ 待发布后下载校验 SHA-256，结果记录在方案 §15 |
 
 ## 10. 已知限制
 
@@ -358,7 +372,7 @@ npm test
 - **P2P 未做 ICE restart/弱网矩阵**：网络切换会重建隧道，期间可能短暂回退直连。
 - **tsnet 不支持 MagicDNS**：只对 `100.64.0.0/10` 等地址走 SOCKS5。
 - **minSdk 26**：理论支持 Android 8+，当前主要在 Android 16 模拟器/真机验证；旧 WebView/厂商后台策略未覆盖。
-- **Release 历史尚短**：当前源码 `0.1.0 (1)`，发布记录必须自行维护，不能依赖应用商店。
+- **Release 历史尚短**：当前源码 `0.2.1 (3)`，发布记录必须自行维护，不能依赖应用商店。
 
 ## 11. 故障排查
 
