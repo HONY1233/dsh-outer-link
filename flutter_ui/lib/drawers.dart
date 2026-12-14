@@ -182,69 +182,76 @@ class DshDrawerItem extends StatelessWidget {
         : selected
         ? DshColors.primary
         : DshColors.text;
-    return Semantics(
-      button: onTap != null,
-      selected: selected,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          borderRadius: BorderRadius.circular(14),
-          child: AnimatedContainer(
-            duration: DshMotion.fast,
-            curve: Curves.easeOutCubic,
-            constraints: const BoxConstraints(minHeight: 48),
-            margin: const EdgeInsets.symmetric(vertical: 1),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: selected
-                  ? DshColors.primary.withValues(alpha: 0.12)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(14),
-              border: selected
-                  ? Border.all(color: DshColors.primary.withValues(alpha: 0.22))
-                  : null,
-            ),
-            child: Row(
-              children: [
-                Icon(icon, size: 20, color: foreground),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: foreground,
-                          fontSize: 14,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          height: 1.25,
-                        ),
-                      ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 2),
+    return MergeSemantics(
+      child: Semantics(
+        button: onTap != null,
+        selected: selected,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            borderRadius: BorderRadius.circular(14),
+            child: AnimatedContainer(
+              duration: DshMotion.fast,
+              curve: Curves.easeOutCubic,
+              constraints: const BoxConstraints(minHeight: 48),
+              margin: const EdgeInsets.symmetric(vertical: 1),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: selected
+                    ? DshColors.primary.withValues(alpha: 0.12)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+                border: selected
+                    ? Border.all(
+                        color: DshColors.primary.withValues(alpha: 0.22),
+                      )
+                    : null,
+              ),
+              child: Row(
+                children: [
+                  Icon(icon, size: 20, color: foreground),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          subtitle!,
+                          label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: DshColors.textMuted,
-                            fontSize: 11,
-                            height: 1.2,
+                          style: TextStyle(
+                            color: foreground,
+                            fontSize: 14,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            height: 1.25,
                           ),
                         ),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: DshColors.textMuted,
+                              fontSize: 11,
+                              height: 1.2,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-              ],
+                  if (trailing != null) ...[
+                    const SizedBox(width: 8),
+                    trailing!,
+                  ],
+                ],
+              ),
             ),
           ),
         ),
@@ -282,64 +289,66 @@ class DshDrawerHostCard extends StatelessWidget {
       level: DshGlassLevel.g2,
       radius: 16,
       padding: const EdgeInsets.all(12),
-      child: Semantics(
-        button: onTap != null,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.computer,
-                    size: 18,
-                    color: DshColors.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+      child: MergeSemantics(
+        child: Semantics(
+          button: onTap != null,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.computer,
+                      size: 18,
+                      color: DshColors.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  StatusDot(online: online, color: statusColor),
-                ],
-              ),
-              const SizedBox(height: 7),
-              Text(
-                origin,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: DshColors.textMuted,
-                  fontSize: 11,
+                    const SizedBox(width: 6),
+                    StatusDot(online: online, color: statusColor),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  DshStatusPill(
-                    label: statusText,
-                    color: statusColor,
-                    icon: running ? Icons.bolt : null,
+                const SizedBox(height: 7),
+                Text(
+                  origin,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: DshColors.textMuted,
+                    fontSize: 11,
                   ),
-                  DshStatusPill(
-                    label: scopeLabel(state.myScope),
-                    color: DshColors.primary,
-                  ),
-                ],
-              ),
-            ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    DshStatusPill(
+                      label: statusText,
+                      color: statusColor,
+                      icon: running ? Icons.bolt : null,
+                    ),
+                    DshStatusPill(
+                      label: scopeLabel(state.myScope),
+                      color: DshColors.primary,
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -158,8 +158,8 @@ class _PairScreenState extends State<PairScreen> {
                       ),
                     ),
                     const SizedBox(height: 28),
-                    SizedBox(
-                      height: 52,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 52),
                       child: FilledButton.icon(
                         onPressed: busy ? null : _scan,
                         icon: _scanning
@@ -224,8 +224,8 @@ class _PairScreenState extends State<PairScreen> {
                       ErrorBanner(_localError),
                     ],
                     const SizedBox(height: 20),
-                    SizedBox(
-                      height: 52,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 52),
                       child: FilledButton(
                         onPressed: state.pairing ? null : _pair,
                         child: state.pairing

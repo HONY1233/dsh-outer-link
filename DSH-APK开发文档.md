@@ -242,7 +242,7 @@ flutter analyze
 flutter test
 ```
 
-当前基线：**140 个测试全部通过**；golden 共 11 张：`pair`、`sessions`、`sessions_left_drawer`、`plugins`、`conversation`、`conversation_left_drawer`、`conversation_right_drawer`、`conversation_plugin_content`、`pixel_whale`、`splash`、`settings`。布局测试覆盖 390×844 @2x 和 320×640，包括左抽屉与对话右抽屉。新增覆盖：输入区模型 seat 与两级选择器（搜索/档位/异步目录/键盘上移/超时重试）、排队/插话、插件页（列表/开关/非 admin/不可用/失败）、左抽屉新结构、右抽屉环境与工具、AppBar `⋮`、空白会话像素鲸鱼（图集绘制/非空移除/reduced-motion）、启动页（循环鲸鱼/连接态/桥接失败重试）、右抽屉插件内容（六区计数/空区隐藏/5 行折叠/单区重试/后台输出与两击停止/子智能体打开/JSON 查看器/交付物预览/计划与待办状态）、会话置顶与归档/恢复、断线缺口修复条、Web 面板入口 gating。
+当前基线：**146 个测试全部通过**；golden 共 11 张：`pair`、`sessions`、`sessions_left_drawer`、`plugins`、`conversation`、`conversation_left_drawer`、`conversation_right_drawer`、`conversation_plugin_content`、`pixel_whale`、`splash`、`settings`。布局测试覆盖 390×844 @2x 和 320×640，包括左抽屉、对话右抽屉、插件内容、模型选择、审批/提问、统计与终端。新增覆盖：输入区模型 seat 与两级选择器（搜索/档位/异步目录/键盘上移/超时重试）、排队/插话、插件页（列表/开关/非 admin/不可用/失败）、左抽屉新结构、右抽屉环境与工具、AppBar `⋮`、空白会话像素鲸鱼（图集绘制/非空移除/reduced-motion）、启动页（循环鲸鱼/连接态/桥接失败重试）、右抽屉插件内容（六区计数/空区隐藏/5 行折叠/单区重试/后台输出与两击停止/子智能体打开/JSON 查看器/交付物预览/计划与待办状态）、会话置顶与归档/恢复、断线缺口修复条、Web 面板入口 gating、TalkBack 合并语义（开关行/会话卡/抽屉项/插件开关）。
 
 视觉改动后重新生成基准图，并人工检查：
 

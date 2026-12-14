@@ -212,7 +212,10 @@ class _SessionsScreenState extends State<SessionsScreen> {
         );
       case 'archive':
         await _lifecycle(
-          () => widget.bridge.archiveSession(session.sessionId, !session.archived),
+          () => widget.bridge.archiveSession(
+            session.sessionId,
+            !session.archived,
+          ),
           session.archived ? '已恢复会话' : '已归档',
         );
     }
@@ -243,7 +246,9 @@ class _SessionsScreenState extends State<SessionsScreen> {
     final queryActive = _searching && query.isNotEmpty;
     final visibleSessions = _applyWorkspaceFilter(
       state,
-      queryActive ? state.sessions.where(_matchesQuery).toList() : state.sessions,
+      queryActive
+          ? state.sessions.where(_matchesQuery).toList()
+          : state.sessions,
     );
 
     final pinned = visibleSessions.where((s) => s.pinned).toList();
@@ -557,8 +562,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
           },
           drawer: DshLeftDrawer(
             state: state,
-            onNewSession: () =>
-                startNewSession(context, widget.bridge, state),
+            onNewSession: () => startNewSession(context, widget.bridge, state),
             onOpenPlugins: _openPlugins,
             onOpenWorkspace: _openWorkspace,
             onOpenSettings: _openSettings,
@@ -603,12 +607,17 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 
   Widget _sectionHeader(String title, int count, {Widget? trailing}) {
+    // Pinned slivers need a bounded extent; grow it with the user's font scale
+    // so a 200% header cannot clip its title or trailing label.
+    final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+    final extent = 46.0 + (scale.clamp(1.0, 2.0) - 1) * 20;
     return SliverPersistentHeader(
       pinned: true,
       delegate: _SectionHeaderDelegate(
         title: title,
         count: count,
         trailing: trailing,
+        extent: extent,
       ),
     );
   }
@@ -725,18 +734,20 @@ class _SectionHeaderDelegate extends SliverPersistentHeaderDelegate {
   const _SectionHeaderDelegate({
     required this.title,
     required this.count,
+    required this.extent,
     this.trailing,
   });
 
   final String title;
   final int count;
+  final double extent;
   final Widget? trailing;
 
   @override
-  double get minExtent => 46;
+  double get minExtent => extent;
 
   @override
-  double get maxExtent => 46;
+  double get maxExtent => extent;
 
   @override
   Widget build(
@@ -765,6 +776,7 @@ class _SectionHeaderDelegate extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(covariant _SectionHeaderDelegate oldDelegate) =>
       oldDelegate.title != title ||
       oldDelegate.count != count ||
+      oldDelegate.extent != extent ||
       oldDelegate.trailing != trailing;
 }
 
@@ -776,15 +788,20 @@ class _ActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: SizedBox(
-        width: double.infinity,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          child: Text(
-            label,
-            style: const TextStyle(color: DshColors.text, fontSize: 15),
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: double.infinity,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+              child: Text(
+                label,
+                style: const TextStyle(color: DshColors.text, fontSize: 15),
+              ),
+            ),
           ),
         ),
       ),
@@ -807,102 +824,104 @@ class _SessionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final running = session.running;
     final cwd = session.cwd?.trim() ?? '';
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onActions,
-        borderRadius: BorderRadius.circular(DshRadius.card),
-        child: DshGlass(
-          padding: const EdgeInsets.all(DshSpace.cardInset),
-          color: running ? DshColors.success.withValues(alpha: 0.05) : null,
-          borderColor: running
-              ? DshColors.success.withValues(alpha: 0.28)
-              : null,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: running
-                        ? DshColors.success
-                        : DshColors.textMuted.withValues(alpha: 0.5),
-                    shape: BoxShape.circle,
+    return MergeSemantics(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onActions,
+          borderRadius: BorderRadius.circular(DshRadius.card),
+          child: DshGlass(
+            padding: const EdgeInsets.all(DshSpace.cardInset),
+            color: running ? DshColors.success.withValues(alpha: 0.05) : null,
+            borderColor: running
+                ? DshColors.success.withValues(alpha: 0.28)
+                : null,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: running
+                          ? DshColors.success
+                          : DshColors.textMuted.withValues(alpha: 0.5),
+                      shape: BoxShape.circle,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      session.displayTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        height: 1.35,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        session.displayTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                          height: 1.35,
+                        ),
                       ),
-                    ),
-                    if (cwd.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.folder_outlined,
-                            size: 13,
-                            color: DshColors.textMuted,
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              cwd,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: DshColors.textMuted,
-                                fontSize: 11,
+                      if (cwd.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.folder_outlined,
+                              size: 13,
+                              color: DshColors.textMuted,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                cwd,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: DshColors.textMuted,
+                                  fontSize: 11,
+                                ),
                               ),
                             ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Text(
+                            relativeTime(session.updatedAt),
+                            style: const TextStyle(
+                              color: DshColors.textMuted,
+                              fontSize: 11,
+                            ),
+                          ),
+                          const Spacer(),
+                          if (running) ...[
+                            const DshStatusPill(
+                              label: '运行中',
+                              color: DshColors.success,
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          const Icon(
+                            Icons.chevron_right,
+                            size: 18,
+                            color: DshColors.textMuted,
                           ),
                         ],
                       ),
                     ],
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Text(
-                          relativeTime(session.updatedAt),
-                          style: const TextStyle(
-                            color: DshColors.textMuted,
-                            fontSize: 11,
-                          ),
-                        ),
-                        const Spacer(),
-                        if (running) ...[
-                          const DshStatusPill(
-                            label: '运行中',
-                            color: DshColors.success,
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        const Icon(
-                          Icons.chevron_right,
-                          size: 18,
-                          color: DshColors.textMuted,
-                        ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

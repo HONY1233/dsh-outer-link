@@ -796,10 +796,10 @@ data class Line(
 | 动效 | 160ms `cubic-bezier(0.4,0,0.2,1)`；reduce motion 置 0 |
 | 触控 | ≥48dp 热区；无 hover-only 操作 |
 | 输入 | ≥16sp；不自动聚焦/弹键盘；`imePadding` |
-| 布局 | 390dp 首要验收；正文最大 720dp；200% 字体不裁切 |
+| 布局 | 390dp 首要验收；正文最大 720dp；200% 字体不裁切（`layout_test.dart` 覆盖插件内容/模型选择/审批提问/统计/终端） |
 | Markdown | 标题/粗斜体/行内代码/围栏代码/列表/任务列表/引用/表格/链接/实体；代码块复制；>200 行折叠 |
 | 错误/审批 | 不折叠；审批命令完整；危险操作二次确认 |
-| 无障碍 | 图标 contentDescription、TalkBack 顺序、RTL |
+| 无障碍 | 图标 contentDescription、TalkBack 顺序、RTL；开关/会话卡/抽屉项/插件开关合并语义，`semantics_test.dart` 断言 label 与 role |
 
 Flutter 实现建议：
 
@@ -1151,7 +1151,7 @@ go build -o /tmp/dsh-gateway .
 | M2 Flutter parity + 传输基础 | Flutter UI、bridge、多 URL、Tailscale/Cloudflare | ⬜ | 6–8 周 |
 | M3 P2P | Tailscale 1 周 + WebRTC PoC 2 周 + 生产 4–6 周 | ⬜ | 8–12 周 |
 | M4 P1 完整性 | 附件、工作区/模型、排队、rich tools、列表、审计 | ⬜ | 4–6 周 |
-| M5 硬化/发布 | 进程恢复、性能、无障碍、CI/签名 | ⬜ | 2–3 周 |
+| M5 硬化/发布 | 进程恢复、性能、无障碍、CI/签名 | 🚧 无障碍/CI/签名已落地；性能与 RTL 未专项 | 2–3 周 |
 
 单人总计约 **20–29 周**；两人并行（Flutter 与 Go/P2P 分轨）约 **14–18 周**。  
 Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flutter parity。
@@ -1210,7 +1210,8 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 
 | v5.12 | 2026-12-14 | 会话右抽屉插件内容：宿主 `GET /v2/sessions/{id}/plugin-content` 聚合交付物/子智能体/共享任务/后台任务 + 未适配插件的 projection/`plugin:*` 原始数据回退（脱敏、限长、每区独立失败）；jobs 输出增量（`readAt`，不推进游标）与归属校验停止、交付物白名单/符号链接/25MB 限制；Kotlin/Flutter 模型、桥接、子会话父栈、只读输入区、FileProvider 系统打开；右抽屉五区 UI（计数、5 行折叠、JSON 查看器、预览 Sheet）与 `conversation_plugin_content` golden；原生硬化 WebView（同源导航、无 JS bridge、退出清会话）仅在宿主配置 `webUi.url` 时出现；宿主 104/104、Flutter 132/132、11 张 golden、Kotlin 单测通过 |
 | v5.13 | 2026-12-14 | 发布 0.2.0：`versionCode 2` / `versionName 0.2.0`；release 62 MB、仅 `arm64-v8a`、v2+v3 签名（证书 SHA-256 `9fe8eb77…`）、`zipalign -c 4` 通过、APK SHA-256 `c238b840…d106bd`；源码地址经 `DSH_SOURCE_URL` 注入并在“关于”页显示；包内含 `assets/legal/` 与像素鲸鱼资源；模拟器验收：卸载 debug → 装 release → 重配对 → 冷启动回到上次会话 → `install -r` 后配对/会话保留；设置→关于显示 `0.2.0 (2)` |
-| v5.14 | 2026-12-14 | 可靠性与功能对齐：宿主 `messages?after=` 多页回填（≤10×200，按原始 record seq 判连续性、未覆盖才 `resyncRequired`），SSE 接受 `?after`/`Last-Event-ID` 并在 baseline 返回 `resumeFrom`；设备撤销即断流，配对按来源 60s/20 次限流（429 `rate-limited`）；客户端水位去重、缺口修复状态（`repairing/repairFromSeq/repairTargetSeq` + 修复条）、35s 心跳看门狗、`session/resync-required`/`tool/update` 事件；会话置顶/归档（宿主 workspaceRegistry、`/pin`/`/archive`、列表分区与恢复，宿主无分页故客户端分区）；右抽屉新增“计划与待办”区（`todos`/`plan` 投影，六区）；契约 `sessionLifecycle` feature、pin/archive schema、`PluginPlan`；宿主 114/114、Flutter 140/140、11 张 golden、Kotlin 单测通过 |
+| v5.14 | 2026-12-14 | 可靠性与功能对齐：宿主 `messages?after=` 多页回填（≤10×200，按原始 record seq 判连续性、未覆盖才 `resyncRequired`），SSE 接受 `?after`/`Last-Event-ID` 并在 baseline 返回 `resumeFrom`；设备撤销即断流，配对按来源 60s/20 次限流（429 `rate-limited`）；客户端水位去重、缺口修复状态（`repairing/repairFromSeq/repairTargetSeq` + 修复条）、35s 心跳看门狗、`session/resync-required`/`tool/update` 事件；会话置顶/归档（宿主 workspaceRegistry、`/pin`/`/archive`、列表分区与恢复，宿主无分页故客户端分区）；右抽屉新增“计划与待办”区（`todos`/`plan` 投影，六区）；契约 `sessionLifecycle` feature、pin/archive schema、`PluginPlan`；宿主 114/114、Flutter 146/146、11 张 golden、Kotlin 单测通过 |
+| v5.15 | 2026-12-14 | 工程质量：新增 `.github/workflows/ci.yml`（契约夹具、宿主 `npm test`、`flutter analyze/test`、Android 单测/lint，JDK 21 + `-PskipDependencyChecks=true`，release 签名不进 CI）；无障碍合并语义（设置开关行、插件开关卡、会话卡、抽屉项/主机卡、底部动作行），补 workspace 返回按钮 tooltip；200% 字体把发送模式 chip、配对按钮改为最小高度，分区头随字体缩放，统计值列可换行；新增 `semantics_test.dart`（4 例）并扩展 `layout_test.dart` 到插件内容/模型选择/审批提问/统计/终端；Flutter 146/146、宿主 114/114、11 张 golden |
 
 ## 附录 A：参考文档
 

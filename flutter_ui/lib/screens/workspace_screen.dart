@@ -107,6 +107,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     : '工作区',
               ),
               leading: IconButton(
+                tooltip: browser.open ? '返回上一级' : '关闭',
                 icon: Icon(
                   browser.open ? Icons.arrow_back : Icons.close,
                   size: 22,

@@ -383,7 +383,10 @@ class _ConversationScreenState extends State<ConversationScreen> {
     widget.bridge.loadPluginContent();
     _pluginPoll?.cancel();
     _pluginTicks = 0;
-    _pluginPoll = Timer.periodic(const Duration(seconds: 1), (_) => _pollTick());
+    _pluginPoll = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _pollTick(),
+    );
   }
 
   void _stopPluginPolling() {
@@ -493,7 +496,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
         break;
       }
     }
-    final gitReady = workspace != null && _gitLoadedFor == workspace.workspaceId;
+    final gitReady =
+        workspace != null && _gitLoadedFor == workspace.workspaceId;
     final summary = gitReady ? state.git.summary : null;
     final counts = summary?.counts;
     final branch = summary?.branch ?? '—';
@@ -804,31 +808,17 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   }
                 },
                 itemBuilder: (_) => [
-                  const PopupMenuItem(
-                    value: 'rename',
-                    child: Text('重命名会话'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'stats',
-                    child: Text('会话统计'),
-                  ),
+                  const PopupMenuItem(value: 'rename', child: Text('重命名会话')),
+                  const PopupMenuItem(value: 'stats', child: Text('会话统计')),
                   PopupMenuItem(
                     value: 'terminal',
                     enabled: widget.state.isAdmin,
-                    child: Text(
-                      widget.state.isAdmin ? '终端' : '终端（需要 admin）',
-                    ),
+                    child: Text(widget.state.isAdmin ? '终端' : '终端（需要 admin）'),
                   ),
                   if (conversation.running)
-                    const PopupMenuItem(
-                      value: 'stop',
-                      child: Text('停止生成'),
-                    ),
+                    const PopupMenuItem(value: 'stop', child: Text('停止生成')),
                   const PopupMenuDivider(),
-                  const PopupMenuItem(
-                    value: 'close',
-                    child: Text('结束会话'),
-                  ),
+                  const PopupMenuItem(value: 'close', child: Text('结束会话')),
                 ],
               ),
             ],
@@ -897,38 +887,38 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 _ReadOnlyNotice(mode: conversation.subagentMode)
               else
                 _Composer(
-                controller: _input,
-                running: conversation.running,
-                connected: conversation.connected,
-                onSend: _send,
-                onCancel: widget.bridge.cancel,
-                onAttach: _showAttachMenu,
-                draftImages: conversation.draftImages,
-                draftFiles: conversation.draftFiles,
-                uploading: conversation.uploading,
-                uploadError: conversation.uploadError,
-                onRemoveImage: widget.bridge.removeDraftImage,
-                onRemoveFile: widget.bridge.removeDraftFile,
-                onClearUploadError: widget.bridge.clearUploadError,
-                stats: conversation.stats,
-                statsLoading: conversation.statsLoading,
-                statsError: conversation.statsError,
-                onRetryStats: _refreshStats,
-                modelLabel: modelLabel,
-                onModelTap: _openModelPicker,
-                modelsLoading: conversation.modelsLoading,
-                selectingModel: conversation.selectingModel,
-                sendMode: _sendMode,
-                onToggleSendMode: () => setState(
-                  () => _sendMode = _sendMode == 'steer' ? 'queue' : 'steer',
+                  controller: _input,
+                  running: conversation.running,
+                  connected: conversation.connected,
+                  onSend: _send,
+                  onCancel: widget.bridge.cancel,
+                  onAttach: _showAttachMenu,
+                  draftImages: conversation.draftImages,
+                  draftFiles: conversation.draftFiles,
+                  uploading: conversation.uploading,
+                  uploadError: conversation.uploadError,
+                  onRemoveImage: widget.bridge.removeDraftImage,
+                  onRemoveFile: widget.bridge.removeDraftFile,
+                  onClearUploadError: widget.bridge.clearUploadError,
+                  stats: conversation.stats,
+                  statsLoading: conversation.statsLoading,
+                  statsError: conversation.statsError,
+                  onRetryStats: _refreshStats,
+                  modelLabel: modelLabel,
+                  onModelTap: _openModelPicker,
+                  modelsLoading: conversation.modelsLoading,
+                  selectingModel: conversation.selectingModel,
+                  sendMode: _sendMode,
+                  onToggleSendMode: () => setState(
+                    () => _sendMode = _sendMode == 'steer' ? 'queue' : 'steer',
+                  ),
+                  onUsageTap: conversation.stats == null
+                      ? null
+                      : () => showComposerUsageSheet(
+                          context,
+                          conversation.stats!,
+                        ),
                 ),
-                onUsageTap: conversation.stats == null
-                    ? null
-                    : () => showComposerUsageSheet(
-                        context,
-                        conversation.stats!,
-                      ),
-              ),
             ],
           ),
         ),
@@ -2802,9 +2792,7 @@ class _ReadOnlyNotice extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                external
-                    ? '外部子智能体会话，只读'
-                    : '一次性子智能体会话，只读；返回上级会话可继续对话',
+                external ? '外部子智能体会话，只读' : '一次性子智能体会话，只读；返回上级会话可继续对话',
                 style: const TextStyle(
                   color: DshColors.textMuted,
                   fontSize: 12,
@@ -3141,8 +3129,11 @@ class _SendModeChip extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(13),
         child: Container(
-          height: 26,
-          padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 9),
+          constraints: const BoxConstraints(minHeight: 26),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 6 : 9,
+            vertical: 3,
+          ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(13),
             border: Border.all(color: DshColors.outline.withValues(alpha: 0.6)),
@@ -3154,10 +3145,7 @@ class _SendModeChip extends StatelessWidget {
               Icon(steer ? Icons.bolt : Icons.queue, size: 13),
               if (!compact) ...[
                 const SizedBox(width: 4),
-                Text(
-                  steer ? '插话' : '排队',
-                  style: const TextStyle(fontSize: 11),
-                ),
+                Text(steer ? '插话' : '排队', style: const TextStyle(fontSize: 11)),
               ],
             ],
           ),
@@ -3311,6 +3299,7 @@ class _StatRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             child: Text(
@@ -3318,7 +3307,14 @@ class _StatRow extends StatelessWidget {
               style: const TextStyle(color: DshColors.textMuted, fontSize: 13),
             ),
           ),
-          Text(value, style: const TextStyle(fontSize: 13)),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
         ],
       ),
     );

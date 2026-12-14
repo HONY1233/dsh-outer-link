@@ -176,84 +176,91 @@ class _PluginCard extends StatelessWidget {
     return DshGlass(
       level: DshGlassLevel.g2,
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _PluginIcon(plugin: plugin),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  plugin.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (plugin.description.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    plugin.description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: DshColors.textMuted,
-                      fontSize: 11.5,
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 5),
-                Row(
+      child: MergeSemantics(
+        child: Semantics(
+          toggled: plugin.enabled,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _PluginIcon(plugin: plugin),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
+                    Text(
+                      plugin.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(width: 5),
-                    Text(
-                      plugin.statusLabel,
-                      style: TextStyle(color: color, fontSize: 11),
-                    ),
-                    if (plugin.readOnly) ...[
-                      const SizedBox(width: 8),
-                      const Text(
-                        '电脑端管理',
-                        style: TextStyle(
+                    if (plugin.description.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        plugin.description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
                           color: DshColors.textMuted,
-                          fontSize: 11,
+                          fontSize: 11.5,
+                          height: 1.35,
                         ),
                       ),
                     ],
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: color,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          plugin.statusLabel,
+                          style: TextStyle(color: color, fontSize: 11),
+                        ),
+                        if (plugin.readOnly) ...[
+                          const SizedBox(width: 8),
+                          const Text(
+                            '电脑端管理',
+                            style: TextStyle(
+                              color: DshColors.textMuted,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ],
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 6),
-          if (toggling)
-            const Padding(
-              padding: EdgeInsets.all(10),
-              child: SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 1.8),
               ),
-            )
-          else
-            Switch(
-              value: plugin.enabled,
-              onChanged: admin && !plugin.readOnly ? (_) => onToggle() : null,
-            ),
-        ],
+              const SizedBox(width: 6),
+              if (toggling)
+                const Padding(
+                  padding: EdgeInsets.all(10),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 1.8),
+                  ),
+                )
+              else
+                Switch(
+                  value: plugin.enabled,
+                  onChanged: admin && !plugin.readOnly
+                      ? (_) => onToggle()
+                      : null,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

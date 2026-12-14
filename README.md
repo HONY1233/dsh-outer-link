@@ -7,7 +7,7 @@ DSH 的 Android 客户端与宿主插件。**Flutter 是唯一用户前端**；K
 | 应用 | `dev.dsh.mobile`，`0.2.0 (2)`，minSdk 26 / targetSdk 36 |
 | 协议 | v2（`/api/mobile/v2`），契约与夹具在 [`contract/`](contract/) |
 | 前端 | Flutter 3.50.3（add-to-app，Android only） |
-| 基线 | Flutter 140 个测试 / 11 张 golden；宿主插件 114 个测试；Kotlin JVM 测试 + lint 通过 |
+| 基线 | Flutter 146 个测试 / 11 张 golden；宿主插件 114 个测试；Kotlin JVM 测试 + lint 通过 |
 
 ## 能力
 
