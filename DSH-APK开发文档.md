@@ -18,7 +18,7 @@ DSH APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 项 | 值 |
 |---|---|
 | applicationId | `dev.dsh.mobile` |
-| versionName / versionCode | `0.1.0` / `1` |
+| versionName / versionCode | `0.2.1` / `3` |
 | minSdk / targetSdk / compileSdk | 26 / 36 / 36 |
 | NDK | `28.2.13676358`（固定，见 §5） |
 | Flutter | 3.50.3 stable |
