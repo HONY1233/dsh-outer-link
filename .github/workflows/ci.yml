@@ -42,6 +42,9 @@ jobs:
   flutter:
     name: Flutter analyze and test
     runs-on: ubuntu-latest
+    env:
+      # pubspec.lock resolves packages through this mirror.
+      PUB_HOSTED_URL: https://pub.flutter-io.cn
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -59,22 +62,37 @@ jobs:
   android:
     name: Android unit tests and lint
     runs-on: ubuntu-latest
+    env:
+      # pubspec.lock resolves packages through this mirror.
+      PUB_HOSTED_URL: https://pub.flutter-io.cn
+      # ubuntu-latest ships the Android SDK; skip setup-android (its
+      # `sdkmanager "tools"` step fails on command-line tools 16.x).
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER=$(command -v sdkmanager || true)
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 2 -name sdkmanager -type f | head -n1)
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;28.2.13676358" "cmake;3.22.1"
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: "3.50.3"
           channel: stable
           cache: true
       - uses: gradle/actions/setup-gradle@v4
-      # Flutter's add-to-app include script and module assets are generated, not
-      # committed: config-only writes flutter_ui/.android and the assets Gradle
-      # expects without producing an APK.
+      # Flutter's add-to-app module project is generated, not committed:
+      # config-only writes flutter_ui/.android (include_flutter.groovy) so the
+      # host settings.gradle.kts can include :flutter. Module assets are built
+      # later by :flutter:compileFlutterBuildDebug via syncFlutterAssets*.
       - run: flutter pub get && flutter build apk --config-only
         working-directory: flutter_ui
       # Flutter 3.50 asks for Gradle 9.3/AGP 9.1; the project stays on 8.13/8.7.3
@@ -84,6 +102,7 @@ jobs:
           ./gradlew
           :core:model:testDebugUnitTest
           :core:net:testDebugUnitTest
+          :core:design:testDebugUnitTest
           :app:testDebugUnitTest
           :app:lintDebug
           -PskipDependencyChecks=true
