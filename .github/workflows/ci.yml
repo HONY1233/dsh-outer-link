@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    name: Contract fixtures
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install jsonschema
+      - run: python3 contract/validate.py
+
+  host:
+    name: Host plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: host-plugin/package-lock.json
+      - run: npm ci
+        working-directory: host-plugin
+      - run: npm test
+        working-directory: host-plugin
+
+  flutter:
+    name: Flutter analyze and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+      - run: flutter pub get
+        working-directory: flutter_ui
+      - run: flutter analyze
+        working-directory: flutter_ui
+      - run: flutter test
+        working-directory: flutter_ui
+
+  android:
+    name: Android unit tests and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      # Flutter's add-to-app include script and module assets are generated, not
+      # committed: config-only writes flutter_ui/.android and the assets Gradle
+      # expects without producing an APK.
+      - run: flutter pub get && flutter build apk --config-only
+        working-directory: flutter_ui
+      # Flutter 3.50 asks for Gradle 9.3/AGP 9.1; the project stays on 8.13/8.7.3
+      # until the engine AAR and lint models are re-verified, so skip only the
+      # version gate.
+      - run: >
+          ./gradlew
+          :core:model:testDebugUnitTest
+          :core:net:testDebugUnitTest
+          :app:testDebugUnitTest
+          :app:lintDebug
+          -PskipDependencyChecks=true
+          --console=plain
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-test-reports
+          path: |
+            android/app/build/reports/
+            android/core/*/build/reports/
+          if-no-files-found: ignore
