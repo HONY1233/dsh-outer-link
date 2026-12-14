@@ -213,7 +213,7 @@ App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍�
   "proto": 2,
   "contract": "2026-12-12",
   "minApp": 1,
-  "features": ["sessions","prompt","cancel","approvals","questions","tools","stream","create","rename","search","models","workspaces","files","attachments","stats","git","terminal"],
+  "features": ["sessions","prompt","cancel","approvals","questions","tools","stream","create","rename","search","models","workspaces","files","attachments","stats","git","terminal","plugins","pluginContent"],
   "limits": {"messagePage": 50, "attachmentBytes": 26214400, "eventBatch": 200},
   "host": {"instanceId":"a1b2c3d4","name":"书房主机","version":"0.2.3-alpha.4"},
   "bff": {"version":"2.0.0"}
@@ -242,13 +242,43 @@ App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍�
 已落地（P1，见 `openapi.yaml`）：`sessions`（POST 新建）、`sessions/{id}/rename`、
 `sessions/{id}/stop`、`sessions/search`、`sessions/{id}/models`、`sessions/{id}/model`、
 `workspaces`、`workspaces/{id}/files`、`workspaces/{id}/file`、
-`sessions/{id}/upload`（文件暂存）、`sessions/{id}/attachment`（历史图片读回）。
+`sessions/{id}/upload`（文件暂存）、`sessions/{id}/attach-workspace`（电脑工作区文件暂存）、`sessions/{id}/attachment`（历史图片读回）。
 
 已落地（P2，只读为主）：`workspaces/{id}/git`、`/git/diff`、`/git/log`（需 **viewer**）、
 `sessions/{id}/stats`（需 **viewer**，读宿主 `sessionStats`/`tokenUsage`/`contextPressure` 投影）、
 `sessions/{id}/terminals` 及其 `/input`、`/output`（需 **admin**）。终端按设备与会话隔离，
 shell/工作目录/环境由宿主决定，客户端只能给行列与行输入；输出是去掉 ANSI 的增量块，
 空闲 30 分钟回收。终端以宿主用户权限运行，不经过 Agent 沙箱。
+
+已落地（P2，会话插件内容）：
+
+会话右抽屉的数据面（需 **operator**）：
+
+- `GET sessions/{id}/plugin-content`：五个分区 `deliverables`/`subagents`/`tasks`/`jobs`/`others`，
+  每区形如 `{count, items, error?, retryable?}`，单区失败不影响其他区；行数上限
+  30/30/50/30/10。`deliverables` 来自 `deliverables/presented`，`subagents` 来自
+  `subagentCatalog`/`subagentTiming`，`tasks` 来自 `agentTeam`（过滤 `deleted`），
+  `jobs` 只含 `owner === sessionId` 的后台任务。
+- `others` 是未适配插件的回退：会话 `session.projections` 中未知键的 wire 值（默认），
+  以及（宿主配置 `pluginContent.pluginRecords: true` 时）`plugin:*` 持久事件；键名命中
+  `token|secret|key|password|credential|authorization|cookie` 的值替换为 `[已隐藏]`，
+  深度/长度/总大小均截断。客户端须标注“原始数据，仅供排查”。
+- `GET sessions/{id}/plugin-content/jobs/{jobId}/output?from=`：`jobs.readAt` 增量，
+  单次 ≤32 KiB，`lossy` 表示较早输出已被宿主丢弃；**不推进模型读取游标**。
+- `POST sessions/{id}/plugin-content/jobs/{jobId}/stop`：校验任务 owner，返回
+  `{requested, status}`；二次确认由客户端负责。
+- `GET sessions/{id}/plugin-content/files?path=`：仅接受本会话 `deliverables/presented`
+  白名单内的绝对路径；拒绝符号链接；文本/图片内嵌，其他二进制 ≤12 MiB 以 base64 返回，
+  超过 25 MiB 返回 413。手机只在应用缓存内落盘并通过 FileProvider 交给系统应用。
+
+浏览器专属的 React 面板（forge change-requests、sidechat 等）没有宿主数据接口，不在上述
+范围；宿主可在 capability 里显式配置 `webUi: {url}`，手机据此显示“电脑 Web 面板（实验）”
+入口，用原生 WebView 打开完整 Web UI（同源导航、无 JS bridge、退出清会话）。未配置时
+手机必须隐藏入口；宿主不得自动推导回环地址或放宽 ingress。
+
+已落地（P2，插件）：`plugins`（需 **operator**，只返回带展示元数据的条目，脱敏并缓存 30 秒，
+`?refresh=1` 绕过缓存）、`plugins/{id}/enabled`（需 **admin**，立即在电脑端加载/卸载插件；
+受保护、宿主自身与只读条目返回 409）。
 
 仍保留：`queue`、`push`。
 

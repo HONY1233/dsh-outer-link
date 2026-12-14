@@ -5,12 +5,15 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import dev.dsh.mobile.bridge.DshBridge
 import dev.dsh.mobile.bridge.PickedAttachment
 import dev.dsh.mobile.ui.QrScanActivity
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 /**
  * Opt-in Flutter host. The Compose activity stays the launcher; this activity is
@@ -19,8 +22,12 @@ import io.flutter.embedding.engine.FlutterEngine
  */
 class FlutterMainActivity : FlutterActivity() {
     private var bridge: DshBridge? = null
+    private var flutterEngine: FlutterEngine? = null
     private var pendingScan: ((String?) -> Unit)? = null
     private var pendingPick: ((PickedAttachment?) -> Unit)? = null
+    private var splashGoneSent = false
+    private var splashGonePending = false
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     // FlutterActivity extends Activity, not ComponentActivity, so the classic
     // result API is the one available here.
@@ -69,8 +76,63 @@ class FlutterMainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android 12+ keeps its splash window over the Flutter view until the
+        // default exit animation ends, which would swallow the branded start
+        // card. Removing the splash as soon as it reports its exit lets Dart
+        // start the card's minimum display at the moment it is really visible.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val splash = splashScreen
+            if (savedInstanceState == null && splash != null) {
+                splash.setOnExitAnimationListener { provider ->
+                    provider.remove()
+                    notifySplashGone(0)
+                }
+            } else {
+                notifySplashGone(0)
+            }
+        }
         requestNotificationPermission()
         deliverDeepLink(intent)
+    }
+
+    /** Pre-31 the launch window is replaced by the first Flutter frame. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            notifySplashGone(0)
+        }
+    }
+
+    /**
+     * Tells Dart the platform splash is gone. The Dart handler may not be
+     * registered yet, so a failed call is retried briefly.
+     */
+    private fun notifySplashGone(attempt: Int) {
+        if (splashGoneSent) return
+        val engine = flutterEngine
+        if (engine == null) {
+            splashGonePending = true
+            return
+        }
+        MethodChannel(engine.dartExecutor.binaryMessenger, BRIDGE_CHANNEL)
+            .invokeMethod(
+                "systemSplashGone",
+                null,
+                object : MethodChannel.Result {
+                    override fun success(result: Any?) {
+                        splashGoneSent = true
+                    }
+
+                    override fun error(code: String, message: String?, details: Any?) = retry(attempt)
+
+                    override fun notImplemented() = retry(attempt)
+                },
+            )
+    }
+
+    private fun retry(attempt: Int) {
+        if (splashGoneSent || attempt >= SPLASH_RETRIES) return
+        mainHandler.postDelayed({ notifySplashGone(attempt + 1) }, SPLASH_RETRY_MS)
     }
 
     /** Flutter-only entry points (deep links / notifications) skip MainActivity. */
@@ -89,6 +151,7 @@ class FlutterMainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        this.flutterEngine = flutterEngine
         bridge = DshBridge(
             container = (application as DshApp).container,
             messenger = flutterEngine.dartExecutor.binaryMessenger,
@@ -96,11 +159,15 @@ class FlutterMainActivity : FlutterActivity() {
             requestPick = ::launchPicker,
         )
         deliverDeepLink(intent)
+        if (splashGonePending) notifySplashGone(0)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         bridge?.dispose()
         bridge = null
+        this.flutterEngine = null
+        splashGoneSent = false
+        splashGonePending = false
         pendingScan = null
         pendingPick = null
         super.cleanUpFlutterEngine(flutterEngine)
@@ -169,5 +236,8 @@ class FlutterMainActivity : FlutterActivity() {
         const val NOTIFICATION_REQUEST = 0x5152
         const val PICK_REQUEST = 0x5153
         const val MAX_ATTACHMENT_BYTES = 40 * 1024 * 1024
+        const val BRIDGE_CHANNEL = "dev.dsh.mobile/bridge"
+        const val SPLASH_RETRIES = 10
+        const val SPLASH_RETRY_MS = 200L
     }
 }

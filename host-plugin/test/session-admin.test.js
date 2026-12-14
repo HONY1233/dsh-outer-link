@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -126,7 +126,7 @@ function controllerDouble(overrides = {}) {
   }
 }
 
-async function dispatch(controller, signature, { apiProxy, gateway, fileUploads } = {}) {
+async function dispatch(controller, signature, { apiProxy, gateway, fileUploads, workspaceRegistry, limits } = {}) {
   const routes = []
   const ctx = {
     get(name) {
@@ -134,6 +134,7 @@ async function dispatch(controller, signature, { apiProxy, gateway, fileUploads 
       if (name === 'apiProxy') return apiProxy
       if (name === 'typertGateway') return gateway
       if (name === 'fileUploads') return fileUploads
+      if (name === 'workspaceRegistry') return workspaceRegistry
       return undefined
     },
     effect(factory) {
@@ -149,11 +150,20 @@ async function dispatch(controller, signature, { apiProxy, gateway, fileUploads 
       },
     },
   }
-  apply(ctx, { instanceId: INSTANCE })
+  apply(ctx, { instanceId: INSTANCE, ...(limits === undefined ? {} : { limits }) })
   const route = routes.find((item) => item.path === `${BASE}/sessions`)
   const res = mockResponse()
   await route.handler(mockRequest(signature.request), res)
   return { status: res.statusCode, response: res, signature }
+}
+
+function workspaceFixture() {
+  const parent = mkdtempSync(join(tmpdir(), 'dsh-mobile-workspace-'))
+  const root = join(parent, 'ws')
+  mkdirSync(join(root, 'src'), { recursive: true })
+  writeFileSync(join(root, 'src', 'main.dart'), 'void main() {}')
+  writeFileSync(join(parent, 'outside.txt'), 'secret')
+  return root
 }
 
 test('search returns message hits and keeps the query out of the response', async () => {
@@ -430,6 +440,97 @@ test('upload is operator-only and refuses a missing service', async () => {
     body: { name: 'x', data: 'YWJj' },
   })
   assert.equal((await dispatch(controllerDouble(), missing)).status, 503)
+})
+
+test('workspace attachment stages a file without sending its bytes', async () => {
+  const root = workspaceFixture()
+  const seen = []
+  const fileUploads = {
+    async uploadStream(request) {
+      seen.push(request)
+      return { receiptId: 'r-10', file: { attachmentId: 'sha', name: request.name, bytes: request.data[0].length } }
+    },
+  }
+  const workspaceRegistry = { list: () => [{ id: 'w1', title: 'DSH', path: root }] }
+  const device = pairedDevice('operator')
+  const signature = signed(device, {
+    method: 'POST',
+    path: `${BASE}/sessions/s1/attach-workspace`,
+    body: { workspaceId: 'w1', path: 'src/main.dart' },
+  })
+  const { status, response } = await dispatch(controllerDouble(), signature, { fileUploads, workspaceRegistry })
+  assert.equal(status, 200)
+  assert.deepEqual(openResponse(signature, 'POST', `${BASE}/sessions/s1/attach-workspace`, response), {
+    ok: true,
+    receiptId: 'r-10',
+    file: { attachmentId: 'sha', name: 'main.dart', bytes: 14 },
+  })
+  assert.equal(seen[0].sessionId, 's1')
+  assert.equal(seen[0].name, 'main.dart')
+  assert.equal(Buffer.concat(seen[0].data).toString('utf8'), 'void main() {}')
+})
+
+test('workspace attachment refuses viewers, unknown workspaces, directories and escapes', async () => {
+  const root = workspaceFixture()
+  const workspaceRegistry = { list: () => [{ id: 'w1', title: 'DSH', path: root }] }
+  const fileUploads = {
+    async uploadStream() {
+      throw new Error('must not be called')
+    },
+  }
+  const body = { workspaceId: 'w1', path: 'src/main.dart' }
+
+  const viewer = pairedDevice('viewer')
+  const denied = signed(viewer, {
+    method: 'POST',
+    path: `${BASE}/sessions/s1/attach-workspace`,
+    body,
+  })
+  assert.equal((await dispatch(controllerDouble(), denied, { fileUploads, workspaceRegistry })).status, 403)
+
+  const operator = pairedDevice('operator')
+  const unknown = signed(operator, {
+    method: 'POST',
+    path: `${BASE}/sessions/s1/attach-workspace`,
+    body: { workspaceId: 'missing', path: 'src/main.dart' },
+  })
+  assert.equal((await dispatch(controllerDouble(), unknown, { fileUploads, workspaceRegistry })).status, 404)
+
+  const directory = signed(operator, {
+    method: 'POST',
+    path: `${BASE}/sessions/s1/attach-workspace`,
+    body: { workspaceId: 'w1', path: 'src' },
+  })
+  assert.equal((await dispatch(controllerDouble(), directory, { fileUploads, workspaceRegistry })).status, 400)
+
+  const escape = signed(operator, {
+    method: 'POST',
+    path: `${BASE}/sessions/s1/attach-workspace`,
+    body: { workspaceId: 'w1', path: '../outside.txt' },
+  })
+  assert.equal((await dispatch(controllerDouble(), escape, { fileUploads, workspaceRegistry })).status, 403)
+})
+
+test('workspace attachment enforces the attachment byte cap', async () => {
+  const root = workspaceFixture()
+  const workspaceRegistry = { list: () => [{ id: 'w1', title: 'DSH', path: root }] }
+  const fileUploads = {
+    async uploadStream() {
+      throw new Error('must not be called')
+    },
+  }
+  const device = pairedDevice('operator')
+  const signature = signed(device, {
+    method: 'POST',
+    path: `${BASE}/sessions/s1/attach-workspace`,
+    body: { workspaceId: 'w1', path: 'src/main.dart' },
+  })
+  const { status } = await dispatch(controllerDouble(), signature, {
+    fileUploads,
+    workspaceRegistry,
+    limits: { attachmentBytes: 3 },
+  })
+  assert.equal(status, 413)
 })
 
 test('attachment reads one durable image reference back as base64', async () => {

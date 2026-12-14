@@ -17,8 +17,10 @@
     <application
         android:name=".DshApp"
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.DshMobile">
 
@@ -41,6 +43,7 @@
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTop"
+            android:theme="@style/Theme.DshMobile.Splash"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -52,7 +55,17 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="dshpair" />
             </intent-filter>
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/Theme.DshMobile" />
         </activity>
+
+        <activity
+            android:name=".ui.WebPanelActivity"
+            android:exported="false"
+            android:label="电脑 Web 面板"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/Theme.DshMobile" />
 
         <activity
             android:name=".ui.QrScanActivity"
@@ -66,6 +79,16 @@
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:stopWithTask="false" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <receiver
             android:name=".ApprovalActionReceiver"

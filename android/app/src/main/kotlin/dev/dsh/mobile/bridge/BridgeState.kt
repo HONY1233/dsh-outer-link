@@ -8,6 +8,9 @@ import dev.dsh.mobile.core.model.ImageAttachmentRef
 import dev.dsh.mobile.core.model.PendingApproval
 import dev.dsh.mobile.core.model.PendingInteraction
 import dev.dsh.mobile.core.model.PendingQuestion
+import dev.dsh.mobile.core.model.PluginContentResponse
+import dev.dsh.mobile.core.model.PluginDeliverableFile
+import dev.dsh.mobile.core.model.PluginSection
 import dev.dsh.mobile.core.model.ToolNode
 import dev.dsh.mobile.data.AppState
 import dev.dsh.mobile.data.ConversationState
@@ -48,6 +51,7 @@ object BridgeState {
             )
         },
         "addingHost" to state.addingHost,
+        "webUi" to linkedMapOf("url" to state.webUiUrl),
         "sessions" to state.sessions.map { row ->
             linkedMapOf(
                 "sessionId" to row.sessionId,
@@ -209,6 +213,21 @@ object BridgeState {
         },
         "workspacesLoading" to state.workspacesLoading,
         "workspacesError" to state.workspacesError,
+        "plugins" to state.plugins.map { plugin ->
+            linkedMapOf(
+                "id" to plugin.id,
+                "title" to plugin.title,
+                "description" to plugin.description,
+                "icon" to plugin.icon,
+                "enabled" to plugin.enabled,
+                "phase" to plugin.phase,
+                "readOnly" to plugin.readOnly,
+            )
+        },
+        "pluginsLoading" to state.pluginsLoading,
+        "pluginsError" to state.pluginsError,
+        "pluginsUnavailable" to state.pluginsUnavailable,
+        "pluginTogglingId" to state.pluginTogglingId,
         "browser" to linkedMapOf(
             "workspaceId" to state.browser.workspaceId,
             "title" to state.browser.title,
@@ -340,6 +359,24 @@ object BridgeState {
         },
         "statsLoading" to state.statsLoading,
         "statsError" to state.statsError,
+        "pluginContent" to state.pluginContent?.let(::pluginContent),
+        "pluginContentLoading" to state.pluginContentLoading,
+        "pluginContentError" to state.pluginContentError,
+        "jobOutputs" to state.jobOutputs.mapValues { (_, output) ->
+            linkedMapOf(
+                "text" to output.text,
+                "next" to output.next,
+                "lossy" to output.lossy,
+                "status" to output.status,
+                "loading" to output.loading,
+                "error" to output.error,
+            )
+        },
+        "deliverablePreview" to state.deliverablePreview?.let(::deliverableFile),
+        "deliverableLoading" to state.deliverableLoading,
+        "deliverableError" to state.deliverableError,
+        "parentSessionId" to state.parentSessionId,
+        "subagentMode" to state.subagentMode,
         "terminal" to linkedMapOf(
             "terminalId" to state.terminal.terminalId,
             "shell" to state.terminal.shell,
@@ -352,6 +389,93 @@ object BridgeState {
             "hasMore" to state.terminal.hasMore,
             "error" to state.terminal.error,
         ),
+    )
+
+    private fun <T> section(section: PluginSection<T>, row: (T) -> Map<String, Any?>): Map<String, Any?> = linkedMapOf(
+        "count" to section.count,
+        "items" to section.items.map(row),
+        "error" to section.error,
+        "retryable" to section.retryable,
+    )
+
+    private fun pluginContent(content: PluginContentResponse): Map<String, Any?> = linkedMapOf(
+        "sessionId" to content.sessionId,
+        "asOfSeq" to content.asOfSeq,
+        "truncated" to content.truncated,
+        "sections" to linkedMapOf(
+            "deliverables" to section(content.sections.deliverables) { row ->
+                linkedMapOf(
+                    "path" to row.path,
+                    "description" to row.description,
+                    "turn" to row.turn,
+                    "seq" to row.seq,
+                    "index" to row.index,
+                )
+            },
+            "subagents" to section(content.sections.subagents) { row ->
+                linkedMapOf(
+                    "id" to row.id,
+                    "name" to row.name,
+                    "label" to row.label,
+                    "mode" to row.mode,
+                    "status" to row.status,
+                    "title" to row.title,
+                    "tokens" to row.tokens,
+                    "durationMs" to row.durationMs,
+                )
+            },
+            "tasks" to section(content.sections.tasks) { row ->
+                linkedMapOf(
+                    "id" to row.id,
+                    "subject" to row.subject,
+                    "description" to row.description,
+                    "status" to row.status,
+                    "ownerName" to row.ownerName,
+                    "ownerId" to row.ownerId,
+                    "blockedBy" to row.blockedBy,
+                )
+            },
+            "jobs" to section(content.sections.jobs) { row ->
+                linkedMapOf(
+                    "id" to row.id,
+                    "kind" to row.kind,
+                    "label" to row.label,
+                    "status" to row.status,
+                    "progress" to row.progress,
+                    "detail" to row.detail,
+                    "exitCode" to row.exitCode,
+                    "startedAt" to row.startedAt,
+                    "finishedAt" to row.finishedAt,
+                    "output" to linkedMapOf(
+                        "total" to row.output.total,
+                        "earliest" to row.output.earliest,
+                    ),
+                )
+            },
+            "others" to section(content.sections.others) { row ->
+                linkedMapOf(
+                    "id" to row.id,
+                    "plugin" to row.plugin,
+                    "kind" to row.kind,
+                    "title" to row.title,
+                    "summary" to row.summary,
+                    "json" to row.json?.toString(),
+                    "seq" to row.seq,
+                )
+            },
+        ),
+    )
+
+    private fun deliverableFile(file: PluginDeliverableFile): Map<String, Any?> = linkedMapOf(
+        "ok" to file.ok,
+        "kind" to file.kind,
+        "path" to file.path,
+        "name" to file.name,
+        "mediaType" to file.mediaType,
+        "bytes" to file.bytes,
+        "text" to file.text,
+        "base64" to file.base64,
+        "tooLarge" to file.tooLarge,
     )
 
     private fun item(item: ChatItem): Map<String, Any?> = when (item) {

@@ -300,6 +300,38 @@ void main() {
     expect(seen[5].arguments['staged'], isTrue);
   });
 
+  test('workspace attachment forwards the workspace and path', () async {
+    MethodCall? seen;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      seen = call;
+      return {'ok': true};
+    });
+
+    await DshBridge().attachWorkspaceFile('w1', 'src/main.dart');
+
+    expect(seen?.method, 'attachWorkspaceFile');
+    expect(seen?.arguments, {'workspaceId': 'w1', 'path': 'src/main.dart'});
+  });
+
+  test('the platform splash exit reaches listeners', () async {
+    final bridge = DshBridge();
+    bridge.setDeepLinkHandler((_) {});
+    final exits = <void>[];
+    final subscription = bridge.splashExits.listen(exits.add);
+
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('systemSplashGone'),
+      ),
+      (_) {},
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(exits, hasLength(1));
+    await subscription.cancel();
+  });
+
   test('ready loads the persisted glass strength', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'ready') {

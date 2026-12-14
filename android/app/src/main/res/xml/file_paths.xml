@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the deliverable cache is exposed, and only for ACTION_VIEW grants. -->
+<paths>
+    <cache-path name="deliverables" path="deliverables/" />
+</paths>

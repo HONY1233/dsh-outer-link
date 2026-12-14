@@ -6,9 +6,11 @@
  * @module dsh-mobile-gateway/sessions
  */
 import { randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 
 import { authenticate, reply } from './auth.js'
 import { sendError, sendJson } from './http.js'
+import { readDeliverable, readJobOutput, readPluginContent, stopJob } from './plugin-content.js'
 import { readSessionStats } from './stats.js'
 import { handleTerminalRequest, installTerminalCleanup } from './terminals.js'
 import { pendingInteractions, subscribe } from './interactions.js'
@@ -16,6 +18,7 @@ import { foldChunk, foldHistory, foldLiveEntry } from './project.js'
 import { sanitizeSearchQuery } from './model-catalog.js'
 import { readModels } from './models.js'
 import { scopeAllows } from './store.js'
+import { resolveWorkspaceFile } from './workspaces.js'
 import e2ee from './vendor/e2ee.cjs'
 import request from './vendor/e2ee-request.cjs'
 
@@ -349,6 +352,83 @@ async function uploadFile(ctx, sessionId, body, maxBytes) {
     sessionId,
     data: [Buffer.from(data, 'base64')],
     ...(name === undefined ? {} : { name }),
+  })
+  return {
+    ok: true,
+    value: {
+      ok: true,
+      receiptId: String(value.receiptId),
+      ...(value.file === undefined ? {} : { file: value.file }),
+    },
+  }
+}
+
+/**
+ * Stage one file that already lives inside a registered workspace. The file is
+ * read by the Host, so its bytes never round-trip through the phone.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {string} sessionId - receiving session.
+ * @param {unknown} body - decrypted `{ workspaceId, path }` body.
+ * @param {number} maxBytes - byte cap.
+ * @returns {Promise<{ ok: true, value: object } | { ok: false, status: number, code: string, message: string }>} staged receipt or a refusal.
+ */
+async function attachWorkspaceFile(ctx, sessionId, body, maxBytes) {
+  const workspaceId = body !== null && typeof body === 'object' && typeof body.workspaceId === 'string'
+    ? body.workspaceId.trim()
+    : ''
+  const path = body !== null && typeof body === 'object' && typeof body.path === 'string' ? body.path : ''
+  if (workspaceId === '' || path.trim() === '') {
+    return { ok: false, status: 400, code: 'invalid-argument', message: '需要 workspaceId 和 path' }
+  }
+
+  let resolved
+  try {
+    resolved = await resolveWorkspaceFile(ctx, workspaceId, path)
+  } catch (error) {
+    const code = error?.code
+    if (code === 'workspace-unavailable') {
+      return { ok: false, status: 503, code: 'host-error', message: '宿主没有加载工作区注册表' }
+    }
+    if (code === 'workspace-not-found' || code === 'workspace-missing' || code === 'ENOENT') {
+      return { ok: false, status: 404, code: 'not-found', message: '工作区或文件不存在' }
+    }
+    if (code === 'outside-workspace') {
+      return { ok: false, status: 403, code: 'invalid-argument', message: '路径不在工作区内' }
+    }
+    if (code === 'not-file' || code === 'EISDIR') {
+      return { ok: false, status: 400, code: 'invalid-argument', message: '只能添加工作区里的普通文件' }
+    }
+    return { ok: false, status: 400, code: 'invalid-argument', message: '路径无效' }
+  }
+
+  if (resolved.size <= 0) {
+    return { ok: false, status: 400, code: 'invalid-argument', message: '文件为空' }
+  }
+  if (resolved.size > maxBytes) {
+    return { ok: false, status: 413, code: 'invalid-argument', message: `文件超过 ${maxBytes} 字节上限` }
+  }
+  const uploads = serviceOf(ctx, 'fileUploads')
+  if (uploads === null || typeof uploads.uploadStream !== 'function') {
+    return { ok: false, status: 503, code: 'host-error', message: '宿主没有加载文件上传服务' }
+  }
+
+  let buffer
+  try {
+    buffer = await readFile(resolved.target)
+  } catch {
+    return { ok: false, status: 404, code: 'not-found', message: '文件不存在' }
+  }
+  if (buffer.length === 0) {
+    return { ok: false, status: 400, code: 'invalid-argument', message: '文件为空' }
+  }
+  if (buffer.length > maxBytes) {
+    return { ok: false, status: 413, code: 'invalid-argument', message: `文件超过 ${maxBytes} 字节上限` }
+  }
+
+  const value = await uploads.uploadStream({
+    sessionId,
+    data: [buffer],
+    name: resolved.name,
   })
   return {
     ok: true,
@@ -753,7 +833,63 @@ export function registerSessionRoutes(ctx, config) {
       return
     }
 
-    const match = /^\/([A-Za-z0-9_-]+)(\/messages|\/stream|\/prompt|\/cancel|\/stop|\/rename|\/models|\/model|\/upload|\/attachment|\/stats|\/terminals(?:\/([A-Za-z0-9_-]+)(\/input|\/output)?)?)?$/.exec(suffix)
+    const pluginContentMatch = /^\/([A-Za-z0-9_-]+)\/plugin-content(?:\/jobs\/([A-Za-z0-9_-]+)\/(output|stop)|\/files)?$/.exec(suffix)
+    if (pluginContentMatch) {
+      if (!scopeAllows(auth.device, 'operator')) {
+        sendError(res, 403, 'scope-denied', '这台设备只能查看，不能读取插件内容')
+        return
+      }
+      const targetSession = pluginContentMatch[1]
+      const targetJob = pluginContentMatch[2]
+      const pluginAction = pluginContentMatch[3]
+      const isFiles = suffix.endsWith('/files')
+      if (targetJob !== undefined) {
+        if (pluginAction === 'stop') {
+          if (req.method !== 'POST') {
+            sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'POST' } })
+            return
+          }
+        } else if (req.method !== 'GET') {
+          sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'GET' } })
+          return
+        }
+      } else if (isFiles) {
+        if (req.method !== 'GET') {
+          sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'GET' } })
+          return
+        }
+      } else if (req.method !== 'GET') {
+        sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'GET' } })
+        return
+      }
+      try {
+        if (targetJob !== undefined && pluginAction === 'stop') {
+          reply(req, res, auth, stopJob(ctx, targetSession, targetJob), sendJson)
+        } else if (targetJob !== undefined) {
+          const rawFrom = url.searchParams.get('from') ?? '0'
+          const from = /^\d+$/.test(rawFrom) ? Number(rawFrom) : Number.NaN
+          reply(req, res, auth, readJobOutput(ctx, targetSession, targetJob, from), sendJson)
+        } else if (isFiles) {
+          const path = url.searchParams.get('path') ?? ''
+          reply(req, res, auth, await readDeliverable(ctx, targetSession, path), sendJson)
+        } else {
+          reply(req, res, auth, await readPluginContent(ctx, targetSession, {
+            pluginRecords: config.pluginContent?.pluginRecords === true,
+          }), sendJson)
+        }
+      } catch (error) {
+        sendError(
+          res,
+          Number.isInteger(error?.status) ? error.status : 503,
+          typeof error?.code === 'string' ? error.code : 'host-error',
+          error instanceof Error ? error.message : '读取插件内容失败',
+          error?.retryable === true ? { retryable: true } : {},
+        )
+      }
+      return
+    }
+
+    const match = /^\/([A-Za-z0-9_-]+)(\/messages|\/stream|\/prompt|\/cancel|\/stop|\/rename|\/models|\/model|\/upload|\/attach-workspace|\/attachment|\/stats|\/terminals(?:\/([A-Za-z0-9_-]+)(\/input|\/output)?)?)?$/.exec(suffix)
     if (!match) {
       sendError(res, 404, 'not-found', '会话不存在')
       return
@@ -849,7 +985,8 @@ export function registerSessionRoutes(ctx, config) {
     }
 
     if (action === '/prompt' || action === '/cancel' || action === '/stop'
-      || action === '/rename' || action === '/model' || action === '/upload') {
+      || action === '/rename' || action === '/model' || action === '/upload'
+      || action === '/attach-workspace') {
       if (req.method !== 'POST') {
         sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'POST' } })
         return
@@ -889,6 +1026,15 @@ export function registerSessionRoutes(ctx, config) {
             return
           }
           reply(req, res, auth, uploaded.value, sendJson)
+          return
+        }
+        if (action === '/attach-workspace') {
+          const attached = await attachWorkspaceFile(ctx, sessionId, auth.body, attachmentBytes)
+          if (!attached.ok) {
+            sendError(res, attached.status, attached.code, attached.message)
+            return
+          }
+          reply(req, res, auth, attached.value, sendJson)
           return
         }
         const parsed = parsePrompt(auth.body, { maxAttachmentBytes: attachmentBytes })

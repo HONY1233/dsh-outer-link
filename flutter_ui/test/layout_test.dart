@@ -135,12 +135,29 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull, reason: 'sessions screen');
+    await tester.tap(find.byTooltip('导航'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'sessions left drawer');
+    tester.state<ScaffoldState>(find.byType(Scaffold)).closeDrawer();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('页面工具'), findsNothing);
 
     await tester.pumpWidget(
       _phone(ConversationScreen(bridge: DshBridge(), state: state)),
     );
     await tester.pump();
     expect(tester.takeException(), isNull, reason: 'conversation screen');
+    expect(find.byTooltip('更换模型'), findsOneWidget);
+    await tester.tap(find.byTooltip('导航'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'conversation left drawer');
+    tester.state<ScaffoldState>(find.byType(Scaffold)).closeDrawer();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('工具'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'conversation right drawer');
+    tester.state<ScaffoldState>(find.byType(Scaffold)).closeEndDrawer();
+    await tester.pumpAndSettle();
 
     await tester.pumpWidget(
       _phone(SettingsScreen(bridge: DshBridge(), state: state)),
@@ -166,12 +183,29 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull, reason: 'sessions screen');
+    await tester.tap(find.byTooltip('导航'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'sessions left drawer');
+    tester.state<ScaffoldState>(find.byType(Scaffold)).closeDrawer();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('页面工具'), findsNothing);
 
     await tester.pumpWidget(
       _narrow(ConversationScreen(bridge: DshBridge(), state: state)),
     );
     await tester.pump();
     expect(tester.takeException(), isNull, reason: 'conversation screen');
+    expect(find.byTooltip('更换模型'), findsOneWidget);
+    await tester.tap(find.byTooltip('导航'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'conversation left drawer');
+    tester.state<ScaffoldState>(find.byType(Scaffold)).closeDrawer();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('工具'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'conversation right drawer');
+    tester.state<ScaffoldState>(find.byType(Scaffold)).closeEndDrawer();
+    await tester.pumpAndSettle();
 
     await tester.pumpWidget(
       _narrow(SettingsScreen(bridge: DshBridge(), state: state)),

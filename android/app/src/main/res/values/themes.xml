@@ -5,4 +5,11 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
+
+    <!-- Shown until Flutter renders its first frame. API 31+ overrides this with
+         the platform splash attributes in values-v31. -->
+    <style name="Theme.DshMobile.Splash" parent="Theme.DshMobile">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
 </resources>

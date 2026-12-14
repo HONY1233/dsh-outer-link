@@ -9,7 +9,7 @@
  */
 import { createReadStream } from 'node:fs'
 import { lstat, readdir, realpath, stat } from 'node:fs/promises'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 
 import { authenticate, reply } from './auth.js'
@@ -87,6 +87,52 @@ async function containPath(root, requested) {
     throw error
   }
   return real
+}
+
+/**
+ * Resolve one registered workspace file for a host-side operation such as
+ * staging it as a prompt attachment. The caller still owns size limits and
+ * error mapping; this helper only enforces workspace containment.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {string} workspaceId - registered workspace id.
+ * @param {string} requested - absolute or workspace-relative path.
+ * @returns {Promise<{ workspace: object, root: string, target: string, name: string, size: number }>} resolved file.
+ */
+export async function resolveWorkspaceFile(ctx, workspaceId, requested) {
+  const registry = registryOf(ctx)
+  if (registry === null || typeof registry.list !== 'function') {
+    const error = new Error('宿主没有加载工作区注册表')
+    error.code = 'workspace-unavailable'
+    throw error
+  }
+  const workspace = workspaceOf(registry, workspaceId)
+  if (workspace === undefined) {
+    const error = new Error('工作区不存在')
+    error.code = 'workspace-not-found'
+    throw error
+  }
+  let root
+  try {
+    root = await realpath(workspace.path)
+  } catch {
+    const error = new Error('工作区目录不存在')
+    error.code = 'workspace-missing'
+    throw error
+  }
+  const target = await containPath(root, requested)
+  const info = await stat(target)
+  if (!info.isFile()) {
+    const error = new Error('不是普通文件')
+    error.code = 'not-file'
+    throw error
+  }
+  return {
+    workspace,
+    root,
+    target,
+    name: basename(target).slice(0, 255),
+    size: info.size,
+  }
 }
 
 /**

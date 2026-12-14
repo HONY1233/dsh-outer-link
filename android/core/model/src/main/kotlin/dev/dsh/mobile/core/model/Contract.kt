@@ -4,6 +4,7 @@ package dev.dsh.mobile.core.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -34,6 +35,14 @@ data class Capabilities(
     val bff: BffInfo? = null,
     /** Runtime lines the host publishes (currently Cloudflare); read-only. */
     val lines: List<Line> = emptyList(),
+    /** Present only when the owner configured a phone-reachable desktop Web UI. */
+    val webUi: WebUiInfo? = null,
+)
+
+@Serializable
+data class WebUiInfo(
+    /** Explicit owner-configured origin; never derived from 127.0.0.1. */
+    val url: String = "",
 )
 
 /**
@@ -506,6 +515,12 @@ data class WorkspaceFilePage(
 data class FileUploadRequest(val data: String, val name: String? = null)
 
 @Serializable
+data class WorkspaceAttachmentRequest(
+    val workspaceId: String,
+    val path: String,
+)
+
+@Serializable
 data class FileUploadResponse(
     val ok: Boolean = true,
     val receiptId: String = "",
@@ -688,3 +703,162 @@ data class UpdateDeviceRequest(val scope: String? = null, val name: String? = nu
 
 @Serializable
 data class OkResponse(val ok: Boolean = true)
+
+// ── plugins ──────────────────────────────────────────────────────────────
+
+/** One installed plugin, reduced to display fields by the host. */
+@Serializable
+data class PluginInfo(
+    val id: String,
+    val title: String = "",
+    val description: String = "",
+    val icon: String? = null,
+    val enabled: Boolean = false,
+    val phase: String? = null,
+    val readOnly: Boolean = false,
+)
+
+@Serializable
+data class PluginsResponse(
+    val ok: Boolean = true,
+    val items: List<PluginInfo> = emptyList(),
+    val unavailable: Boolean = false,
+)
+
+@Serializable
+data class PluginToggleRequest(val enabled: Boolean)
+
+@Serializable
+data class PluginToggleResponse(val ok: Boolean = true, val enabled: Boolean = false)
+
+// ── session plugin content ────────────────────────────────────────────────
+
+/** One section of the session plugin drawer; `error` is set instead of rows. */
+@Serializable
+data class PluginSection<T>(
+    val count: Int = 0,
+    val items: List<T> = emptyList(),
+    val error: String? = null,
+    val retryable: Boolean = false,
+)
+
+@Serializable
+data class PluginDeliverable(
+    val path: String,
+    val description: String? = null,
+    val turn: Int = 0,
+    val seq: Long = 0,
+    val index: Int = 0,
+)
+
+@Serializable
+data class PluginSubagent(
+    val id: String,
+    val name: String? = null,
+    val label: String? = null,
+    val mode: String = "one-shot",
+    val status: String = "idle",
+    val title: String? = null,
+    val tokens: Long? = null,
+    val durationMs: Long = 0,
+)
+
+@Serializable
+data class PluginTask(
+    val id: String,
+    val subject: String = "",
+    val description: String = "",
+    val status: String = "pending",
+    val ownerName: String? = null,
+    val ownerId: String? = null,
+    val blockedBy: List<String> = emptyList(),
+)
+
+@Serializable
+data class PluginJobOutputInfo(
+    val total: Long = 0,
+    val earliest: Long = 0,
+)
+
+@Serializable
+data class PluginJob(
+    val id: String,
+    val kind: String = "job",
+    val label: String = "",
+    val status: String = "running",
+    val progress: String? = null,
+    val detail: String? = null,
+    val exitCode: Int? = null,
+    val startedAt: Long = 0,
+    val finishedAt: Long? = null,
+    val output: PluginJobOutputInfo = PluginJobOutputInfo(),
+)
+
+/** One third-party fallback row; JSON is already redacted and bounded. */
+@Serializable
+data class PluginOther(
+    val id: String,
+    val plugin: String = "",
+    val kind: String = "",
+    val title: String = "",
+    val summary: String = "",
+    val json: JsonElement? = null,
+    val seq: Long? = null,
+)
+
+@Serializable
+data class PluginContentSections(
+    val deliverables: PluginSection<PluginDeliverable> = PluginSection(),
+    val subagents: PluginSection<PluginSubagent> = PluginSection(),
+    val tasks: PluginSection<PluginTask> = PluginSection(),
+    val jobs: PluginSection<PluginJob> = PluginSection(),
+    val others: PluginSection<PluginOther> = PluginSection(),
+)
+
+@Serializable
+data class PluginContentResponse(
+    val ok: Boolean = true,
+    val sessionId: String = "",
+    val asOfSeq: Long? = null,
+    val truncated: Boolean = false,
+    val sections: PluginContentSections = PluginContentSections(),
+)
+
+@Serializable
+data class PluginJobChunk(
+    val at: Long = 0,
+    val text: String = "",
+    val channel: String? = null,
+)
+
+@Serializable
+data class PluginJobOutputResponse(
+    val ok: Boolean = true,
+    val jobId: String = "",
+    val status: String = "running",
+    val chunks: List<PluginJobChunk> = emptyList(),
+    val next: Long = 0,
+    val lossy: Boolean = false,
+    val total: Long = 0,
+)
+
+@Serializable
+data class PluginJobStopResponse(
+    val ok: Boolean = true,
+    val requested: Boolean = false,
+    val status: String = "running",
+)
+
+@Serializable
+data class PluginDeliverableFile(
+    val ok: Boolean = true,
+    val kind: String = "file",
+    val path: String = "",
+    val name: String = "",
+    val mediaType: String = "application/octet-stream",
+    val bytes: Long = 0,
+    val text: String? = null,
+    val base64: String? = null,
+    val tooLarge: Boolean = false,
+)
+

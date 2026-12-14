@@ -571,6 +571,40 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+  /sessions/{sessionId}/attach-workspace:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 暂存一个电脑工作区文件
+      description: |
+        需要 **operator**。宿主在已注册工作区内解析 `workspaceId` + `path`，确认路径
+        不逃逸工作区、是普通文件且不超过 `capabilities.limits.attachmentBytes`，再把文件
+        内容交给附件库并返回一次性 `receiptId`。文件字节不经过手机，也不会把绝对路径
+        回传给客户端。随后在 `prompt` 中用 `{ "type": "file", "receiptId": "…" }` 引用。
+      x-stage: P1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceAttachmentRequest" }
+      responses:
+        "200":
+          description: 已暂存
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileUploadResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413":
+          description: 超过附件上限
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /sessions/{sessionId}/attachment:
     parameters:
       - name: sessionId
@@ -898,6 +932,118 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /sessions/{sessionId}/plugin-content:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 右抽屉的会话插件内容
+      description: |
+        桌面会话面板中由宿主数据支撑的五区：交付物、子智能体、共享任务、后台任务，
+        以及未适配插件的原始数据回退（`others`，已脱敏并限长）。
+        每区独立失败，失败时返回 `error` 与 `retryable`；各区行数有上限。
+        需要 operator 及以上；浏览器专属 React 面板不在本接口范围内。
+      x-stage: P2
+      responses:
+        "200":
+          description: 五区内容
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginContentResponse" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: 宿主缺少会话服务
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /sessions/{sessionId}/plugin-content/jobs/{jobId}/output:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: from
+        in: query
+        required: false
+        description: 绝对字节偏移；0 表示从保留的最早分片开始
+        schema: { type: integer, format: int64, minimum: 0, default: 0 }
+    get:
+      summary: 后台任务输出增量
+      description: |
+        用 `readAt` 读取，不推进模型的读取游标；单次最多约 32 KiB。
+        `lossy=true` 表示较早输出已被宿主丢弃。
+      x-stage: P2
+      responses:
+        "200":
+          description: 一段输出
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginJobOutputResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /sessions/{sessionId}/plugin-content/jobs/{jobId}/stop:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 停止本会话的后台任务
+      description: 校验任务 owner 属于该会话；确认交互由客户端负责。
+      x-stage: P2
+      responses:
+        "200":
+          description: 停止请求已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginJobStopResponse" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /sessions/{sessionId}/plugin-content/files:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: path
+        in: query
+        required: true
+        description: 绝对路径，必须出现在本会话的 `deliverables/presented` 记录中
+        schema: { type: string }
+    get:
+      summary: 读取一个交付物文件
+      description: |
+        文本与常见图片内嵌返回；其他二进制在大小允许时以 base64 返回，供手机缓存后交给系统应用。
+        超过 25 MB 返回 413；符号链接与未 present 的路径拒绝。
+      x-stage: P2
+      responses:
+        "200":
+          description: 文件内容
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginDeliverableFile" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413":
+          description: 文件过大
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /approvals/{approvalId}:
     parameters:
       - name: approvalId
@@ -947,6 +1093,72 @@ paths:
               schema: { $ref: "#/components/schemas/Ok" }
         "409":
           description: 已不在等待（not-pending）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /plugins:
+    get:
+      summary: 读取电脑端插件清单
+      description: |
+        需要 **operator**。宿主从 `pluginManager.listPlugins()` 读取当前 Loader 条目，
+        只返回带展示元数据的插件，并裁剪为展示字段（不含模块路径、配置、令牌）。
+        结果缓存 30 秒；`?refresh=1` 绕过缓存。宿主没有加载插件管理服务时返回
+        `unavailable: true`，客户端显示兼容空态。
+      x-stage: P2
+      parameters:
+        - name: refresh
+          in: query
+          required: false
+          schema: { type: string, enum: ["1"] }
+      responses:
+        "200":
+          description: 插件清单
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginsResponse" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: 插件管理服务暂不可用
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /plugins/{pluginId}/enabled:
+    parameters:
+      - name: pluginId
+        in: path
+        required: true
+        description: 插件清单里的稳定展示 id
+        schema: { type: string }
+    post:
+      summary: 开关电脑端插件
+      description: |
+        需要 **admin**。会立即在电脑端加载或卸载该插件，因此客户端必须二次确认。
+        受保护条目（`readOnly: true`）、宿主自身条目与不存在的 id 分别返回
+        409 / 409 / 404；插件管理服务不可用时返回 503。
+      x-stage: P2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PluginToggleRequest" }
+      responses:
+        "200":
+          description: 已切换
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginToggleResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 受保护或只读插件
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: 插件管理服务暂不可用
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -1053,6 +1265,12 @@ components:
               - terminal
               - files
               - push
+              - create
+              - rename
+              - stats
+              - git
+              - plugins
+              - pluginContent
         limits:
           type: object
           properties:
@@ -1069,6 +1287,11 @@ components:
           type: object
           properties:
             version: { type: string }
+        webUi:
+          type: object
+          description: 仅当主人显式配置了手机可访问的桌面 Web UI 时出现；空则手机隐藏实验入口。
+          properties:
+            url: { type: string }
 
     SealedResponse:
       type: object
@@ -1701,6 +1924,79 @@ components:
             - $ref: "#/components/schemas/ContextPressure"
             - type: "null"
 
+    PluginSectionMeta:
+      type: object
+      required: [count, items]
+      properties:
+        count: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items: { type: object, additionalProperties: true }
+        error: { type: string, description: 该区读取失败的原因；请提供重试 }
+        retryable: { type: boolean }
+
+    PluginContentResponse:
+      type: object
+      required: [ok, sessionId, sections]
+      properties:
+        ok: { type: boolean, const: true }
+        sessionId: { type: string }
+        asOfSeq: { type: integer, format: int64, description: 历史折叠到的最晚事件序号 }
+        truncated: { type: boolean, description: 历史只折叠了最近的窗口 }
+        sections:
+          type: object
+          required: [deliverables, subagents, tasks, jobs, others]
+          properties:
+            deliverables: { $ref: "#/components/schemas/PluginSectionMeta" }
+            subagents: { $ref: "#/components/schemas/PluginSectionMeta" }
+            tasks: { $ref: "#/components/schemas/PluginSectionMeta" }
+            jobs: { $ref: "#/components/schemas/PluginSectionMeta" }
+            others: { $ref: "#/components/schemas/PluginSectionMeta" }
+
+    PluginJobOutputChunk:
+      type: object
+      required: [at, text]
+      properties:
+        at: { type: integer, format: int64, description: 分片起始的绝对字节偏移 }
+        text: { type: string }
+        channel: { type: string, examples: [stdout, stderr] }
+
+    PluginJobOutputResponse:
+      type: object
+      required: [ok, jobId, status, chunks, next]
+      properties:
+        ok: { type: boolean, const: true }
+        jobId: { type: string }
+        status: { type: string }
+        chunks:
+          type: array
+          items: { $ref: "#/components/schemas/PluginJobOutputChunk" }
+        next: { type: integer, format: int64, description: 下一次请求的 from }
+        lossy: { type: boolean }
+        total: { type: integer, format: int64 }
+
+    PluginJobStopResponse:
+      type: object
+      required: [ok, requested, status]
+      properties:
+        ok: { type: boolean, const: true }
+        requested: { type: boolean }
+        status: { type: string }
+
+    PluginDeliverableFile:
+      type: object
+      required: [ok, kind, path, name, mediaType, bytes]
+      properties:
+        ok: { type: boolean, const: true }
+        kind: { type: string, enum: [text, image, file] }
+        path: { type: string }
+        name: { type: string }
+        mediaType: { type: string }
+        bytes: { type: integer, format: int64 }
+        text: { type: string, description: 文本预览（kind=text） }
+        base64: { type: string, description: 二进制内容（kind=image/file 且未超限） }
+        tooLarge: { type: boolean, description: 文件存在但超过内嵌上限 }
+
     Terminal:
       type: object
       required: [terminalId, shell, cwd, running, cols, rows, createdAt]
@@ -1790,8 +2086,17 @@ components:
       type: object
       required: [data]
       properties:
-        data: { type: string, description: 标准 base64 的文件字节 }
+        data: { type: string, description: base64 文件内容 }
         name: { type: string, maxLength: 255 }
+
+    WorkspaceAttachmentRequest:
+      type: object
+      required: [workspaceId, path]
+      properties:
+        workspaceId: { type: string, description: 已注册工作区 id }
+        path:
+          type: string
+          description: 工作区内的相对路径；绝对路径也会被限制在工作区根目录内
 
     FileUploadResponse:
       type: object
@@ -1808,3 +2113,43 @@ components:
         ok: { type: boolean, const: true }
         attachment: { $ref: "#/components/schemas/ImageAttachmentRef" }
         data: { type: string, description: 图片字节的标准 base64 }
+
+    PluginInfo:
+      type: object
+      required: [id, title, description, enabled, phase, readOnly]
+      properties:
+        id: { type: string, description: 稳定展示 id，不是模块路径 }
+        title: { type: string }
+        description: { type: string }
+        icon: { type: string, description: 仅 data:image/...;base64 形式 }
+        enabled: { type: boolean }
+        phase:
+          type: string
+          nullable: true
+          enum: [pending, loading, active, failed, unloading, null]
+        readOnly: { type: boolean, description: 只能由电脑端管理 }
+
+    PluginsResponse:
+      type: object
+      required: [ok, items, unavailable]
+      properties:
+        ok: { type: boolean, const: true }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PluginInfo" }
+        unavailable:
+          type: boolean
+          description: 宿主没有加载插件管理服务；客户端显示兼容空态
+
+    PluginToggleRequest:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+
+    PluginToggleResponse:
+      type: object
+      required: [ok, enabled]
+      properties:
+        ok: { type: boolean, const: true }
+        enabled: { type: boolean }

@@ -19,6 +19,13 @@ import dev.dsh.mobile.core.model.ModelsResponse
 import dev.dsh.mobile.core.model.OkResponse
 import dev.dsh.mobile.core.model.PairClaimPayload
 import dev.dsh.mobile.core.model.PairPayload
+import dev.dsh.mobile.core.model.PluginContentResponse
+import dev.dsh.mobile.core.model.PluginDeliverableFile
+import dev.dsh.mobile.core.model.PluginJobOutputResponse
+import dev.dsh.mobile.core.model.PluginJobStopResponse
+import dev.dsh.mobile.core.model.PluginToggleRequest
+import dev.dsh.mobile.core.model.PluginToggleResponse
+import dev.dsh.mobile.core.model.PluginsResponse
 import dev.dsh.mobile.core.model.PromptRequest
 import dev.dsh.mobile.core.model.PromptResponse
 import dev.dsh.mobile.core.model.RenameSessionRequest
@@ -28,6 +35,7 @@ import dev.dsh.mobile.core.model.SelectModelResponse
 import dev.dsh.mobile.core.model.SessionSearchResponse
 import dev.dsh.mobile.core.model.SessionStatsResponse
 import dev.dsh.mobile.core.model.SseEvent
+import dev.dsh.mobile.core.model.WorkspaceAttachmentRequest
 import dev.dsh.mobile.core.model.SessionsResponse
 import dev.dsh.mobile.core.model.TerminalCreateResponse
 import dev.dsh.mobile.core.model.TerminalInputRequest
@@ -263,6 +271,80 @@ class DshApi(baseClient: OkHttpClient = defaultClient()) {
         return json.decodeFromString(WorkspacesResponse.serializer(), body)
     }
 
+    suspend fun plugins(credentials: Credentials, refresh: Boolean = false): PluginsResponse {
+        val query = if (refresh) "?refresh=1" else ""
+        val body = authed(credentials, "GET", "/api/mobile/v2/plugins$query")
+        return json.decodeFromString(PluginsResponse.serializer(), body)
+    }
+
+    suspend fun setPluginEnabled(
+        credentials: Credentials,
+        id: String,
+        enabled: Boolean,
+    ): PluginToggleResponse {
+        val payload = json.encodeToString(
+            PluginToggleRequest.serializer(),
+            PluginToggleRequest(enabled = enabled),
+        )
+        val body = authed(
+            credentials,
+            "POST",
+            "/api/mobile/v2/plugins/${encodePath(id)}/enabled",
+            payload,
+        )
+        return json.decodeFromString(PluginToggleResponse.serializer(), body)
+    }
+
+    suspend fun pluginContent(credentials: Credentials, sessionId: String): PluginContentResponse {
+        val body = authed(
+            credentials,
+            "GET",
+            "/api/mobile/v2/sessions/${encodePath(sessionId)}/plugin-content",
+        )
+        return json.decodeFromString(PluginContentResponse.serializer(), body)
+    }
+
+    suspend fun jobOutput(
+        credentials: Credentials,
+        sessionId: String,
+        jobId: String,
+        from: Long = 0,
+    ): PluginJobOutputResponse {
+        val body = authed(
+            credentials,
+            "GET",
+            "/api/mobile/v2/sessions/${encodePath(sessionId)}/plugin-content/jobs/${encodePath(jobId)}/output?from=$from",
+        )
+        return json.decodeFromString(PluginJobOutputResponse.serializer(), body)
+    }
+
+    suspend fun stopJob(
+        credentials: Credentials,
+        sessionId: String,
+        jobId: String,
+    ): PluginJobStopResponse {
+        val body = authed(
+            credentials,
+            "POST",
+            "/api/mobile/v2/sessions/${encodePath(sessionId)}/plugin-content/jobs/${encodePath(jobId)}/stop",
+            "{}",
+        )
+        return json.decodeFromString(PluginJobStopResponse.serializer(), body)
+    }
+
+    suspend fun deliverableFile(
+        credentials: Credentials,
+        sessionId: String,
+        path: String,
+    ): PluginDeliverableFile {
+        val body = authed(
+            credentials,
+            "GET",
+            "/api/mobile/v2/sessions/${encodePath(sessionId)}/plugin-content/files?path=${encodeQuery(path)}",
+        )
+        return json.decodeFromString(PluginDeliverableFile.serializer(), body)
+    }
+
     suspend fun workspaceFiles(credentials: Credentials, workspaceId: String, path: String = ""): WorkspaceListing {
         val query = if (path.isEmpty()) "" else "?path=${encodeQuery(path)}"
         val body = authed(
@@ -406,6 +488,25 @@ class DshApi(baseClient: OkHttpClient = defaultClient()) {
             ),
         )
         val body = authed(credentials, "POST", "/api/mobile/v2/sessions/$sessionId/upload", payload)
+        return json.decodeFromString(FileUploadResponse.serializer(), body)
+    }
+
+    suspend fun attachWorkspaceFile(
+        credentials: Credentials,
+        sessionId: String,
+        workspaceId: String,
+        path: String,
+    ): FileUploadResponse {
+        val payload = json.encodeToString(
+            WorkspaceAttachmentRequest.serializer(),
+            WorkspaceAttachmentRequest(workspaceId = workspaceId, path = path),
+        )
+        val body = authed(
+            credentials,
+            "POST",
+            "/api/mobile/v2/sessions/$sessionId/attach-workspace",
+            payload,
+        )
         return json.decodeFromString(FileUploadResponse.serializer(), body)
     }
 

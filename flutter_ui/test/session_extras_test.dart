@@ -244,12 +244,12 @@ void main() {
     expect(load?.arguments['staged'], isTrue);
   });
 
-  testWidgets('running session offers queue or steer before sending', (
+  testWidgets('running session sends with the queue or steer mode', (
     tester,
   ) async {
-    MethodCall? send;
+    final sends = <MethodCall>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'send') send = call;
+      if (call.method == 'send') sends.add(call);
       return {'ok': true};
     });
     final state = DshAppState.fromMap({
@@ -272,17 +272,23 @@ void main() {
       ),
     );
     await tester.enterText(find.byType(TextField), 'later');
+    await tester.pump();
+    expect(find.text('排队'), findsOneWidget);
+
     await tester.tap(find.byIcon(Icons.arrow_upward));
     await tester.pumpAndSettle();
+    expect(sends.last.arguments['text'], 'later');
+    expect(sends.last.arguments['mode'], 'queue');
 
-    expect(find.text('排队发送'), findsOneWidget);
-    expect(find.text('打断并引导'), findsOneWidget);
-
-    await tester.tap(find.text('排队发送'));
+    await tester.enterText(find.byType(TextField), 'now');
+    await tester.pump();
+    await tester.tap(find.text('排队'));
+    await tester.pump();
+    expect(find.text('插话'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.arrow_upward));
     await tester.pumpAndSettle();
-    expect(send?.method, 'send');
-    expect(send?.arguments['text'], 'later');
-    expect(send?.arguments['mode'], 'queue');
+    expect(sends.last.arguments['text'], 'now');
+    expect(sends.last.arguments['mode'], 'steer');
   });
 
   testWidgets('tool card shows path, diff counts and exit code', (tester) async {

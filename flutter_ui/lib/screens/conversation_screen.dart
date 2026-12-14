@@ -4,11 +4,24 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge.dart';
+import '../composer_usage.dart';
+import '../drawers.dart';
 import '../glass.dart';
+import '../host_switcher.dart';
+import '../model_picker.dart';
 import '../models.dart';
+import '../new_session.dart';
+import '../pixel_whale.dart';
+import '../plugin_content.dart';
 import '../streaming_markdown.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../workspace_filter.dart';
+import 'plugins_screen.dart';
+import 'settings_screen.dart';
+import 'workspace_screen.dart';
+
+enum _AttachSource { image, file, workspace }
 
 class ConversationScreen extends StatefulWidget {
   const ConversationScreen({
@@ -25,6 +38,7 @@ class ConversationScreen extends StatefulWidget {
 }
 
 class _ConversationScreenState extends State<ConversationScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final _input = TextEditingController();
   final _scroll = ScrollController();
 
@@ -35,6 +49,24 @@ class _ConversationScreenState extends State<ConversationScreen> {
   late Map<String, String> _images;
   StreamSubscription<Map<String, String>>? _imageSub;
 
+  /// One post-turn refresh; no polling. The host projects stats after the turn.
+  Timer? _statsRefresh;
+
+  /// How a message is submitted while a turn is running, mirroring the
+  /// desktop composer's queue/steer mode. Defaults to queue.
+  String _sendMode = 'queue';
+
+  /// Workspace whose Git summary the tools drawer already asked for.
+  String? _gitLoadedFor;
+
+  /// Right-drawer plugin content: refresh cadence and the open job output.
+  Timer? _pluginPoll;
+  int _pluginTicks = 0;
+  String? _expandedJobId;
+
+  /// Blank-home decoration trigger (desktop parity: tap blank space to replay).
+  final _whale = PixelWhaleController();
+
   @override
   void initState() {
     super.initState();
@@ -44,6 +76,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       if (!mounted) return;
       setState(() => _images = {..._images, ...batch});
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshStats());
   }
 
   @override
@@ -58,10 +91,20 @@ class _ConversationScreenState extends State<ConversationScreen> {
             before?.outgoing.length != after.outgoing.length ||
             before?.pending.length != after.pending.length);
     if (changed && _stickToBottom) _scrollToBottom();
+    if (after != null && before?.sessionId != after.sessionId) {
+      _statsRefresh?.cancel();
+      _refreshStats();
+    }
+    if (after != null && before?.running == true && after.running == false) {
+      _statsRefresh?.cancel();
+      _statsRefresh = Timer(const Duration(milliseconds: 800), _refreshStats);
+    }
   }
 
   @override
   void dispose() {
+    _statsRefresh?.cancel();
+    _stopPluginPolling();
     _imageSub?.cancel();
     _scroll.removeListener(_onScroll);
     _input.dispose();
@@ -75,6 +118,17 @@ class _ConversationScreenState extends State<ConversationScreen> {
     final stick = position.maxScrollExtent - position.pixels < 80;
     if (stick != _stickToBottom) {
       setState(() => _stickToBottom = stick);
+    }
+  }
+
+  Future<void> _refreshStats() async {
+    if (!mounted) return;
+    final conversation = widget.state.conversation;
+    if (conversation == null || conversation.statsLoading) return;
+    try {
+      await widget.bridge.loadStats();
+    } catch (_) {
+      // The state stream carries the error into the usage strip.
     }
   }
 
@@ -96,42 +150,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
         (conversation?.draftImages.isNotEmpty ?? false) ||
         (conversation?.draftFiles.isNotEmpty ?? false);
     if (text.isEmpty && !hasDraft) return;
-    var mode = 'auto';
-    if (conversation?.running == true) {
-      final picked = await showDshSheet<String>(
-        context: context,
-        showDragHandle: true,
-        builder: (sheetContext) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const ListTile(
-                title: Text(
-                  '会话正在运行',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text('选择这条消息怎么处理'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.queue),
-                title: const Text('排队发送'),
-                subtitle: const Text('等当前回合结束后再处理'),
-                onTap: () => Navigator.of(sheetContext).pop('queue'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.bolt),
-                title: const Text('打断并引导'),
-                subtitle: const Text('立即打断当前回合，把这条作为引导'),
-                onTap: () => Navigator.of(sheetContext).pop('steer'),
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
-      );
-      if (picked == null) return;
-      mode = picked;
-    }
+    // The composer's queue/steer toggle decides how a running turn receives
+    // this message; an idle session just sends.
+    final mode = conversation?.running == true ? _sendMode : 'auto';
     _input.clear();
     try {
       await widget.bridge.send(text, mode: mode);
@@ -140,12 +161,76 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
   }
 
-  Future<void> _pickAttachment() async {
+  Future<void> _showAttachMenu() async {
+    final source = await showDshSheet<_AttachSource>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text(
+                '添加内容',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text('从手机或这台电脑添加'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_outlined),
+              title: const Text('图片'),
+              subtitle: const Text('从手机相册选择'),
+              onTap: () => Navigator.of(sheetContext).pop(_AttachSource.image),
+            ),
+            ListTile(
+              leading: const Icon(Icons.insert_drive_file_outlined),
+              title: const Text('文件'),
+              subtitle: const Text('从手机存储选择'),
+              onTap: () => Navigator.of(sheetContext).pop(_AttachSource.file),
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_open_outlined),
+              title: const Text('电脑工作区文件'),
+              subtitle: Text(
+                widget.state.workspaces.isEmpty ? '电脑还没有注册工作区' : '从这台电脑的工作区选择',
+              ),
+              onTap: () =>
+                  Navigator.of(sheetContext).pop(_AttachSource.workspace),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || source == null) return;
+    switch (source) {
+      case _AttachSource.image:
+        await _pickAttachment('image');
+      case _AttachSource.file:
+        await _pickAttachment('any');
+      case _AttachSource.workspace:
+        await _openWorkspacePicker();
+    }
+  }
+
+  Future<void> _pickAttachment(String accept) async {
     try {
-      await widget.bridge.pickAttachment();
+      await widget.bridge.pickAttachment(accept: accept);
     } catch (error) {
       if (mounted) showBridgeError(context, error);
     }
+  }
+
+  Future<void> _openWorkspacePicker() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => WorkspaceScreen(
+          bridge: widget.bridge,
+          state: widget.state,
+          pickFile: true,
+        ),
+      ),
+    );
   }
 
   Future<void> _openLink(String url) async {
@@ -195,139 +280,399 @@ class _ConversationScreenState extends State<ConversationScreen> {
     );
   }
 
+  void _openWorkspace() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            WorkspaceScreen(bridge: widget.bridge, state: widget.state),
+      ),
+    );
+  }
+
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            SettingsScreen(bridge: widget.bridge, state: widget.state),
+      ),
+    );
+  }
+
+  Future<void> _showHosts() {
+    return showHostSwitcherSheet(
+      context,
+      bridge: widget.bridge,
+      state: widget.state,
+    );
+  }
+
+  void _closeEndDrawerThen(VoidCallback action) {
+    _scaffoldKey.currentState?.closeEndDrawer();
+    action();
+  }
+
+  void _closeDrawers() {
+    final scaffold = _scaffoldKey.currentState;
+    if (scaffold == null) return;
+    if (scaffold.isDrawerOpen) scaffold.closeDrawer();
+    if (scaffold.isEndDrawerOpen) scaffold.closeEndDrawer();
+  }
+
+  bool get _drawerOpen {
+    final scaffold = _scaffoldKey.currentState;
+    return scaffold != null &&
+        (scaffold.isDrawerOpen || scaffold.isEndDrawerOpen);
+  }
+
   Future<void> _openModelPicker() async {
-    await widget.bridge.loadModels();
-    if (!mounted) return;
-    final snapshot = await widget.bridge.snapshot();
-    final conversation = snapshot.conversation;
-    if (conversation == null || !mounted) return;
-    final current = conversation.modelCurrent;
-    final selected = await showDshSheet<(String, DshModel)>(
+    final choice = await showModelPicker(context, bridge: widget.bridge);
+    if (choice == null || !mounted) return;
+    try {
+      await widget.bridge.selectModel(
+        choice.provider,
+        choice.model,
+        reasoningEffort: choice.effort,
+      );
+    } catch (error) {
+      if (mounted) showBridgeError(context, error);
+    }
+  }
+
+  /// Workspace that owns the open session: explicit session ids first, then
+  /// the longest matching cwd prefix.
+  DshWorkspace? _workspaceFor(DshConversation conversation) {
+    final state = widget.state;
+    for (final workspace in state.workspaces) {
+      if (workspace.sessionIds.contains(conversation.sessionId)) {
+        return workspace;
+      }
+    }
+    String? cwd;
+    for (final session in state.sessions) {
+      if (session.sessionId == conversation.sessionId) {
+        cwd = session.cwd;
+        break;
+      }
+    }
+    if (cwd == null || cwd.isEmpty) return null;
+    DshWorkspace? best;
+    for (final workspace in state.workspaces) {
+      final path = workspace.path;
+      if (path.isEmpty) continue;
+      if (cwd != path && !cwd.startsWith('$path/')) continue;
+      if (best == null || path.length > best.path.length) best = workspace;
+    }
+    return best;
+  }
+
+  void _openEndDrawer() {
+    _scaffoldKey.currentState?.openEndDrawer();
+    final conversation = widget.state.conversation;
+    if (conversation == null) return;
+    _startPluginPolling();
+    final workspace = _workspaceFor(conversation);
+    if (workspace == null) return;
+    if (_gitLoadedFor != workspace.workspaceId) {
+      _gitLoadedFor = workspace.workspaceId;
+      widget.bridge.loadGit(workspace.workspaceId);
+    }
+  }
+
+  /// The drawer is the only consumer of these sections; poll while it is open.
+  void _startPluginPolling() {
+    widget.bridge.loadPluginContent();
+    _pluginPoll?.cancel();
+    _pluginTicks = 0;
+    _pluginPoll = Timer.periodic(const Duration(seconds: 1), (_) => _pollTick());
+  }
+
+  void _stopPluginPolling() {
+    _pluginPoll?.cancel();
+    _pluginPoll = null;
+    _expandedJobId = null;
+  }
+
+  void _pollTick() {
+    final conversation = widget.state.conversation;
+    if (conversation == null) return;
+    if (_expandedJobId != null) {
+      // An open job pane follows its output once per second until it settles.
+      final output = conversation.jobOutputs[_expandedJobId];
+      if (output == null || output.running) {
+        widget.bridge.loadJobOutput(_expandedJobId!);
+      }
+      return;
+    }
+    _pluginTicks += 1;
+    if (_pluginTicks % 3 != 0) return;
+    final busy =
+        conversation.running ||
+        conversation.pluginContent?.hasRunningWork == true;
+    if (busy) widget.bridge.loadPluginContent();
+  }
+
+  void _toggleJob(String? jobId) {
+    setState(() => _expandedJobId = jobId);
+    if (jobId != null) widget.bridge.loadJobOutput(jobId);
+  }
+
+  void _openSubagent(DshSubagent subagent) {
+    _closeDrawers();
+    widget.bridge.openSubagent(
+      subagent.id,
+      title: (subagent.title?.isNotEmpty ?? false)
+          ? subagent.title
+          : subagent.displayName,
+      mode: subagent.mode,
+    );
+  }
+
+  /// AppBar/system back: a child session returns to its parent, a root one
+  /// closes back to the session list.
+  void _leaveConversation() {
+    final conversation = widget.state.conversation;
+    if (conversation?.isSubagent ?? false) {
+      widget.bridge.backFromConversation();
+    } else {
+      widget.bridge.closeSession();
+    }
+  }
+
+  Future<void> _openGit() async {
+    final conversation = widget.state.conversation;
+    if (conversation == null) return;
+    final workspace = _workspaceFor(conversation);
+    if (workspace == null) return;
+    widget.bridge.loadGit(workspace.workspaceId);
+    await showDshSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.7,
-          ),
-          child: conversation.modelsLoading && conversation.models.isEmpty
-              ? const SizedBox(
-                  height: 160,
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              : ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.only(bottom: 24),
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 4, 20, 8),
-                      child: Text(
-                        '选择模型',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    if (conversation.models.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Text(
-                          conversation.modelsError ?? '没有可用的模型目录',
-                          style: const TextStyle(
-                            color: DshColors.textMuted,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    for (final group in conversation.models) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                        child: Text(
-                          group.name,
-                          style: const TextStyle(
-                            color: DshColors.textMuted,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      for (final model in group.models)
-                        ListTile(
-                          title: Text(model.name),
-                          subtitle: model.description == null
-                              ? null
-                              : Text(
-                                  model.description!,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                          trailing:
-                              current?.provider == group.id &&
-                                  current?.model == model.id
-                              ? const Icon(
-                                  Icons.check,
-                                  color: DshColors.primary,
-                                )
-                              : null,
-                          onTap: () =>
-                              Navigator.of(context).pop((group.id, model)),
-                        ),
-                    ],
-                  ],
-                ),
-        ),
+      builder: (_) => GitSheet(bridge: widget.bridge),
+    );
+    widget.bridge.clearGit();
+  }
+
+  Future<void> _openWebPanel() async {
+    if (widget.state.webUiUrl.isEmpty) return;
+    try {
+      await widget.bridge.openWebPanel();
+    } catch (error) {
+      if (mounted) showBridgeError(context, error);
+    }
+  }
+
+  void _openPlugins() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            PluginsScreen(bridge: widget.bridge, state: widget.state),
       ),
     );
-    if (selected == null || !mounted) return;
-    final (provider, model) = selected;
+  }
 
-    var effort = model.reasoning?.defaultEffort;
-    final efforts = model.reasoning?.efforts ?? const <DshModelEffort>[];
-    if (efforts.isNotEmpty) {
-      final picked = await showDshSheet<String>(
-        context: context,
-        showDragHandle: true,
-        builder: (context) => SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Text(
-                  '推理档位',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                ),
-              ),
-              for (final option in efforts)
-                ListTile(
-                  title: Text(option.name),
-                  subtitle: option.description == null
-                      ? null
-                      : Text(option.description!),
-                  trailing: option.id == effort
-                      ? const Icon(Icons.check, color: DshColors.primary)
-                      : null,
-                  onTap: () => Navigator.of(context).pop(option.id),
-                ),
-              if (efforts.isNotEmpty)
-                ListTile(
-                  title: const Text('跟随默认'),
-                  onTap: () => Navigator.of(context).pop(''),
-                ),
-            ],
-          ),
-        ),
-      );
-      if (picked == null) return;
-      effort = picked.isEmpty ? null : picked;
+  Widget _contextDrawer(DshConversation conversation) {
+    final state = widget.state;
+    final credentials = state.credentials;
+    final host = state.currentHost;
+    final hostLabel = host?.label ?? credentials?.hostLabel ?? 'DSH';
+    final connected = conversation.connected;
+    final running = conversation.running;
+    final statusColor = !connected
+        ? DshColors.warning
+        : running
+        ? DshColors.success
+        : DshColors.primary;
+    final statusLabel = connected ? (running ? '运行中' : '已连接') : '重连中';
+
+    final workspace = _workspaceFor(conversation);
+    String? cwd;
+    for (final session in state.sessions) {
+      if (session.sessionId == conversation.sessionId) {
+        cwd = session.cwd;
+        break;
+      }
     }
+    final gitReady = workspace != null && _gitLoadedFor == workspace.workspaceId;
+    final summary = gitReady ? state.git.summary : null;
+    final counts = summary?.counts;
+    final branch = summary?.branch ?? '—';
+    final changes = counts == null
+        ? '—'
+        : counts.clean
+        ? '无改动'
+        : '${counts.total} 处';
 
-    await widget.bridge.selectModel(
-      provider,
-      model.id,
-      reasoningEffort: effort,
+    return DshGlassDrawer(
+      end: true,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
+        children: [
+          DshDrawerHeader(
+            icon: Icons.tune,
+            title: '工具',
+            subtitle: '当前会话',
+            closeTooltip: '关闭工具',
+            onClose: () => _scaffoldKey.currentState?.closeEndDrawer(),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: DshGlass(
+              level: DshGlassLevel.g2,
+              radius: 16,
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          conversation.displayTitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            height: 1.3,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: StatusDot(
+                          online: connected,
+                          color: statusColor,
+                          label: statusLabel,
+                        ),
+                      ),
+                    ],
+                  ),
+                  DshDrawerInfoRow(
+                    icon: Icons.computer,
+                    label: '电脑',
+                    value: hostLabel,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const DshDrawerSectionLabel('环境'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DshDrawerInfoRow(
+                  icon: Icons.folder_outlined,
+                  label: '工作目录',
+                  value: cwd?.isNotEmpty == true
+                      ? cwd!
+                      : (workspace?.path ?? '—'),
+                ),
+                DshDrawerInfoRow(
+                  icon: Icons.call_split,
+                  label: '分支',
+                  value: workspace == null ? '—' : branch,
+                ),
+                DshDrawerInfoRow(
+                  icon: Icons.difference_outlined,
+                  label: '变更',
+                  value: workspace == null ? '—' : changes,
+                ),
+                if (gitReady && state.git.error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            state.git.error!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: DshColors.warning,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            widget.bridge.loadGit(workspace.workspaceId);
+                          },
+                          child: const Text(
+                            '重试',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (workspace == null)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text(
+                      '未登记工作区',
+                      style: TextStyle(
+                        color: DshColors.textMuted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          PluginContentPanel(
+            bridge: widget.bridge,
+            conversation: conversation,
+            expandedJobId: _expandedJobId,
+            onToggleJob: _toggleJob,
+            onOpenSubagent: _openSubagent,
+          ),
+          const DshDrawerSectionLabel('工具'),
+          DshDrawerItem(
+            icon: Icons.folder_open_outlined,
+            label: '文件',
+            subtitle: '工作区文件与 diff',
+            onTap: () => _closeEndDrawerThen(_openWorkspace),
+          ),
+          DshDrawerItem(
+            icon: Icons.terminal,
+            label: '终端',
+            subtitle: state.isAdmin ? '打开宿主终端' : '需要管理员权限',
+            trailing: state.isAdmin
+                ? null
+                : const Icon(
+                    Icons.lock_outline,
+                    size: 15,
+                    color: DshColors.textMuted,
+                  ),
+            onTap: () => _closeEndDrawerThen(_openTerminal),
+          ),
+          DshDrawerItem(
+            icon: Icons.insights,
+            label: '变更',
+            subtitle: workspace == null ? '需要先登记工作区' : '分支与改动',
+            enabled: workspace != null,
+            onTap: () => _closeEndDrawerThen(_openGit),
+          ),
+          DshDrawerItem(
+            icon: Icons.analytics_outlined,
+            label: '统计',
+            subtitle: '上下文、token 与回合',
+            onTap: () => _closeEndDrawerThen(_openStats),
+          ),
+          if (state.webUiUrl.isNotEmpty)
+            DshDrawerItem(
+              icon: Icons.public_outlined,
+              label: '电脑 Web 面板',
+              subtitle: '实验 · 完整 Web UI，需在电脑端登录',
+              onTap: () => _closeEndDrawerThen(_openWebPanel),
+            ),
+        ],
+      ),
     );
   }
 
@@ -339,21 +684,58 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
 
     final entries = _entries(conversation);
+    final effort = currentEffortLabel(conversation);
+    final modelLabel = effort == null
+        ? modelDisplayName(conversation)
+        : '${modelDisplayName(conversation)} · $effort';
+    // The desktop whale only decorates the blank home, not a populated turn.
+    final blankHome =
+        conversation.items.isEmpty &&
+        conversation.outgoing.isEmpty &&
+        conversation.pending.isEmpty;
 
     return PopScope(
       // System back returns to the session list instead of finishing the app;
       // closing the session is what clears the repository conversation state.
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) widget.bridge.closeSession();
+        if (didPop) return;
+        if (_drawerOpen) {
+          _closeDrawers();
+          return;
+        }
+        _leaveConversation();
       },
       child: DshBackdrop(
         child: Scaffold(
+          key: _scaffoldKey,
           backgroundColor: Colors.transparent,
+          drawerEnableOpenDragGesture: false,
+          endDrawerEnableOpenDragGesture: false,
+          drawerScrimColor: Colors.black.withValues(alpha: 0.38),
+          drawer: DshLeftDrawer(
+            state: widget.state,
+            onNewSession: () {
+              widget.bridge.closeSession();
+              requestNewSession();
+            },
+            onOpenPlugins: _openPlugins,
+            onOpenWorkspace: _openWorkspace,
+            onOpenSettings: _openSettings,
+            onManageHosts: _showHosts,
+            onSelectWorkspace: (workspaceId) {
+              dshWorkspaceFilter.value = workspaceId;
+              widget.bridge.closeSession();
+            },
+          ),
+          endDrawer: _contextDrawer(conversation),
+          onEndDrawerChanged: (open) {
+            if (!open) _stopPluginPolling();
+          },
           appBar: DshGlassAppBar(
             leading: IconButton(
-              onPressed: widget.bridge.closeSession,
-              tooltip: '返回会话列表',
+              onPressed: _leaveConversation,
+              tooltip: conversation.isSubagent ? '返回上级会话' : '返回会话列表',
               icon: const Icon(Icons.arrow_back),
             ),
             titleSpacing: 0,
@@ -392,39 +774,58 @@ class _ConversationScreenState extends State<ConversationScreen> {
               ),
             ),
             actions: [
-              TextButton.icon(
-                onPressed: _openModelPicker,
-                icon: const Icon(Icons.memory, size: 18),
-                label: Text(
-                  conversation.modelCurrent?.model ?? '模型',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12),
-                ),
+              IconButton(
+                onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                tooltip: '导航',
+                icon: const Icon(Icons.menu, size: 22),
               ),
-              const SizedBox(width: 4),
+              IconButton(
+                onPressed: _openEndDrawer,
+                tooltip: '工具',
+                icon: const Icon(Icons.tune, size: 22),
+              ),
               PopupMenuButton<String>(
                 tooltip: '更多',
+                icon: const Icon(Icons.more_vert, size: 22),
                 onSelected: (value) {
-                  if (value == 'stats') _openStats();
-                  if (value == 'terminal') _openTerminal();
+                  switch (value) {
+                    case 'rename':
+                      _rename();
+                    case 'stats':
+                      _openStats();
+                    case 'terminal':
+                      _openTerminal();
+                    case 'stop':
+                      widget.bridge.cancel();
+                    case 'close':
+                      _leaveConversation();
+                  }
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'rename',
+                    child: Text('重命名会话'),
+                  ),
+                  const PopupMenuItem(
                     value: 'stats',
-                    child: ListTile(
-                      leading: Icon(Icons.insights),
-                      title: Text('会话统计'),
-                      contentPadding: EdgeInsets.zero,
-                    ),
+                    child: Text('会话统计'),
                   ),
                   PopupMenuItem(
                     value: 'terminal',
-                    child: ListTile(
-                      leading: Icon(Icons.terminal),
-                      title: Text('终端'),
-                      contentPadding: EdgeInsets.zero,
+                    enabled: widget.state.isAdmin,
+                    child: Text(
+                      widget.state.isAdmin ? '终端' : '终端（需要 admin）',
                     ),
+                  ),
+                  if (conversation.running)
+                    const PopupMenuItem(
+                      value: 'stop',
+                      child: Text('停止生成'),
+                    ),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(
+                    value: 'close',
+                    child: Text('结束会话'),
                   ),
                 ],
               ),
@@ -449,6 +850,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     ? const Center(child: CircularProgressIndicator())
                     : Stack(
                         children: [
+                          if (blankHome)
+                            Positioned.fill(
+                              child: PixelWhale(
+                                key: ValueKey(conversation.sessionId),
+                                controller: _whale,
+                              ),
+                            ),
                           ListView.builder(
                             controller: _scroll,
                             keyboardDismissBehavior:
@@ -457,6 +865,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
                             itemCount: entries.length,
                             itemBuilder: (_, index) => entries[index],
                           ),
+                          if (blankHome)
+                            Positioned.fill(
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _whale.play,
+                              ),
+                            ),
                           if (!_stickToBottom)
                             Positioned(
                               right: 16,
@@ -471,13 +886,16 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         ],
                       ),
               ),
-              _Composer(
+              if (conversation.readOnlySubagent)
+                _ReadOnlyNotice(mode: conversation.subagentMode)
+              else
+                _Composer(
                 controller: _input,
                 running: conversation.running,
                 connected: conversation.connected,
                 onSend: _send,
                 onCancel: widget.bridge.cancel,
-                onAttach: _pickAttachment,
+                onAttach: _showAttachMenu,
                 draftImages: conversation.draftImages,
                 draftFiles: conversation.draftFiles,
                 uploading: conversation.uploading,
@@ -485,6 +903,24 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 onRemoveImage: widget.bridge.removeDraftImage,
                 onRemoveFile: widget.bridge.removeDraftFile,
                 onClearUploadError: widget.bridge.clearUploadError,
+                stats: conversation.stats,
+                statsLoading: conversation.statsLoading,
+                statsError: conversation.statsError,
+                onRetryStats: _refreshStats,
+                modelLabel: modelLabel,
+                onModelTap: _openModelPicker,
+                modelsLoading: conversation.modelsLoading,
+                selectingModel: conversation.selectingModel,
+                sendMode: _sendMode,
+                onToggleSendMode: () => setState(
+                  () => _sendMode = _sendMode == 'steer' ? 'queue' : 'steer',
+                ),
+                onUsageTap: conversation.stats == null
+                    ? null
+                    : () => showComposerUsageSheet(
+                        context,
+                        conversation.stats!,
+                      ),
               ),
             ],
           ),
@@ -2290,6 +2726,49 @@ class _QuestionCardState extends State<_QuestionCard> {
   }
 }
 
+/// One-shot subagent children cannot be prompted from the parent's client;
+/// desktop only renders their transcript too.
+class _ReadOnlyNotice extends StatelessWidget {
+  const _ReadOnlyNotice({required this.mode});
+
+  final String? mode;
+
+  @override
+  Widget build(BuildContext context) {
+    final external = mode == 'external';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: DshGlass(
+        level: DshGlassLevel.g2,
+        radius: 16,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.visibility_outlined,
+              size: 17,
+              color: DshColors.textMuted,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                external
+                    ? '外部子智能体会话，只读'
+                    : '一次性子智能体会话，只读；返回上级会话可继续对话',
+                style: const TextStyle(
+                  color: DshColors.textMuted,
+                  fontSize: 12,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Composer extends StatelessWidget {
   const _Composer({
     required this.controller,
@@ -2305,6 +2784,17 @@ class _Composer extends StatelessWidget {
     this.onRemoveImage,
     this.onRemoveFile,
     this.onClearUploadError,
+    this.stats,
+    this.statsLoading = false,
+    this.statsError,
+    this.onRetryStats,
+    this.modelLabel,
+    this.onModelTap,
+    this.modelsLoading = false,
+    this.selectingModel = false,
+    this.sendMode = 'queue',
+    this.onToggleSendMode,
+    this.onUsageTap,
   });
 
   final TextEditingController controller;
@@ -2320,6 +2810,21 @@ class _Composer extends StatelessWidget {
   final ValueChanged<int>? onRemoveImage;
   final ValueChanged<int>? onRemoveFile;
   final VoidCallback? onClearUploadError;
+  final DshStatsResponse? stats;
+  final bool statsLoading;
+  final String? statsError;
+  final VoidCallback? onRetryStats;
+
+  /// Current model name (with effort when set), shown in the composer seat.
+  final String? modelLabel;
+  final VoidCallback? onModelTap;
+  final bool modelsLoading;
+  final bool selectingModel;
+
+  /// `queue` or `steer`; only meaningful while a turn is running.
+  final String sendMode;
+  final VoidCallback? onToggleSendMode;
+  final VoidCallback? onUsageTap;
 
   @override
   Widget build(BuildContext context) {
@@ -2328,117 +2833,160 @@ class _Composer extends StatelessWidget {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-        child: DshGlass(
-          level: DshGlassLevel.g1,
-          radius: 20,
-          blurSigma: 12,
-          padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (hasDrafts || uploading || uploadError != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 4, 4, 0),
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < draftImages.length; i++)
-                        _draftRow(
-                          draftImages[i]['name'] as String? ?? '图片',
-                          () => onRemoveImage?.call(i),
-                        ),
-                      for (var i = 0; i < draftFiles.length; i++)
-                        _draftRow(
-                          '${draftFiles[i]['name'] ?? '附件'} · '
-                          '${((draftFiles[i]['bytes'] as num? ?? 0) / 1024).round()} KB',
-                          () => onRemoveFile?.call(i),
-                        ),
-                      if (uploading)
-                        const Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            '正在上传附件…',
-                            style: TextStyle(
-                              color: DshColors.textMuted,
-                              fontSize: 11,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DshGlass(
+              level: DshGlassLevel.g1,
+              radius: 20,
+              blurSigma: 12,
+              padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hasDrafts || uploading || uploadError != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 4, 4, 0),
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < draftImages.length; i++)
+                            _draftRow(
+                              draftImages[i]['name'] as String? ?? '图片',
+                              () => onRemoveImage?.call(i),
                             ),
-                          ),
-                        ),
-                      if (uploadError != null)
-                        Row(
-                          children: [
-                            Expanded(
+                          for (var i = 0; i < draftFiles.length; i++)
+                            _draftRow(
+                              '${draftFiles[i]['name'] ?? '附件'} · '
+                              '${((draftFiles[i]['bytes'] as num? ?? 0) / 1024).round()} KB',
+                              () => onRemoveFile?.call(i),
+                            ),
+                          if (uploading)
+                            const Align(
+                              alignment: Alignment.centerLeft,
                               child: Text(
-                                uploadError!,
-                                style: const TextStyle(
-                                  color: DshColors.danger,
+                                '正在上传附件…',
+                                style: TextStyle(
+                                  color: DshColors.textMuted,
                                   fontSize: 11,
                                 ),
                               ),
                             ),
-                            TextButton(
-                              onPressed: onClearUploadError,
-                              child: const Text('知道了'),
+                          if (uploadError != null)
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    uploadError!,
+                                    style: const TextStyle(
+                                      color: DshColors.danger,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: onClearUploadError,
+                                  child: const Text('知道了'),
+                                ),
+                              ],
                             ),
-                          ],
+                        ],
+                      ),
+                    ),
+                  if (running && onToggleSendMode != null)
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: controller,
+                      builder: (context, value, _) => value.text.trim().isEmpty
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 0, 6, 2),
+                              child: Row(
+                                children: [
+                                  const Spacer(),
+                                  _SendModeChip(
+                                    mode: sendMode,
+                                    onTap: onToggleSendMode!,
+                                  ),
+                                ],
+                              ),
+                            ),
+                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      IconButton(
+                        onPressed: uploading ? null : onAttach,
+                        tooltip: '添加内容',
+                        icon: const Icon(Icons.add, size: 22),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: controller,
+                          minLines: 1,
+                          maxLines: 5,
+                          textInputAction: TextInputAction.newline,
+                          style: const TextStyle(fontSize: 15, height: 1.4),
+                          decoration: const InputDecoration(
+                            hintText: '发送消息…',
+                            filled: false,
+                            isDense: true,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 12,
+                            ),
+                          ),
                         ),
+                      ),
+                      if (onModelTap != null) ...[
+                        const SizedBox(width: 4),
+                        _ComposerModelButton(
+                          label: modelLabel ?? '默认模型',
+                          busy: modelsLoading || selectingModel,
+                          onTap: onModelTap!,
+                        ),
+                      ],
+                      const SizedBox(width: 6),
+                      if (running) ...[
+                        IconButton.filledTonal(
+                          onPressed: onCancel,
+                          tooltip: '停止',
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(44, 44),
+                            padding: EdgeInsets.zero,
+                          ),
+                          icon: const Icon(
+                            Icons.stop_circle_outlined,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      IconButton.filled(
+                        onPressed: connected && !uploading ? onSend : null,
+                        tooltip: running
+                            ? (sendMode == 'steer' ? '插话发送' : '排队发送')
+                            : (connected ? '发送' : '未连接'),
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          padding: EdgeInsets.zero,
+                        ),
+                        icon: const Icon(Icons.arrow_upward, size: 22),
+                      ),
                     ],
-                  ),
-                ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  IconButton(
-                    onPressed: uploading ? null : onAttach,
-                    tooltip: '添加附件',
-                    icon: const Icon(Icons.attach_file, size: 20),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: controller,
-                      minLines: 1,
-                      maxLines: 5,
-                      textInputAction: TextInputAction.newline,
-                      style: const TextStyle(fontSize: 15, height: 1.4),
-                      decoration: const InputDecoration(
-                        hintText: '发送消息…',
-                        filled: false,
-                        isDense: true,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 12,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  if (running) ...[
-                    IconButton.filledTonal(
-                      onPressed: onCancel,
-                      tooltip: '停止',
-                      style: IconButton.styleFrom(
-                        minimumSize: const Size(44, 44),
-                        padding: EdgeInsets.zero,
-                      ),
-                      icon: const Icon(Icons.stop_circle_outlined, size: 22),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  IconButton.filled(
-                    onPressed: connected && !uploading ? onSend : null,
-                    tooltip: running ? '排队发送或打断引导' : (connected ? '发送' : '未连接'),
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size(44, 44),
-                      padding: EdgeInsets.zero,
-                    ),
-                    icon: const Icon(Icons.arrow_upward, size: 22),
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+            DshComposerUsage(
+              stats: stats,
+              loading: statsLoading,
+              error: statsError,
+              onRetry: onRetryStats,
+              onTap: onUsageTap,
+            ),
+          ],
         ),
       ),
     );
@@ -2462,6 +3010,109 @@ class _Composer extends StatelessWidget {
           icon: const Icon(Icons.close, size: 14),
         ),
       ],
+    );
+  }
+}
+
+/// Compact model seat in the composer, mirroring the desktop control row.
+class _ComposerModelButton extends StatelessWidget {
+  const _ComposerModelButton({
+    required this.label,
+    required this.busy,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool busy;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 360;
+    return Tooltip(
+      message: '更换模型',
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 132),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 6 : 8,
+              vertical: 7,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.memory, size: 16),
+                if (!compact) ...[
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 3),
+                if (busy)
+                  const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(strokeWidth: 1.6),
+                  )
+                else
+                  const Icon(Icons.expand_more, size: 15),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Queue/steer toggle shown while a running turn has a draft.
+class _SendModeChip extends StatelessWidget {
+  const _SendModeChip({required this.mode, required this.onTap});
+
+  final String mode;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final steer = mode == 'steer';
+    final compact = MediaQuery.sizeOf(context).width < 360;
+    return Tooltip(
+      message: steer ? '插话发送：立即打断当前回合' : '排队发送：等当前回合结束',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(13),
+        child: Container(
+          height: 26,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: DshColors.outline.withValues(alpha: 0.6)),
+            color: DshColors.surface.withValues(alpha: 0.5),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(steer ? Icons.bolt : Icons.queue, size: 13),
+              if (!compact) ...[
+                const SizedBox(width: 4),
+                Text(
+                  steer ? '插话' : '排队',
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

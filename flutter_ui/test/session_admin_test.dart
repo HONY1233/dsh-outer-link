@@ -175,10 +175,15 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.text('m1'));
+    await tester.tap(find.byTooltip('更换模型'));
     await tester.pumpAndSettle();
 
     expect(calls, contains('loadModels'));
+    expect(find.text('模型与推理'), findsOneWidget);
+    expect(find.text('Model One'), findsWidgets);
+
+    await tester.tap(find.text('模型'));
+    await tester.pumpAndSettle();
     expect(find.text('Provider P'), findsOneWidget);
     await tester.tap(find.text('Model Two'));
     await tester.pumpAndSettle();

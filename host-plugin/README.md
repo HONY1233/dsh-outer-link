@@ -45,7 +45,14 @@ DSH Host 内的移动网关：对原生 Android 客户端提供版本化的 REST
 | DELETE | `{basePath}/sessions/{id}/terminals/{tid}` | 设备（= admin） | 结束宿主 shell 并释放槽位 |
 | POST | `{basePath}/sessions/{id}/prompt` | 设备（≥ operator） | 提交文本/内联图片/文件收据；`clientMessageId` 幂等 |
 | POST | `{basePath}/sessions/{id}/upload` | 设备（≥ operator） | 暂存一个文件附件，返回一次性 `receiptId` |
+| POST | `{basePath}/sessions/{id}/attach-workspace` | 设备（≥ operator） | 暂存一个已注册工作区内的文件，返回一次性 `receiptId` |
 | POST | `{basePath}/sessions/{id}/attachment` | 设备（≥ viewer） | 按历史消息里的图片引用读回 base64 |
+| GET | `{basePath}/plugins?refresh=1` | 设备（≥ operator） | 电脑端插件清单（只返回展示字段；缓存 30 秒，`refresh=1` 绕过） |
+| POST | `{basePath}/plugins/{id}/enabled` | 设备（= admin） | 开关电脑端插件；受保护/只读/宿主自身条目 409 |
+| GET | `{basePath}/sessions/{id}/plugin-content` | 设备（≥ operator） | 右抽屉五区：交付物/子智能体/共享任务/后台任务 + 其他插件数据回退 |
+| GET | `{basePath}/sessions/{id}/plugin-content/jobs/{jobId}/output?from=` | 设备（≥ operator） | 后台任务输出增量（`readAt`，≤32 KiB，不推进模型游标） |
+| POST | `{basePath}/sessions/{id}/plugin-content/jobs/{jobId}/stop` | 设备（≥ operator） | 停止本会话的后台任务（校验 owner） |
+| GET | `{basePath}/sessions/{id}/plugin-content/files?path=` | 设备（≥ operator） | 读取本会话 present 过的交付物（文本/图片/base64，≤25 MB） |
 | POST | `{basePath}/sessions/{id}/cancel` | 设备（≥ operator） | 停止当前回合；`cancelled` 表示请求时是否确有运行中的回合 |
 | POST | `{basePath}/approvals/{rpcId}` | 设备（≥ operator） | 审批作答；`outcome` 为 `allowed-once` / `rejected`；已结算返回 409 `not-pending` |
 | POST | `{basePath}/questions/{rpcId}` | 设备（≥ operator） | 提问作答；`answers` 必须覆盖每个问题一次；已结算返回 409 `not-pending` |
@@ -64,7 +71,7 @@ DSH Host 内的移动网关：对原生 Android 客户端提供版本化的 REST
 | `basePath` | `/api/mobile/v2` | 挂载点，必须 `/` 开头且无尾斜杠 |
 | `instanceId` | 每进程随机 8 位 | 宿主实例号；**生产必须配置**，否则重启即变 |
 | `instanceName` | 空 | 展示给手机的宿主名；空则不出现 |
-| `features` | `sessions, stream, prompt, cancel, approvals, questions, tools, create, rename, search, models, workspaces, files, attachments, stats, git, terminal` | 实际实现的能力名，必须是契约枚举内的字符串 |
+| `features` | `sessions, stream, prompt, cancel, approvals, questions, tools, create, rename, search, models, workspaces, files, attachments, stats, git, terminal, plugins, pluginContent` | 实际实现的能力名，必须是契约枚举内的字符串 |
 | `limits.messagePage` | 50 | 单页消息上限 |
 | `limits.attachmentBytes` | 26214400 | 附件上限 |
 | `limits.eventBatch` | 200 | 单批事件上限 |
@@ -81,8 +88,28 @@ DSH Host 内的移动网关：对原生 Android 客户端提供版本化的 REST
 | `cloudflare.token` | 空 | 命名隧道 token；只在宿主，不下发 |
 | `cloudflare.hostname` | 空 | 命名隧道公网域名（如 `dsh.example.com`） |
 | `cloudflare.name` | 空 | 手机上显示的名称；空则用模式默认名 |
+| `pluginContent.pluginRecords` | `false` | 是否把会话里 `plugin:*` 持久事件纳入“其他插件数据”（wire projection 始终纳入） |
+| `webUi.url` | 空 | 主人显式配置的手机可访问桌面 Web UI 地址；空则手机隐藏实验入口，不自动推导回环 |
 
 非法配置在加载时抛错（fail loud），不会静默使用默认值。
+
+## 会话插件内容（plugin-content）
+
+桌面会话面板是浏览器 React slot，宿主没有会话级 UI 清单；本插件提供数据等价的一层：
+
+| 区 | 来源 | 上限 | 说明 |
+|---|---|---|---|
+| `deliverables` | `deliverables/presented` 事件 | 30 | 尾部向前折叠 ≤10×200 条消息；`turn/seq/index` 保留 |
+| `subagents` | `subagentCatalog` / `subagentTiming` + 子会话列表 | 30 | 状态 running/completed/idle，token 与耗时 |
+| `tasks` | `agentTeam` 投影 | 50 | 过滤 `deleted`，进行中优先 |
+| `jobs` | `ctx.jobs.list(sessionId)` | 30 | 只保留 `owner === sessionId`，运行中优先 |
+| `others` | 未知 wire projection（默认）+ `plugin:*` 事件（需配置） | 10 | 统一脱敏、深树/长串截断，客户端标注“原始数据” |
+
+- 每区独立 try/catch，失败返回 `{error, retryable:true}`，不拖垮其他区。
+- `others` 的键名命中 `token|secret|key|password|credential|authorization|cookie` 时值替换为 `[已隐藏]`；单值 >8 KiB 丢弃；不返回模块名、配置或路径。
+- jobs 输出用 `jobs.readAt`（**不是** `read`，避免推进模型读取游标）；停止前校验 owner。
+- 交付物读取只接受本会话 present 白名单内的路径，拒绝符号链接；>25 MB 回 413。
+- `webUi.url` 只是能力声明：宿主不会据此放宽 `ingress`，也不会把设备凭据交给 Web UI；手机在未配置时隐藏入口。
 
 ## WebRTC 隧道（v4.0）
 

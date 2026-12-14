@@ -13,10 +13,19 @@ import '../widgets.dart';
 /// The route stays live by listening to the bridge state stream, so directory
 /// loads and file pages replace themselves without re-navigation.
 class WorkspaceScreen extends StatefulWidget {
-  const WorkspaceScreen({super.key, required this.bridge, required this.state});
+  const WorkspaceScreen({
+    super.key,
+    required this.bridge,
+    required this.state,
+    this.pickFile = false,
+  });
 
   final DshBridge bridge;
   final DshAppState state;
+
+  /// When true, tapping a file stages it as an attachment and closes the
+  /// picker instead of opening the read-only file page.
+  final bool pickFile;
 
   @override
   State<WorkspaceScreen> createState() => _WorkspaceScreenState();
@@ -34,6 +43,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Future<void> _run(Future<void> Function() action) async {
     try {
       await action();
+    } catch (error) {
+      if (mounted) showBridgeError(context, error);
+    }
+  }
+
+  Future<void> _attachWorkspaceFile(String workspaceId, String path) async {
+    try {
+      await widget.bridge.attachWorkspaceFile(workspaceId, path);
+      widget.bridge.closeWorkspaceBrowser();
+      if (mounted) Navigator.of(context).pop();
     } catch (error) {
       if (mounted) showBridgeError(context, error);
     }
@@ -78,7 +97,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           child: Scaffold(
             backgroundColor: Colors.transparent,
             appBar: DshGlassAppBar(
-              title: Text(browser.open ? browser.title : '工作区'),
+              title: Text(
+                widget.pickFile
+                    ? browser.open
+                          ? '选择文件 · ${browser.title}'
+                          : '选择工作区文件'
+                    : browser.open
+                    ? browser.title
+                    : '工作区',
+              ),
               leading: IconButton(
                 icon: Icon(
                   browser.open ? Icons.arrow_back : Icons.close,
@@ -98,7 +125,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     icon: const Icon(Icons.refresh, size: 22),
                     onPressed: () => _run(widget.bridge.refreshWorkspaces),
                   )
-                else
+                else if (!widget.pickFile)
                   IconButton(
                     icon: const Icon(Icons.account_tree_outlined, size: 22),
                     tooltip: 'Git',
@@ -165,6 +192,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Widget _listing(DshAppState state, DshWorkspaceBrowser browser) {
     return Column(
       children: [
+        if (widget.pickFile)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '选择文件后作为附件加入当前对话',
+                style: TextStyle(color: DshColors.textMuted, fontSize: 11),
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: Row(
@@ -241,6 +279,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       onTap: () => _run(
                         () => entry.isDirectory
                             ? widget.bridge.browseWorkspace(child)
+                            : widget.pickFile
+                            ? _attachWorkspaceFile(browser.workspaceId!, child)
                             : widget.bridge.openWorkspaceFile(child),
                       ),
                     );

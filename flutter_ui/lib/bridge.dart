@@ -40,6 +40,14 @@ class DshBridge {
 
   Stream<Map<String, dynamic>> get terminalOutput => _terminalOutput.stream;
 
+  /// Emitted once the platform's own splash window is gone. On Android 12+ the
+  /// system splash covers the Flutter view for a while after the first frame,
+  /// so the branded card may only start its minimum display after this.
+  final StreamController<void> _splashExits =
+      StreamController<void>.broadcast();
+
+  Stream<void> get splashExits => _splashExits.stream;
+
   Stream<Map<String, dynamic>> get states =>
       _states ??= _events.receiveBroadcastStream().map((event) {
         final map = Map<String, dynamic>.from(event as Map);
@@ -101,6 +109,10 @@ class DshBridge {
         if (raw is Map) {
           _terminalOutput.add(Map<String, dynamic>.from(raw));
         }
+        return null;
+      }
+      if (call.method == 'systemSplashGone') {
+        _splashExits.add(null);
         return null;
       }
       if (call.method != 'deepLink') return null;
@@ -167,6 +179,12 @@ class DshBridge {
       _invoke('openWorkspaceFile', {'path': path});
 
   Future<void> closeWorkspaceFile() => _invoke('closeWorkspaceFile');
+
+  /// Stage one file from the host's registered workspace as an attachment.
+  Future<void> attachWorkspaceFile(String workspaceId, String path) => _invoke(
+    'attachWorkspaceFile',
+    {'workspaceId': workspaceId, 'path': path},
+  );
 
   Future<void> loadGit(String workspaceId) =>
       _invoke('loadGit', {'workspaceId': workspaceId});
@@ -240,7 +258,10 @@ class DshBridge {
   Future<void> clearRenameError() => _invoke('clearRenameError');
 
   /// Load the session-local model catalog (called when the picker opens).
-  Future<void> loadModels() => _invoke('loadModels');
+  ///
+  /// [refresh] forces a new host request even if the previous one is stuck.
+  Future<void> loadModels({bool refresh = false}) =>
+      _invoke('loadModels', {'refresh': refresh});
 
   Future<void> selectModel(
     String provider,
@@ -255,6 +276,50 @@ class DshBridge {
   /// `mode` is auto/queue/steer; queue and steer require a running session.
   Future<void> send(String text, {String mode = 'auto'}) =>
       _invoke('send', {'text': text, 'mode': mode});
+
+  /// Load the paired computer's plugin inventory.
+  Future<void> loadPlugins({bool refresh = false}) =>
+      _invoke('loadPlugins', {'refresh': refresh});
+
+  /// Toggle one plugin on the paired computer (admin only on the host).
+  Future<void> setPluginEnabled(String id, bool enabled) =>
+      _invoke('setPluginEnabled', {'id': id, 'enabled': enabled});
+
+  /// Right-drawer plugin content for the open session.
+  Future<void> loadPluginContent({bool force = false}) =>
+      _invoke('loadPluginContent', {'force': force});
+
+  /// Append any new job output; the host cursor lives in the bridge state.
+  Future<void> loadJobOutput(String jobId) =>
+      _invoke('loadJobOutput', {'jobId': jobId});
+
+  Future<void> stopJob(String jobId) => _invoke('stopJob', {'jobId': jobId});
+
+  Future<void> loadDeliverable(String path) =>
+      _invoke('loadDeliverable', {'path': path});
+
+  Future<void> clearDeliverable() => _invoke('clearDeliverable');
+
+  /// Open the owner-configured desktop Web UI in the native hardened viewer.
+  Future<void> openWebPanel() => _invoke('openWebPanel');
+
+  /// Write one presented file to the app cache and open it with the system.
+  Future<void> openDeliverable(String path) =>
+      _invoke('openDeliverable', {'path': path});
+
+  /// Open a subagent's child session, remembering the current one as parent.
+  Future<void> openSubagent(
+    String sessionId, {
+    String? title,
+    String? mode,
+  }) => _invoke('openSubagent', {
+    'sessionId': sessionId,
+    'title': ?title,
+    'mode': ?mode,
+  });
+
+  /// Return from a child session to the parent it was opened from.
+  Future<void> backFromConversation() => _invoke('backFromConversation');
 
   Future<void> cancel() => _invoke('cancel');
 

@@ -12,6 +12,8 @@ import dev.dsh.mobile.data.CredentialStore
 import dev.dsh.mobile.data.ConversationState
 import dev.dsh.mobile.data.OpenSessionStore
 import dev.dsh.mobile.data.SessionRepository
+import dev.dsh.mobile.ui.WebPanelActivity
+import dev.dsh.mobile.ui.WebPanelPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -112,6 +114,49 @@ class AppContainer(context: Context) {
             appContext.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse(url))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Launch the opt-in desktop Web UI viewer, only for a validated origin. */
+    fun openWebPanel(url: String): Boolean {
+        if (!WebPanelPolicy.isValid(url)) return false
+        return runCatching {
+            appContext.startActivity(
+                Intent(appContext, WebPanelActivity::class.java)
+                    .putExtra(WebPanelActivity.EXTRA_URL, url)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Hand one presented deliverable to a document viewer.
+     *
+     * The bytes are written to the app cache only (never shared storage) and
+     * exposed through the single-purpose FileProvider path.
+     */
+    fun openDeliverable(name: String, mediaType: String, bytes: ByteArray): Boolean {
+        val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(96).ifBlank { "file" }
+        val dir = java.io.File(appContext.cacheDir, "deliverables").apply { mkdirs() }
+        val file = java.io.File(dir, safe)
+        file.writeBytes(bytes)
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            appContext,
+            "${appContext.packageName}.fileprovider",
+            file,
+        )
+        val type = mediaType.ifBlank { "application/octet-stream" }
+        return runCatching {
+            appContext.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, type)
+                    .addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_ACTIVITY_NEW_TASK,
+                    ),
             )
             true
         }.getOrDefault(false)

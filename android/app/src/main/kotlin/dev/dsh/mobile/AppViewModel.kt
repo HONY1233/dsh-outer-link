@@ -33,7 +33,7 @@ class AppViewModel(private val repository: SessionRepository) : ViewModel() {
     fun clearSearch() = repository.clearSearch()
     fun renameSession(sessionId: String, title: String) = repository.renameSession(sessionId, title)
     fun clearRenameError() = repository.clearRenameError()
-    fun loadModels() = repository.loadModels()
+    fun loadModels(force: Boolean = false) = repository.loadModels(force)
     fun selectModel(selection: ModelSelection) = repository.selectModel(selection)
     fun send(text: String, mode: String = "auto") = repository.send(text, mode)
     fun cancel() = repository.cancel()

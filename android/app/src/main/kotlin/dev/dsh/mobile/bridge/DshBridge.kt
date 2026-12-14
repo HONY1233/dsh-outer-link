@@ -2,6 +2,7 @@ package dev.dsh.mobile.bridge
 
 import dev.dsh.mobile.AppContainer
 import dev.dsh.mobile.core.model.QuestionAnswerItem
+import dev.dsh.mobile.data.friendly
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -279,6 +280,16 @@ class DshBridge(
                     result.success(ok())
                 }
 
+                "attachWorkspaceFile" -> {
+                    val workspaceId = call.argument<String>("workspaceId").orEmpty()
+                    val path = call.argument<String>("path").orEmpty()
+                    if (workspaceId.isBlank() || path.isBlank()) {
+                        return result.error("attachWorkspaceFile", "workspaceId/path 为空", null)
+                    }
+                    repository.attachWorkspaceFile(workspaceId, path)
+                    result.success(ok())
+                }
+
                 "loadGit" -> {
                     val id = call.argument<String>("workspaceId").orEmpty()
                     if (id.isBlank()) return result.error("loadGit", "workspaceId 为空", null)
@@ -416,7 +427,115 @@ class DshBridge(
                 }
 
                 "loadModels" -> {
-                    repository.loadModels()
+                    repository.loadModels(call.argument<Boolean>("refresh") == true)
+                    result.success(ok())
+                }
+
+                "loadPlugins" -> {
+                    repository.loadPlugins(call.argument<Boolean>("refresh") == true)
+                    result.success(ok())
+                }
+
+                "setPluginEnabled" -> {
+                    val id = call.argument<String>("id").orEmpty()
+                    val enabled = call.argument<Boolean>("enabled")
+                    if (id.isBlank() || enabled == null) {
+                        return result.error("setPluginEnabled", "插件 id 或状态为空", null)
+                    }
+                    repository.setPluginEnabled(id, enabled)
+                    result.success(ok())
+                }
+
+                "loadPluginContent" -> {
+                    repository.loadPluginContent(call.argument<Boolean>("force") == true)
+                    result.success(ok())
+                }
+
+                "loadJobOutput" -> {
+                    val jobId = call.argument<String>("jobId").orEmpty()
+                    if (jobId.isBlank()) return result.error("loadJobOutput", "jobId 为空", null)
+                    repository.loadJobOutput(jobId)
+                    result.success(ok())
+                }
+
+                "stopJob" -> {
+                    val jobId = call.argument<String>("jobId").orEmpty()
+                    if (jobId.isBlank()) return result.error("stopJob", "jobId 为空", null)
+                    repository.stopJob(jobId)
+                    result.success(ok())
+                }
+
+                "loadDeliverable" -> {
+                    val path = call.argument<String>("path").orEmpty()
+                    if (path.isBlank()) return result.error("loadDeliverable", "path 为空", null)
+                    repository.loadDeliverable(path)
+                    result.success(ok())
+                }
+
+                "clearDeliverable" -> {
+                    repository.clearDeliverable()
+                    result.success(ok())
+                }
+
+                "openWebPanel" -> {
+                    val url = repository.state.value.webUiUrl
+                    if (url.isBlank() || !container.openWebPanel(url)) {
+                        return result.error("openWebPanel", "宿主未配置可访问的 Web UI", null)
+                    }
+                    result.success(ok())
+                }
+
+                "openDeliverable" -> {
+                    val path = call.argument<String>("path").orEmpty()
+                    if (path.isBlank()) return result.error("openDeliverable", "path 为空", null)
+                    scope.launch {
+                        try {
+                            val file = repository.readDeliverableForExport(path)
+                            val base64 = file.base64
+                            val text = file.text
+                            val bytes = when {
+                                base64 != null ->
+                                    android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                                text != null -> text.toByteArray()
+                                else -> null
+                            }
+                            if (bytes == null) {
+                                result.error(
+                                    "openDeliverable",
+                                    "该文件无法直接打开（可能过大）",
+                                    null,
+                                )
+                                return@launch
+                            }
+                            val opened = container.openDeliverable(
+                                name = file.name.ifBlank { "file" },
+                                mediaType = file.mediaType,
+                                bytes = bytes,
+                            )
+                            if (opened) {
+                                result.success(ok())
+                            } else {
+                                result.error("openDeliverable", "没有可打开该文件的应用", null)
+                            }
+                        } catch (error: Exception) {
+                            result.error("openDeliverable", error.friendly(), null)
+                        }
+                    }
+                }
+
+                "openSubagent" -> {
+                    val sessionId = call.argument<String>("sessionId").orEmpty()
+                    if (sessionId.isBlank()) return result.error("openSubagent", "sessionId 为空", null)
+                    repository.openSubagent(
+                        sessionId = sessionId,
+                        title = call.argument<String>("title").orEmpty(),
+                        mode = call.argument<String>("mode") ?: "one-shot",
+                    )
+                    result.success(ok())
+                }
+
+                "backFromConversation" -> {
+                    repository.backFromConversation()
                     result.success(ok())
                 }
 

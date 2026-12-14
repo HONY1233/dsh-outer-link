@@ -3,11 +3,16 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge.dart';
+import '../drawers.dart';
 import '../glass.dart';
+import '../host_switcher.dart';
 import '../models.dart';
+import '../new_session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../workspace_filter.dart';
 import 'settings_screen.dart';
+import 'plugins_screen.dart';
 import 'workspace_screen.dart';
 
 class SessionsScreen extends StatefulWidget {
@@ -21,117 +26,81 @@ class SessionsScreen extends StatefulWidget {
 }
 
 class _SessionsScreenState extends State<SessionsScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
   Timer? _searchDebounce;
   bool _searching = false;
-  bool _pickingWorkspace = false;
+  bool _leftDrawerOpen = false;
 
-  /// Refresh workspaces, then let the user pick a placement. With none
-  /// registered the Host default is used directly.
-  Future<void> _newSession() async {
-    if (_pickingWorkspace) return;
-    _pickingWorkspace = true;
-    try {
-      await widget.bridge.refreshWorkspaces();
-      if (!mounted) return;
-      final choice = await showDshSheet<String>(
-        context: context,
-        showDragHandle: true,
-        builder: (sheetContext) => StreamBuilder<Map<String, dynamic>>(
-          stream: widget.bridge.states,
-          builder: (context, snapshot) {
-            final live = snapshot.hasData
-                ? DshAppState.fromMap(snapshot.data!)
-                : widget.state;
-            return SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(20, 4, 20, 8),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        '在哪个工作区新建？',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                  ListTile(
-                    leading: const Icon(
-                      Icons.folder_special_outlined,
-                      size: 20,
-                    ),
-                    title: const Text('使用默认目录'),
-                    onTap: () => Navigator.pop(sheetContext, ''),
-                  ),
-                  for (final workspace in live.workspaces)
-                    ListTile(
-                      leading: const Icon(Icons.folder_outlined, size: 20),
-                      title: Text(
-                        workspace.title.isEmpty
-                            ? workspace.path
-                            : workspace.title,
-                      ),
-                      subtitle: Text(
-                        workspace.path,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      onTap: () =>
-                          Navigator.pop(sheetContext, workspace.workspaceId),
-                    ),
-                  if (live.workspacesLoading)
-                    const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: LinearProgressIndicator(minHeight: 2),
-                    ),
-                  if (live.workspacesError != null)
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        live.workspacesError!,
-                        style: const TextStyle(
-                          color: DshColors.danger,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 12),
-                ],
-              ),
-            );
-          },
-        ),
-      );
-      if (choice == null || !mounted) return;
-      await widget.bridge.createSession(
-        workspaceId: choice.isEmpty ? null : choice,
-      );
-    } catch (error) {
-      if (mounted) showBridgeError(context, error);
-    } finally {
-      _pickingWorkspace = false;
-    }
+  void _openWorkspace() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            WorkspaceScreen(bridge: widget.bridge, state: widget.state),
+      ),
+    );
+  }
+
+  void _openPlugins() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            PluginsScreen(bridge: widget.bridge, state: widget.state),
+      ),
+    );
+  }
+
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            SettingsScreen(bridge: widget.bridge, state: widget.state),
+      ),
+    );
+  }
+
+  Future<void> _showHosts() {
+    return showHostSwitcherSheet(
+      context,
+      bridge: widget.bridge,
+      state: widget.state,
+    );
+  }
+
+  void _selectWorkspace(String? workspaceId) {
+    dshWorkspaceFilter.value = workspaceId;
+  }
+
+  void _handleNewSessionRequest() {
+    if (!consumeNewSessionRequest()) return;
+    if (!mounted) return;
+    startNewSession(context, widget.bridge, widget.state);
+  }
+
+  void _handleFilterChange() {
+    if (mounted) setState(() {});
   }
 
   @override
   void initState() {
     super.initState();
+    dshNewSessionRequests.addListener(_handleNewSessionRequest);
+    dshWorkspaceFilter.addListener(_handleFilterChange);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final state = widget.state;
       if (state.sessions.isEmpty && !state.sessionsLoading) {
         widget.bridge.refreshSessions();
+      }
+      if (consumeNewSessionRequest() && mounted) {
+        startNewSession(context, widget.bridge, widget.state);
       }
     });
   }
 
   @override
   void dispose() {
+    dshNewSessionRequests.removeListener(_handleNewSessionRequest);
+    dshWorkspaceFilter.removeListener(_handleFilterChange);
     _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
@@ -161,6 +130,30 @@ class _SessionsScreenState extends State<SessionsScreen> {
         (session.cwd ?? '').toLowerCase().contains(query);
   }
 
+  List<DshSession> _applyWorkspaceFilter(
+    DshAppState state,
+    List<DshSession> sessions,
+  ) {
+    final id = dshWorkspaceFilter.value;
+    if (id == null) return sessions;
+    for (final workspace in state.workspaces) {
+      if (workspace.workspaceId != id) continue;
+      return sessions
+          .where((session) => workspace.sessionIds.contains(session.sessionId))
+          .toList();
+    }
+    return sessions;
+  }
+
+  DshWorkspace? get _selectedWorkspace {
+    final id = dshWorkspaceFilter.value;
+    if (id == null) return null;
+    for (final workspace in widget.state.workspaces) {
+      if (workspace.workspaceId == id) return workspace;
+    }
+    return null;
+  }
+
   void _toggleSearch() {
     setState(() {
       _searching = !_searching;
@@ -183,173 +176,6 @@ class _SessionsScreenState extends State<SessionsScreen> {
     }
   }
 
-  /// Paired computers, with switch / rename / forget and one "add" entry.
-  Future<void> _showHosts() async {
-    await showDshSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => StreamBuilder<Map<String, dynamic>>(
-        stream: widget.bridge.states,
-        builder: (context, snapshot) {
-          final live = snapshot.hasData
-              ? DshAppState.fromMap(snapshot.data!)
-              : widget.state;
-          return SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 4, 20, 8),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      '已配对的电脑',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-                for (final host in live.hosts)
-                  ListTile(
-                    leading: Icon(
-                      host.current ? Icons.computer : Icons.computer_outlined,
-                      size: 22,
-                      color: host.current ? DshColors.primary : null,
-                    ),
-                    title: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            host.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (host.current) ...[
-                          const SizedBox(width: 8),
-                          const DshStatusPill(
-                            label: '当前',
-                            color: DshColors.primary,
-                          ),
-                        ],
-                      ],
-                    ),
-                    subtitle: Text(
-                      host.origin,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    onTap: host.current
-                        ? null
-                        : () {
-                            Navigator.pop(sheetContext);
-                            widget.bridge.switchHost(host.deviceId);
-                          },
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: '改名',
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          onPressed: () async {
-                            final alias = await _askHostAlias(host);
-                            if (alias != null && alias.isNotEmpty) {
-                              widget.bridge.renameHost(host.deviceId, alias);
-                            }
-                          },
-                        ),
-                        IconButton(
-                          tooltip: '删除',
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          onPressed: () async {
-                            final ok = await _confirmForgetHost(host);
-                            if (ok) widget.bridge.forgetHost(host.deviceId);
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.add_link, size: 22),
-                  title: const Text('添加电脑'),
-                  subtitle: const Text('扫码或粘贴配对串，添加后仍可切回'),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    widget.bridge.beginAddHost();
-                  },
-                ),
-                const SizedBox(height: 8),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Future<String?> _askHostAlias(DshHost host) {
-    final controller = TextEditingController(text: host.label);
-    return showDshDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('电脑名称'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 40,
-          decoration: const InputDecoration(labelText: '只保存在这台手机'),
-          onSubmitted: (value) => Navigator.pop(dialogContext, value.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<bool> _confirmForgetHost(DshHost host) async {
-    final removingCurrent = host.current;
-    final confirmed = await showDshDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('删除「${host.label}」？'),
-        content: Text(
-          removingCurrent
-              ? '这台手机将不再连接该电脑，设备凭据从本机删除。'
-                    '电脑端仍可在设备列表里撤销它。'
-              : '仅从这台手机删除该电脑的配对。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: DshColors.danger),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
-    return confirmed ?? false;
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
@@ -357,9 +183,10 @@ class _SessionsScreenState extends State<SessionsScreen> {
     final now = DateTime.now().millisecondsSinceEpoch;
     final query = _query;
     final queryActive = _searching && query.isNotEmpty;
-    final visibleSessions = queryActive
-        ? state.sessions.where(_matchesQuery).toList()
-        : state.sessions;
+    final visibleSessions = _applyWorkspaceFilter(
+      state,
+      queryActive ? state.sessions.where(_matchesQuery).toList() : state.sessions,
+    );
 
     final running = visibleSessions.where((s) => s.running).toList();
     final idle = visibleSessions.where((s) => !s.running).toList();
@@ -372,38 +199,46 @@ class _SessionsScreenState extends State<SessionsScreen> {
     final slivers = <Widget>[
       SliverToBoxAdapter(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 12, 0),
+          padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  IconButton(
+                    onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                    tooltip: '导航',
+                    icon: const Icon(Icons.menu, size: 22),
+                  ),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '会话',
-                          style: Theme.of(context).textTheme.headlineMedium,
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            StatusDot(
-                              online: !state.sessionsLoading,
-                              label: state.sessionsLoading ? '同步中' : '已连接',
-                            ),
-                            DshStatusPill(
-                              label: scopeLabel(state.myScope),
-                              color: DshColors.primary,
-                            ),
-                          ],
-                        ),
-                      ],
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '会话',
+                            style: Theme.of(context).textTheme.headlineMedium,
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              StatusDot(
+                                online: !state.sessionsLoading,
+                                label: state.sessionsLoading ? '同步中' : '已连接',
+                              ),
+                              DshStatusPill(
+                                label: scopeLabel(state.myScope),
+                                color: DshColors.primary,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   IconButton(
@@ -421,85 +256,83 @@ class _SessionsScreenState extends State<SessionsScreen> {
                     tooltip: '刷新',
                     icon: const Icon(Icons.refresh, size: 22),
                   ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => WorkspaceScreen(
-                          bridge: widget.bridge,
-                          state: widget.state,
-                        ),
-                      ),
-                    ),
-                    tooltip: '工作区文件',
-                    style: IconButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    icon: const Icon(Icons.folder_outlined, size: 20),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            SettingsScreen(bridge: widget.bridge, state: state),
-                      ),
-                    ),
-                    tooltip: '设置',
-                    icon: const Icon(Icons.settings_outlined, size: 22),
-                  ),
                 ],
               ),
-              const SizedBox(height: 4),
-              InkWell(
-                borderRadius: BorderRadius.circular(DshRadius.card),
-                onTap: _showHosts,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          credentials?.hostLabel ?? 'DSH',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: DshColors.textMuted,
-                            fontSize: 13,
-                          ),
+              Padding(
+                padding: const EdgeInsets.only(left: 48, right: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    InkWell(
+                      borderRadius: BorderRadius.circular(DshRadius.card),
+                      onTap: _showHosts,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                credentials?.hostLabel ?? 'DSH',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: DshColors.textMuted,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                            if (state.hosts.length > 1) ...[
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.expand_more,
+                                size: 16,
+                                color: DshColors.textMuted,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${state.hosts.length} 台',
+                                style: const TextStyle(
+                                  color: DshColors.textMuted,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                      if (state.hosts.length > 1) ...[
-                        const SizedBox(width: 4),
-                        const Icon(
-                          Icons.expand_more,
-                          size: 16,
-                          color: DshColors.textMuted,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${state.hosts.length} 台',
+                    ),
+                    if ((credentials?.baseUrl ?? '').isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2, right: 8),
+                        child: Text(
+                          credentials!.baseUrl,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: DshColors.textMuted,
                             fontSize: 11,
                           ),
                         ),
-                      ],
-                    ],
-                  ),
+                      ),
+                    if (_selectedWorkspace != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: InputChip(
+                          visualDensity: VisualDensity.compact,
+                          avatar: const Icon(Icons.folder_outlined, size: 15),
+                          label: Text(
+                            '工作区：${_selectedWorkspace!.title.isEmpty ? _selectedWorkspace!.path : _selectedWorkspace!.title}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          onDeleted: () => _selectWorkspace(null),
+                          deleteIcon: const Icon(Icons.close, size: 14),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              if ((credentials?.baseUrl ?? '').isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2, right: 8),
-                  child: Text(
-                    credentials!.baseUrl,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: DshColors.textMuted,
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
             ],
           ),
         ),
@@ -634,34 +467,46 @@ class _SessionsScreenState extends State<SessionsScreen> {
       }
     }
 
-    slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 104)));
+    slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 24)));
 
-    return DshBackdrop(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        floatingActionButton: state.isAdmin
-            ? FloatingActionButton.extended(
-                onPressed: state.creatingSession ? null : () => _newSession(),
-                icon: state.creatingSession
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: DshColors.onPrimary,
-                        ),
-                      )
-                    : const Icon(Icons.add, size: 22),
-                label: const Text('新建'),
-              )
-            : null,
-        body: SafeArea(
-          bottom: false,
-          child: RefreshIndicator(
-            onRefresh: widget.bridge.refreshSessions,
-            child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: slivers,
+    return PopScope(
+      // At the app root a back press normally finishes the task. While the
+      // drawer is open the same gesture must only close the drawer, including
+      // on devices where the drawer animation never registers history.
+      canPop: !_leftDrawerOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _scaffoldKey.currentState?.closeDrawer();
+      },
+      child: DshBackdrop(
+        child: Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: Colors.transparent,
+          drawerEnableOpenDragGesture: false,
+          drawerScrimColor: Colors.black.withValues(alpha: 0.38),
+          onDrawerChanged: (open) {
+            if (open != _leftDrawerOpen) {
+              setState(() => _leftDrawerOpen = open);
+            }
+          },
+          drawer: DshLeftDrawer(
+            state: state,
+            onNewSession: () =>
+                startNewSession(context, widget.bridge, state),
+            onOpenPlugins: _openPlugins,
+            onOpenWorkspace: _openWorkspace,
+            onOpenSettings: _openSettings,
+            onManageHosts: _showHosts,
+            onSelectWorkspace: _selectWorkspace,
+          ),
+          body: SafeArea(
+            bottom: false,
+            child: RefreshIndicator(
+              onRefresh: widget.bridge.refreshSessions,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: slivers,
+              ),
             ),
           ),
         ),

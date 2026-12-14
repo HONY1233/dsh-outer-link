@@ -1,0 +1,395 @@
+import 'package:dsh_flutter_ui/bridge.dart';
+import 'package:dsh_flutter_ui/drawers.dart';
+import 'package:dsh_flutter_ui/models.dart';
+import 'package:dsh_flutter_ui/plugin_content.dart';
+import 'package:dsh_flutter_ui/theme.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+Map<String, dynamic> _section(
+  List<Map<String, dynamic>> items, {
+  String? error,
+}) => {
+  'count': items.length,
+  'items': items,
+  'error': error,
+  'retryable': error != null,
+};
+
+Map<String, dynamic> _content({
+  List<Map<String, dynamic>> deliverables = const [],
+  List<Map<String, dynamic>> subagents = const [],
+  List<Map<String, dynamic>> tasks = const [],
+  List<Map<String, dynamic>> jobs = const [],
+  List<Map<String, dynamic>> others = const [],
+  String? deliverableError,
+}) => {
+  'sessionId': 's1',
+  'asOfSeq': 9,
+  'truncated': false,
+  'sections': {
+    'deliverables': _section(deliverables, error: deliverableError),
+    'subagents': _section(subagents),
+    'tasks': _section(tasks),
+    'jobs': _section(jobs),
+    'others': _section(others),
+  },
+};
+
+Map<String, dynamic> _conversation({
+  Map<String, dynamic>? content,
+  Map<String, dynamic> jobOutputs = const {},
+  String? error,
+  String? parentSessionId,
+  String? subagentMode,
+}) => {
+  'sessionId': 's1',
+  'title': 'Fix the build',
+  'items': [],
+  'outgoing': [],
+  'pending': [],
+  'connected': true,
+  'lastSeq': 9,
+  'pluginContent': content,
+  'jobOutputs': jobOutputs,
+  'pluginContentError': error,
+  'parentSessionId': parentSessionId,
+  'subagentMode': subagentMode,
+};
+
+Widget _panel(
+  Map<String, dynamic> conversation, {
+  DshBridge? bridge,
+  String? expandedJobId,
+  ValueChanged<String?>? onToggleJob,
+  ValueChanged<DshSubagent>? onOpenSubagent,
+}) => MaterialApp(
+  theme: buildDshTheme(),
+  home: Scaffold(
+    body: SingleChildScrollView(
+      child: PluginContentPanel(
+        bridge: bridge ?? DshBridge(),
+        conversation: DshConversation.fromMap(conversation),
+        expandedJobId: expandedJobId,
+        onToggleJob: onToggleJob ?? (_) {},
+        onOpenSubagent: onOpenSubagent ?? (_) {},
+      ),
+    ),
+  ),
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('dev.dsh.mobile/bridge');
+  const stateChannel = EventChannel('dev.dsh.mobile/state');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  late List<String> calls;
+
+  setUp(() {
+    calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return {'ok': true};
+    });
+    messenger.setMockStreamHandler(
+      stateChannel,
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
+  });
+
+  tearDown(() {
+    messenger.setMockMethodCallHandler(channel, null);
+    messenger.setMockStreamHandler(stateChannel, null);
+  });
+
+  testWidgets('renders the five sections with counts', (tester) async {
+    await tester.pumpWidget(
+      _panel(
+        _conversation(
+          content: _content(
+            deliverables: [
+              {
+                'path': '/w/report.md',
+                'description': '构建报告',
+                'turn': 1,
+                'seq': 3,
+                'index': 0,
+              },
+            ],
+            subagents: [
+              {
+                'id': 'c1',
+                'name': 'worker',
+                'mode': 'continuable',
+                'status': 'running',
+                'title': '梳理迁移',
+                'tokens': 12345,
+                'durationMs': 61000,
+              },
+            ],
+            tasks: [
+              {
+                'id': 't1',
+                'subject': '补测试',
+                'description': '先补宿主测试',
+                'status': 'in_progress',
+                'ownerName': 'lead',
+                'blockedBy': ['t0'],
+              },
+            ],
+            jobs: [
+              {
+                'id': 'bash-1',
+                'kind': 'bash',
+                'label': 'npm test',
+                'status': 'running',
+                'progress': '3/10',
+                'startedAt': 0,
+                'output': {'total': 512, 'earliest': 0},
+              },
+            ],
+            others: [
+              {
+                'id': 'projection:myState',
+                'plugin': 'my-plugin',
+                'kind': 'projection',
+                'title': 'myState',
+                'summary': '{"phase":"x"}',
+                'json': '{"phase":"x"}',
+              },
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('交付物 · 1'), findsOneWidget);
+    expect(find.text('report.md'), findsOneWidget);
+    expect(find.text('子智能体 · 1'), findsOneWidget);
+    expect(find.text('worker'), findsOneWidget);
+    expect(find.text('共享任务 · 1'), findsOneWidget);
+    expect(find.text('补测试'), findsOneWidget);
+    expect(find.text('后台任务 · 1'), findsOneWidget);
+    expect(find.text('npm test'), findsOneWidget);
+    expect(find.text('其他插件数据 · 1'), findsOneWidget);
+    expect(find.text('myState'), findsOneWidget);
+  });
+
+  testWidgets('empty content renders nothing', (tester) async {
+    await tester.pumpWidget(_panel(_conversation(content: _content())));
+    await tester.pump();
+
+    expect(find.textContaining('交付物'), findsNothing);
+    expect(find.textContaining('子智能体'), findsNothing);
+    expect(find.byType(DshDrawerSectionLabel), findsNothing);
+  });
+
+  testWidgets('a section stops at five rows until unfolded', (tester) async {
+    final items = List.generate(
+      7,
+      (index) => {
+        'path': '/w/file-$index.md',
+        'turn': 1,
+        'seq': index,
+        'index': index,
+      },
+    );
+    await tester.pumpWidget(
+      _panel(_conversation(content: _content(deliverables: items))),
+    );
+    await tester.pump();
+
+    expect(find.text('file-4.md'), findsOneWidget);
+    expect(find.text('file-5.md'), findsNothing);
+    expect(find.text('展开其余 2 项'), findsOneWidget);
+
+    await tester.tap(find.text('展开其余 2 项'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('file-6.md'), findsOneWidget);
+    expect(find.text('收起'), findsOneWidget);
+  });
+
+  testWidgets('a failed section offers a forced reload', (tester) async {
+    await tester.pumpWidget(
+      _panel(_conversation(content: _content(deliverableError: '宿主读取交付物失败'))),
+    );
+    await tester.pump();
+
+    expect(find.text('宿主读取交付物失败'), findsOneWidget);
+    await tester.tap(find.byTooltip('重试').first);
+    await tester.pump();
+
+    expect(calls, contains('loadPluginContent'));
+  });
+
+  testWidgets('an expanded job shows output and stops on the second tap', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _panel(
+        _conversation(
+          content: _content(
+            jobs: [
+              {
+                'id': 'bash-1',
+                'kind': 'bash',
+                'label': 'npm test',
+                'status': 'running',
+                'startedAt': 0,
+                'output': {'total': 40, 'earliest': 0},
+              },
+            ],
+          ),
+          jobOutputs: {
+            'bash-1': {
+              'text': 'pass 104\n',
+              'next': 7,
+              'lossy': true,
+              'status': 'running',
+            },
+          },
+        ),
+        expandedJobId: 'bash-1',
+      ),
+    );
+    await tester.pump();
+
+    expect(find.textContaining('pass 104'), findsOneWidget);
+    expect(find.text('较早输出已丢弃'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('停止任务'));
+    await tester.pump();
+    expect(calls, isNot(contains('stopJob')));
+
+    await tester.tap(find.byTooltip('再次点击确认停止'));
+    await tester.pump();
+    expect(calls, contains('stopJob'));
+  });
+
+  testWidgets('tapping a subagent asks the screen to open it', (tester) async {
+    DshSubagent? opened;
+    await tester.pumpWidget(
+      _panel(
+        _conversation(
+          content: _content(
+            subagents: [
+              {
+                'id': 'c1',
+                'name': 'worker',
+                'mode': 'one-shot',
+                'status': 'completed',
+              },
+            ],
+          ),
+        ),
+        onOpenSubagent: (subagent) => opened = subagent,
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('worker'));
+    await tester.pump();
+
+    expect(opened?.id, 'c1');
+    expect(opened?.mode, 'one-shot');
+  });
+
+  testWidgets('other plugin data opens a pretty JSON dialog', (tester) async {
+    await tester.pumpWidget(
+      _panel(
+        _conversation(
+          content: _content(
+            others: [
+              {
+                'id': 'projection:myState',
+                'plugin': 'my-plugin',
+                'kind': 'projection',
+                'title': 'myState',
+                'summary': '{"phase":"x"}',
+                'json': '{"phase":"x"}',
+              },
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('myState'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('"phase": "x"'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.text('复制'), findsNothing);
+  });
+
+  testWidgets('a presented file opens the preview sheet and renders text', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'snapshot') {
+        return {
+          'ok': true,
+          'state': {
+            'conversation': {
+              ..._conversation(),
+              'deliverablePreview': {
+                'ok': true,
+                'kind': 'text',
+                'path': '/w/report.md',
+                'name': 'report.md',
+                'mediaType': 'text/markdown',
+                'bytes': 12,
+                'text': '# 报告\n完成',
+              },
+            },
+          },
+        };
+      }
+      return {'ok': true};
+    });
+    await tester.pumpWidget(
+      _panel(
+        _conversation(
+          content: _content(
+            deliverables: [
+              {
+                'path': '/w/report.md',
+                'description': '构建报告',
+                'turn': 1,
+                'seq': 1,
+                'index': 0,
+              },
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('report.md'));
+    // The sheet animates in while the host reply is still pending.
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(calls, contains('loadDeliverable'));
+    expect(calls, contains('snapshot'));
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.textContaining('# 报告'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(calls, contains('clearDeliverable'));
+  });
+}

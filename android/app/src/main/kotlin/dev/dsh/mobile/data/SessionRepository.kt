@@ -22,6 +22,9 @@ import dev.dsh.mobile.core.model.Lines
 import dev.dsh.mobile.core.model.ModelGroup
 import dev.dsh.mobile.core.model.ModelSelection
 import dev.dsh.mobile.core.model.PendingInteraction
+import dev.dsh.mobile.core.model.PluginContentResponse
+import dev.dsh.mobile.core.model.PluginDeliverableFile
+import dev.dsh.mobile.core.model.PluginInfo
 import dev.dsh.mobile.core.model.PromptContent
 import dev.dsh.mobile.core.model.QuestionAnswerItem
 import dev.dsh.mobile.core.model.QuestionRequestedEvent
@@ -92,6 +95,8 @@ data class AppState(
     val transports: List<TransportRow> = emptyList(),
     /** Lines the host publishes at runtime (Cloudflare); never persisted. */
     val hostLines: List<Line> = emptyList(),
+    /** Opt-in desktop Web UI origin for the experimental plugin-panel viewer. */
+    val webUiUrl: String = "",
     val transportProbing: Boolean = false,
     val transportError: String? = null,
     /** Latest WebRTC data-channel probe against the current origin. */
@@ -111,6 +116,13 @@ data class AppState(
     val workspaces: List<Workspace> = emptyList(),
     val workspacesLoading: Boolean = false,
     val workspacesError: String? = null,
+    /** Installed plugins reported by the host; loaded on demand. */
+    val plugins: List<PluginInfo> = emptyList(),
+    val pluginsLoading: Boolean = false,
+    val pluginsError: String? = null,
+    /** Host lacks the plugin manager service; show a compatibility state. */
+    val pluginsUnavailable: Boolean = false,
+    val pluginTogglingId: String? = null,
     /** Read-only workspace browser; `browser.workspaceId == null` means closed. */
     val browser: WorkspaceBrowserState = WorkspaceBrowserState(),
     /** Read-only Git view for the workspace the browser has open. */
@@ -267,8 +279,32 @@ data class ConversationState(
     val stats: SessionStatsResponse? = null,
     val statsLoading: Boolean = false,
     val statsError: String? = null,
+    /** Session-scoped plugin content for the right drawer. */
+    val pluginContent: PluginContentResponse? = null,
+    val pluginContentLoading: Boolean = false,
+    val pluginContentError: String? = null,
+    /** Incremental retained output for expanded background jobs. */
+    val jobOutputs: Map<String, JobOutputState> = emptyMap(),
+    /** Presented file preview, loaded on demand. */
+    val deliverablePreview: PluginDeliverableFile? = null,
+    val deliverableLoading: Boolean = false,
+    val deliverableError: String? = null,
+    /** Parent session when this is a subagent child; null for a root session. */
+    val parentSessionId: String? = null,
+    /** Subagent mode (`one-shot`, `continuable`, `external`) when opened from the drawer. */
+    val subagentMode: String? = null,
     /** The one session terminal this device keeps open; output stays native-side. */
     val terminal: TerminalSession = TerminalSession(),
+)
+
+/** One job's retained output page, appended as the user keeps the row open. */
+data class JobOutputState(
+    val text: String = "",
+    val next: Long = 0,
+    val lossy: Boolean = false,
+    val status: String = "running",
+    val loading: Boolean = false,
+    val error: String? = null,
 )
 
 /**
@@ -346,6 +382,8 @@ class SessionRepository(
 
     private var streamJob: Job? = null
     private var terminalPollJob: Job? = null
+    /** Root sessions to return to after opening a subagent child. */
+    private val parentStack = ArrayDeque<SessionRow>()
     private val suppressTunnelClose = AtomicBoolean(false)
 
     init {
@@ -765,7 +803,7 @@ class SessionRepository(
                     .filter { it.instanceId == credentials.instanceId && it.deviceId != credentials.deviceId }
                     .forEach { store.remove(it.deviceId) }
                 val stored = store.save(credentials)
-                switchToHost(stored, hostLines)
+                switchToHost(stored, hostLines, capabilities.webUi?.url.orEmpty())
                 refreshSessions()
             } catch (error: Exception) {
                 _state.update { it.copy(pairing = false, pairError = error.friendly()) }
@@ -858,7 +896,11 @@ class SessionRepository(
      * Reset every host-scoped cache and start reaching [stored]. Streaming,
      * tunnelling and the tailnet node are all rebound to the new credentials.
      */
-    private fun switchToHost(stored: Credentials, hostLines: List<Line>? = null) {
+    private fun switchToHost(
+        stored: Credentials,
+        hostLines: List<Line>? = null,
+        webUiUrl: String = "",
+    ) {
         streamJob?.cancel()
         streamJob = null
         stopTerminal(_state.value.session)
@@ -871,6 +913,7 @@ class SessionRepository(
             transports = transportsFor(credentials),
             hosts = hostRows(credentials),
             hostLines = hostLines.orEmpty(),
+            webUiUrl = webUiUrl,
             addingHost = false,
         )
         if (credentials.tailnetEnabled) {
@@ -1135,6 +1178,7 @@ class SessionRepository(
                 val active = current.credentials ?: credentials
                 current.copy(
                     hostLines = hostLines,
+                    webUiUrl = caps.webUi?.url.orEmpty(),
                     transports = transportsFor(active, hostLines),
                 )
             }
@@ -1279,6 +1323,7 @@ class SessionRepository(
 
     fun openSession(row: SessionRow) {
         val credentials = _state.value.credentials ?: return
+        parentStack.clear()
         streamJob?.cancel()
         stopTerminal(_state.value.session)
         val title = row.title.ifBlank { "未命名会话" }
@@ -1324,6 +1369,7 @@ class SessionRepository(
         stopTerminal(_state.value.session)
         streamJob?.cancel()
         streamJob = null
+        parentStack.clear()
         openSessions?.clear()
         _state.update { it.copy(session = null) }
     }
@@ -1457,11 +1503,14 @@ class SessionRepository(
         _state.update { it.copy(renameError = null) }
     }
 
-    /** Load the current session's model catalog; called when the picker opens. */
-    fun loadModels() {
+    /**
+     * Load the current session's model catalog; called when the picker opens.
+     * [force] starts a fresh request even when an earlier one looks stuck.
+     */
+    fun loadModels(force: Boolean = false) {
         val credentials = _state.value.credentials ?: return
         val session = _state.value.session ?: return
-        if (session.modelsLoading) return
+        if (session.modelsLoading && !force) return
         scope.launch {
             updateSession(session.sessionId) { it.copy(modelsLoading = true, modelsError = null) }
             try {
@@ -1523,6 +1572,191 @@ class SessionRepository(
                 _state.update { it.copy(workspacesLoading = false, workspacesError = error.friendly()) }
             }
         }
+    }
+
+    /** Read the host's installed plugin inventory (display fields only). */
+    fun loadPlugins(refresh: Boolean = false) {
+        val credentials = _state.value.credentials ?: return
+        if (_state.value.pluginsLoading) return
+        scope.launch {
+            _state.update { it.copy(pluginsLoading = true, pluginsError = null) }
+            try {
+                val response = api.plugins(credentials, refresh)
+                _state.update {
+                    it.copy(
+                        plugins = response.items,
+                        pluginsUnavailable = response.unavailable,
+                        pluginsLoading = false,
+                    )
+                }
+            } catch (error: Exception) {
+                val message = if (error is ApiException && error.status == 404) {
+                    "电脑端版本过旧，请更新宿主插件后再查看插件"
+                } else {
+                    error.friendly()
+                }
+                _state.update { it.copy(pluginsLoading = false, pluginsError = message) }
+            }
+        }
+    }
+
+    /** Enable or disable one host plugin; the host reloads it immediately. */
+    fun setPluginEnabled(id: String, enabled: Boolean) {
+        val credentials = _state.value.credentials ?: return
+        if (id.isBlank() || _state.value.pluginTogglingId != null) return
+        scope.launch {
+            _state.update { it.copy(pluginTogglingId = id, pluginsError = null) }
+            try {
+                api.setPluginEnabled(credentials, id, enabled)
+                val response = api.plugins(credentials, refresh = true)
+                _state.update {
+                    it.copy(
+                        plugins = response.items,
+                        pluginsUnavailable = response.unavailable,
+                        pluginTogglingId = null,
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update { it.copy(pluginTogglingId = null, pluginsError = error.friendly()) }
+            }
+        }
+    }
+
+    /** Read the right-drawer plugin sections for the open session. */
+    fun loadPluginContent(force: Boolean = false) {
+        val credentials = _state.value.credentials ?: return
+        val session = _state.value.session ?: return
+        if (session.pluginContentLoading && !force) return
+        updateSession(session.sessionId) {
+            it.copy(pluginContentLoading = true, pluginContentError = null)
+        }
+        scope.launch {
+            try {
+                val content = api.pluginContent(credentials, session.sessionId)
+                updateSession(session.sessionId) {
+                    it.copy(pluginContent = content, pluginContentLoading = false, pluginContentError = null)
+                }
+            } catch (error: Exception) {
+                updateSession(session.sessionId) {
+                    it.copy(pluginContentLoading = false, pluginContentError = error.friendly())
+                }
+            }
+        }
+    }
+
+    /** Append the next retained output page of one background job. */
+    fun loadJobOutput(jobId: String) {
+        val credentials = _state.value.credentials ?: return
+        val session = _state.value.session ?: return
+        val current = session.jobOutputs[jobId] ?: JobOutputState()
+        if (current.loading) return
+        updateSession(session.sessionId) {
+            it.copy(jobOutputs = it.jobOutputs + (jobId to current.copy(loading = true, error = null)))
+        }
+        scope.launch {
+            try {
+                val page = api.jobOutput(credentials, session.sessionId, jobId, current.next)
+                val text = buildString {
+                    append(current.text)
+                    for (chunk in page.chunks) append(chunk.text)
+                }
+                updateSession(session.sessionId) {
+                    it.copy(
+                        jobOutputs = it.jobOutputs + (jobId to JobOutputState(
+                            text = text,
+                            next = page.next,
+                            lossy = current.lossy || page.lossy,
+                            status = page.status,
+                            loading = false,
+                            error = null,
+                        )),
+                    )
+                }
+            } catch (error: Exception) {
+                updateSession(session.sessionId) {
+                    it.copy(jobOutputs = it.jobOutputs + (jobId to current.copy(loading = false, error = error.friendly())))
+                }
+            }
+        }
+    }
+
+    /** Ask the host to stop one job; the drawer refreshes after the receipt. */
+    fun stopJob(jobId: String) {
+        val credentials = _state.value.credentials ?: return
+        val session = _state.value.session ?: return
+        scope.launch {
+            try {
+                api.stopJob(credentials, session.sessionId, jobId)
+                loadPluginContent(force = true)
+            } catch (error: Exception) {
+                updateSession(session.sessionId) { it.copy(pluginContentError = error.friendly()) }
+            }
+        }
+    }
+
+    /** Load one presented file for the in-app preview sheet. */
+    fun loadDeliverable(path: String) {
+        val credentials = _state.value.credentials ?: return
+        val session = _state.value.session ?: return
+        if (path.isBlank() || session.deliverableLoading) return
+        updateSession(session.sessionId) {
+            it.copy(deliverableLoading = true, deliverableError = null, deliverablePreview = null)
+        }
+        scope.launch {
+            try {
+                val file = api.deliverableFile(credentials, session.sessionId, path)
+                updateSession(session.sessionId) {
+                    it.copy(deliverablePreview = file, deliverableLoading = false, deliverableError = null)
+                }
+            } catch (error: Exception) {
+                updateSession(session.sessionId) {
+                    it.copy(deliverableLoading = false, deliverableError = error.friendly())
+                }
+            }
+        }
+    }
+
+    fun clearDeliverable() {
+        val session = _state.value.session ?: return
+        updateSession(session.sessionId) {
+            it.copy(deliverablePreview = null, deliverableError = null, deliverableLoading = false)
+        }
+    }
+
+    /** Fetch one presented file for an external viewer; caller writes it out. */
+    suspend fun readDeliverableForExport(path: String): PluginDeliverableFile {
+        val credentials = _state.value.credentials ?: error("尚未配对")
+        val session = _state.value.session ?: error("没有打开的会话")
+        return api.deliverableFile(credentials, session.sessionId, path)
+    }
+
+    /** Open a direct subagent child, remembering the root session to return to. */
+    fun openSubagent(sessionId: String, title: String, mode: String) {
+        if (sessionId.isBlank()) return
+        val parent = _state.value.session?.let { SessionRow(sessionId = it.sessionId, title = it.title) }
+        val stackBefore = parentStack.toList()
+        openSession(SessionRow(sessionId = sessionId, title = title.ifBlank { "子智能体" }))
+        parentStack.clear()
+        parentStack.addAll(stackBefore)
+        if (parent != null && parent.sessionId != sessionId) {
+            parentStack.addLast(parent)
+            updateSession(sessionId) {
+                it.copy(parentSessionId = parent.sessionId, subagentMode = mode)
+            }
+        }
+    }
+
+    /** Back from a child conversation to its parent; otherwise close to the list. */
+    fun backFromConversation() {
+        val parent = parentStack.removeLastOrNull()
+        if (parent == null) {
+            closeSession()
+            return
+        }
+        val remaining = parentStack.toList()
+        openSession(parent)
+        parentStack.clear()
+        parentStack.addAll(remaining)
     }
 
     /** Open the read-only file browser at one workspace root. */
@@ -1652,6 +1886,43 @@ class SessionRepository(
                 }
             } catch (error: Exception) {
                 updateSession(session.sessionId) { it.copy(uploading = false, uploadError = error.friendly()) }
+            }
+        }
+    }
+
+    /**
+     * Stage one file from a registered host workspace. The host reads the file
+     * in place, so its bytes never travel to the phone and back.
+     */
+    fun attachWorkspaceFile(workspaceId: String, path: String) {
+        val credentials = _state.value.credentials ?: return
+        val session = _state.value.session ?: return
+        if (workspaceId.isBlank() || path.isBlank()) return
+        if (session.uploading) return
+        updateSession(session.sessionId) { it.copy(uploading = true, uploadError = null) }
+        scope.launch {
+            try {
+                val receipt = api.attachWorkspaceFile(credentials, session.sessionId, workspaceId, path)
+                updateSession(session.sessionId) {
+                    it.copy(
+                        uploading = false,
+                        draftFiles = it.draftFiles + DraftFile(
+                            receiptId = receipt.receiptId,
+                            name = receipt.file?.name
+                                ?: path.substringAfterLast('/').ifBlank { "附件" },
+                            bytes = receipt.file?.bytes ?: 0L,
+                        ),
+                    )
+                }
+            } catch (error: Exception) {
+                val message = if (error is ApiException && error.status == 404) {
+                    "电脑端版本过旧，请更新宿主插件后再添加工作区文件"
+                } else {
+                    error.friendly()
+                }
+                updateSession(session.sessionId) {
+                    it.copy(uploading = false, uploadError = message)
+                }
             }
         }
     }

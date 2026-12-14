@@ -386,6 +386,24 @@ ctx.on('user-questions/request', (event, next) => answerQuestion(event, next), {
 
 ---
 
+### 6.4 让插件内容出现在手机右抽屉
+
+手机右抽屉的“插件内容”是**数据面**，不是浏览器 UI：
+
+- **官方五区**（交付物/子智能体/共享任务/后台任务）由 `host-plugin/src/plugin-content.js` 直接从
+  `deliverables/presented`、`subagentCatalog`/`subagentTiming`、`agentTeam`、`ctx.jobs` 组装，
+  插件无需改代码；
+- **第三方回退**：插件只要在会话 projection 里写入带 `wire` 的键，宿主就把未知键作为
+  “其他插件数据”下发给手机（脱敏、限长、只读 JSON）。键名不要命中
+  `token|secret|key|password|credential|authorization|cookie`，否则值会被整体隐藏；
+- **可选**：持久事件 `plugin:<plugin>/<type>` 也能进入回退，但默认关闭，需要宿主在
+  `cordis.yml` 里设置 `pluginContent.pluginRecords: true` 才上报——写事件前先确认内存/审计成本；
+- **不要**依赖 slot 注册的 React 面板在手机上出现。手机没有逐面板深链；需要原样显示浏览器面板
+  只能由主人显式配置 `webUi.url`，用实验 Web 面板打开完整 Web UI。
+
+返回给手机的行必须可 JSON 序列化且不带凭据；后台任务请通过宿主的 `ctx.jobs` 登记（手机按
+`owner === sessionId` 过滤），这样输出读取与停止按钮才能工作。
+
 ## 7. APK 侧确认清单（不改代码）
 
 插件要满足这些，APK 才能原样工作：

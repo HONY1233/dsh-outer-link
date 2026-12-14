@@ -1,8 +1,9 @@
 # DSH 移动端开发方案 v2
 
-> 状态：重写版 · 日期：2026-12-13 · 适用范围：Android 客户端 + DSH 宿主移动网关
+> 状态：重写版 · 日期：2026-12-14 · 适用范围：Android 客户端 + DSH 宿主移动网关
 > 基线：`/home/user/deepseek-harness`（DSH 0.2.3-alpha.4）、`/home/user/DSH/{contract,host-plugin,android,tools}`
 > 旧版：`/home/user/DSH/DSH-移动端开发方案.v1.md`（原生 Android-only 版本，已被本文件取代）
+> APK 构建/签名/发布/安装/验收的最新事实以 [`DSH-APK开发文档.md`](DSH-APK开发文档.md) 为准；本文保留总体架构、协议与路线图。
 
 **状态标记**
 
@@ -168,7 +169,7 @@
 | `QrDecodeTest` | ✅ 2/2（ZXing 生成二维码 → Y 平面 → `QrDecoder`；非配对内容被忽略） |
 | `LanDiscoveryTest` | ✅ 2/2（IPv6 URL + NSD 自注册/发现） |
 | `:app:testDebugUnitTest` | ✅ 7/7 bridge 映射（凭据裁剪、工具/待办、P2P、隧道、持久线路、统计/终端/Git） |
-| Flutter `flutter analyze` / `test` | ✅ 0 issue / 81/81（含 4 张 golden、玻璃三档、流式 Markdown、本地搜索/吸顶、入场动效） |
+| Flutter `flutter analyze` / `test` | ✅ 0 issue / 120/120（含 10 张 golden、双抽屉、玻璃三档、流式 Markdown、本地搜索/吸顶、入场动效、模型选择器、插件页、像素鲸鱼与启动页） |
 | Go `go test` / `go vet` | ✅ 7/7 / 通过 |
 | 模拟器 UI | ✅ 原生配对/列表/对话/工具/审批/提问/通知/重连；Flutter 列表/对话/发送 |
 | 真机 | ⬜ 尚未系统验证 |
@@ -177,9 +178,9 @@
 
 | 能力 | 已有 | 缺口 |
 |---|---|---|
-| 会话列表分页 | 消息“加载更早”；会话搜索（正文，宿主索引关闭时显式报错） | 宿主 `GET /sessions` 未实现 archived/before/limit；无会话列表无限滚动、归档视图、标题本地搜索、今天/昨天分组 |
-| 工具卡 | 通用标题/输出/展开 | 无 terminal/diff/search/web/subagent/plan 专用渲染；无子代理进入 |
-| 排队/steer | 宿主支持 `auto/queue/steer` | App 固定 `auto`；无排队消息区/删除 |
+| 会话列表 | 标题/cwd 本地即时过滤；正文搜索；运行中/最近/更早吸顶分组；长按改名 | 宿主 `GET /sessions` 未实现 archived/before/limit；无会话列表无限滚动、归档视图、今天/昨天细分 |
+| 工具卡 | terminal/diff/search/read/web/image 分型、状态、退出码、路径、增删行、展开参数/输出 | 无 subagent/plan 专用卡；无子代理进入 |
+| 排队/steer | 运行中发送弹出“排队发送 / 打断并引导”；宿主支持 `auto/queue/steer` | 无排队消息区/删除 |
 | 工作区/模型 | 会话级模型目录与选择（含推理档位）；`GET /workspaces` + 新建会话选工作区；只读工作区文件浏览（目录/文本页） | 无工作区改名/排序/新建；文件只读，无编辑/下载/搜索；单页 1000 行 |
 | 附件/图片 | 图片内联 prompt、其他文件上传拿 receiptId、历史图片按需读回并显示 | 无拍摄、无多选批量、无重试断点；Flutter 依赖原生 picker |
 | 设备管理 | 列表/作用域/撤销/重命名 | 无审计日志 |
@@ -194,7 +195,7 @@
 
 - 子代理、计划/待办 UI。
 - 会话归档/分组、审计日志。
-- 离线缓存、性能门禁、CI 发布、签名。
+- 离线缓存、性能门禁、CI 发布。
 - 局域网零接触配对（明确后置）。
 - 平板双栏、多语言（P2/P3）。
 
@@ -206,7 +207,7 @@
 | 模拟器 | Android 16 `dsh_test`（Windows `emulator.exe`），Wi-Fi 已连 `AndroidWifi` |
 | 配对方式 | 默认 `adb reverse tcp:3090 tcp:3090` + `127.0.0.1`；LAN 模式直连宿主局域网 IP |
 | 模型 | `magpie` / `opencode-go/deepseek-v4.1-flash` |
-| APK | `android/app/build/outputs/apk/debug/app-debug.apk`；x86_64 debug 约 117 MB（Flutter 引擎已按 `ndkVersion` 剥离符号）；release arm64 约 60 MB（未签名） |
+| APK | `android/app/build/outputs/apk/debug/app-debug.apk`；x86_64 debug 约 141 MB（Flutter 引擎已按 `ndkVersion` 剥离符号）；release arm64 约 60 MB（配置签名时为正式签名包） |
 | Flutter | 3.50.3 / Dart 3.14.3，`/home/user/Zcode/.tooling/flutter` |
 | Go | 1.27.5，`/home/user/Zcode/.tooling/go` |
 | Android SDK | 35 + 36，build-tools 36.0.0，CMake 3.22.1 |
@@ -829,6 +830,24 @@ Flutter 实现建议：
 
 ---
 
+### 7.8 会话右抽屉的插件内容（v5.12）
+
+桌面端会话面板（`conversation.session.panel.section`）是浏览器 React slot，宿主没有“会话级 UI 清单”，因此移动端分三层实现：
+
+| 层 | 内容 | 数据来源 |
+|---|---|---|
+| 官方五区（原生） | 交付物、子智能体、共享任务、后台任务 | 宿主 `GET /v2/sessions/{id}/plugin-content` |
+| 通用回退 | 未适配插件的 wire projection / `plugin:*` record，原始 JSON | 同一响应里的 `others`（默认仅 projection；record 需宿主配置 `pluginContent.pluginRecords`） |
+| Web 面板（实验） | 任意浏览器插件面板原样显示 | 主人配置的 `webUi.url`；手机原生 WebView 打开完整 Web UI |
+
+- 右抽屉顺序：会话卡 → 环境 → 官方五区/其他插件数据 → 工具（文件/终端/变更/统计）→ 电脑 Web 面板（仅配置后）。
+- 空区隐藏；每区超过 5 行折叠；每区独立 `error`/`retryable`，抽屉打开时拉取，运行中 3 秒刷新。
+- 交付物：文本/图片内嵌预览；其他文件用 `FileProvider` 写入 `cache/deliverables/` 后交给系统应用。
+- 后台任务：展开按 1 秒增量读取输出（宿主 `readAt`，不推进模型游标）；停止按钮两次点击确认。
+- 子智能体：打开子会话并记录父栈；一次性/外部子会话隐藏输入区，返回键先回父会话。
+- Web 面板：`webUi.url` 来自 capability，宿主不自动推导 `127.0.0.1`；只允许同源导航，无 JS bridge，禁止文件选择/下载，退出时清 cookie、storage 与缓存；不扩展 ingress，也不把设备凭据带进 WebView。
+- 契约：`contract/openapi.yaml` 的四个 `plugin-content` 路由与 `PluginContent*` schema；`features` 增加 `pluginContent`。
+
 ## 8. 路线图与验收
 
 ### 8.1 M2：Flutter parity + 传输基础（6–8 周）
@@ -1041,7 +1060,7 @@ cd ../android
 ./gradlew :app:assembleDebug -PskipDependencyChecks=true
 ```
 
-- 当前 debug APK 默认只含 `x86_64`（约 117 MB）；真机 debug 用 `-PdshDebugAbi=arm64-v8a`；release 只含 `arm64-v8a`。
+- 当前 debug APK 默认只含 `x86_64`（约 141 MB）；真机 debug 用 `-PdshDebugAbi=arm64-v8a`；release 只含 `arm64-v8a`（约 60 MB）。
 - Flutter 3.50 要求 Gradle 9.3/AGP 9.1；宿主暂不升级，构建带 `-PskipDependencyChecks=true`。
 - 宿主 AGP 8.7 不识别 Flutter 生成的 assets，`app/build.gradle.kts` 的 `syncFlutterAssets*` 显式拷贝；缺失时表现为黑屏且 Dart isolate 为空。
 - Android 16 模拟器 Impeller/GLES 黑屏，Manifest 暂时关闭 Impeller。
@@ -1063,11 +1082,11 @@ go build -o /tmp/dsh-gateway .
 | 层级 | 门禁 |
 |---|---|
 | 契约 | `python3 -I contract/validate.py`；OpenAPI/schema/fixtures 全过 |
-| 宿主 | `cd host-plugin && npm test`（89/89） |
+| 宿主 | `cd host-plugin && npm test`（98/98） |
 | Kotlin 单测 | `core:design`、`core:net`；E2EE 向量逐字节 |
 | Kotlin lint | `:app:lintDebug` 0 error |
 | 设备端 | QR 解码、NSD 发现、通知/流 smoke |
-| Flutter | `flutter analyze` 0 issue；`flutter test` 81/81（含 golden、流式 Markdown、本地搜索/吸顶、入场动效）；Kotlin bridge 映射 7/7 |
+| Flutter | `flutter analyze` 0 issue；`flutter test` 120/120（含 10 张 golden、双抽屉、流式 Markdown、本地搜索/吸顶、入场动效、模型选择器、插件页、像素鲸鱼与启动页）；Kotlin bridge 映射 7/7 |
 | Go | `go test` 7/7；`go vet`；SSE flush、WS、DataChannel HTTP/SSE 隧道、TURN relay-only |
 | 集成 | 真实宿主配对→列表→SSE→审批→通知 |
 | 安全 | 无明文日志/凭据；撤销 401；P2P 指纹校验 |
@@ -1180,8 +1199,15 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 | v5.4 | 2026-12-13 | 界面美化 P4：`DshEnterMotion` 入场动效（活跃 turn 80ms 淡入+4dp、审批/提问 120ms 0.98→1、自己发送 120ms 淡入；`disableAnimations` 跳过）；令牌补 focus/hover/highlight/splash、输入错误/禁用描边、按钮禁用态、文本选择色；新增 2 个动效测试；Flutter 81/81 |
 | v5.5 | 2026-12-13 | 前端收口：`FlutterMainActivity` 改为 manifest 唯一 launcher 并接管 `dshpair://`；`UiPrefs.target()` 恒指向 Flutter，通知/深链不再有原生分支；Compose `MainActivity` 改为无 UI 旧通知转发壳；删除原生设置里的 Flutter 预览入口/开关。模拟器冷启动确认直接进入 Flutter 会话页，launcher 与深链 resolver 均为 `.FlutterMainActivity` |
 | v5.6 | 2026-12-14 | 发布硬化：`app/build.gradle.kts` 支持 `keystore.properties`/`DSH_RELEASE_*` 签名（无密钥时仍产出 unsigned 冒烟包）；`android/LICENSE` 与根 `THIRD_PARTY_NOTICES.md` 自动打进 `assets/legal/`；bridge `ready` 回传版本、新增 `legalDoc`；设置→关于显示版本/源码地址（`DSH_SOURCE_URL` Dart define）/许可证全文；debug 与 unsigned release 均 60MB 级构建通过，Flutter 81/81 |
+| v5.7 | 2026-12-14 | 前端双抽屉：`DshGlassDrawer`/`DshLeftDrawer` + 玻璃条目；根页面左抽屉（导航/当前电脑/最近会话）与右抽屉（列表工具/会话工具）；对话头部模型 chip 与“更多”移入右抽屉；抽取 `host_switcher.dart`；修复抽屉打开时 Android 返回直接退出应用；新增 `drawers_test.dart` 与 4 张抽屉 golden，Flutter 93/93、8 张 golden；新增 `DSH-APK开发文档.md`，重写根 README 与 `flutter_ui/README.md` |
+| v5.8 | 2026-12-14 | 界面信息架构 v2 设计稿（未实现）：左抽屉收敛为工作区过滤/连接/设置；右抽屉改为已安装插件（只读）+ 当前项目 + 快捷操作；会话工具迁至 AppBar `⋮`；输入区新增项目/分支/模型/上下文 chip、附件缩略图、排队/引导；新增 `DSH-界面设计方案.md`，并登记宿主 `GET /v2/plugins` 只读代理需求 |
+| v5.9 | 2026-12-14 | 信息架构 v3 落地（对齐桌面端）：模型 seat 移入输入区（两级模型/档位 Sheet、>4 搜索、异步目录跟随、键盘上移、12s 超时强制重试）；排队/插话常驻分段；左抽屉改为品牌/电脑卡 + 新建会话 + 全局面板（插件页/自动化占位）+ 工作区过滤 + 底部设置，移除列表页 FAB 与最近会话；右抽屉改为环境 + 工具，会话操作进 AppBar `⋮`；宿主新增 `GET /v2/plugins` 与 admin `POST /v2/plugins/{id}/enabled`（30s 缓存、受保护条目只读），Kotlin/Flutter 全链路与插件页；Flutter 113/113、宿主 98/98、8 张 golden，模拟器验证模型选择、插件页、左右抽屉与 `⋮` |
+| v5.10 | 2026-12-14 | 空会话背景：移植桌面端官方 `home-whale` 点阵鲸鱼（137 帧 192×108 图集、5.7s、24fps）；仅空白会话显示，进入自动播放一次、点击空白重播，有消息后移除；点阵按 alpha/半径分桶、`drawRawPoints` 批量绘制，`disableAnimations` 不播放，图集缺失静默跳过；新增 `pixel_whale.dart`、3 个组件测试与 `pixel_whale.png` golden，Flutter 117/117、9 张 golden，模拟器验证自动播放与点击重播 |
+| v5.11 | 2026-12-14 | 启动动画：启动页改用同一像素鲸鱼（2× 速度循环、3.2× 墨量、主题蓝），下方保留 `DSH / 移动控制台` wordmark 与连接/错误态；启动页抽到 `lib/splash.dart`（`SplashScreen`），底部内容限高 42% 可滚动；新增 2 个启动页测试与 `splash.png` golden；Flutter 120/120、10 张 golden，模拟器冷启动确认系统图标 splash → 鲸鱼启动页 → 根页面 |
 
 ---
+
+| v5.12 | 2026-12-14 | 会话右抽屉插件内容：宿主 `GET /v2/sessions/{id}/plugin-content` 聚合交付物/子智能体/共享任务/后台任务 + 未适配插件的 projection/`plugin:*` 原始数据回退（脱敏、限长、每区独立失败）；jobs 输出增量（`readAt`，不推进游标）与归属校验停止、交付物白名单/符号链接/25MB 限制；Kotlin/Flutter 模型、桥接、子会话父栈、只读输入区、FileProvider 系统打开；右抽屉五区 UI（计数、5 行折叠、JSON 查看器、预览 Sheet）与 `conversation_plugin_content` golden；原生硬化 WebView（同源导航、无 JS bridge、退出清会话）仅在宿主配置 `webUi.url` 时出现；宿主 104/104、Flutter 132/132、11 张 golden、Kotlin 单测通过 |
 
 ## 附录 A：参考文档
 
@@ -1195,6 +1221,7 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 | 配对 | `packages/client/remote-connection/README.md` |
 | 移动端 UI 规范 | `.agents/skills/dsh-responsive-ui/SKILL.md`、`docs/ui-radius.md`、`docs/web-styling.md` |
 | 本项目契约 | `/home/user/DSH/contract/` |
+| 界面信息架构 | `/home/user/DSH/DSH-界面设计方案.md` |
 | 宿主插件 | `/home/user/DSH/host-plugin/README.md` |
 | Android 运行说明 | `/home/user/DSH/android/README.md` |
 
@@ -1203,11 +1230,11 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 | 项 | 值 |
 |---|---|
 | 原生 Android | 32 个 `.kt` / 5,430 行；模块 `app`、`core:model`、`core:net`、`core:design` |
-| Flutter 测试 | 81/81（模型/bridge/Markdown/待办卡/配对/设置/线路/搜索改名/工作区附件/多电脑/统计终端 Git/玻璃三档/回合轨与工具分型/流式 Markdown 节流/本地搜索与吸顶分区/入场动效/布局/golden） |
-| 宿主测试 | 89/89 |
+| Flutter 测试 | 120/120（模型/bridge/Markdown/待办卡/配对/设置/线路/搜索改名/工作区附件/多电脑/统计终端 Git/玻璃三档/回合轨与工具分型/流式 Markdown 节流/本地搜索与吸顶分区/入场动效/双抽屉/模型选择器/插件页/像素鲸鱼/启动页/布局/10 张 golden） |
+| 宿主测试 | 98/98 |
 | Design Markdown 单测 | 5/5 |
 | 设备端测试 | 4/4（QR 2 + NSD 2） |
-| APK | debug x86_64 约 117 MB；release arm64 约 60 MB（未签名） |
+| APK | debug x86_64 约 141 MB；release arm64 约 60 MB（配置签名时生成正式签名包） |
 | 宿主端点 | 15 条主路径（目标 ≤30） |
 | 协议 | v2 / `dshpair://v1` / AES-256-GCM / HKDF-SHA256 / HMAC-SHA256 |
 | 开发宿主 | `mobile-dev`，`127.0.0.1:3090` |

@@ -2,6 +2,10 @@
 
 DSH 的 Android 客户端。Flutter 是唯一前端（`FlutterMainActivity` 为 launcher），协议层仍是 Kotlin。协议是 `contract/` 里的 v2：设备凭据 + 每请求签名 + AES-256-GCM 信封，SSE 每帧单独加密。
 
+> 当前源码版本 `0.1.0 (1)`，applicationId `dev.dsh.mobile`，minSdk 26 / targetSdk 36。APK 构建、签名、发布、安装与验收见 [`../DSH-APK开发文档.md`](../DSH-APK开发文档.md)；Flutter 结构见 [`../flutter_ui/README.md`](../flutter_ui/README.md)。
+>
+> Debug 与 Release 共用同一个 applicationId 但签名不同，不能互相覆盖安装；不要用卸载来切换，否则会丢 Android Keystore 中的配对凭据。
+
 ## 模块
 
 | 模块 | 职责 |
@@ -16,17 +20,23 @@ DSH 的 Android 客户端。Flutter 是唯一前端（`FlutterMainActivity` 为 
 ## Flutter M2a/M2b
 
 - `FlutterMainActivity` 是 manifest 唯一 launcher，并接管 `dshpair://` 深链；Compose `MainActivity` 只剩无 UI 的旧通知转发壳，原生列表/对话/设置不再可达。
+- 根导航是状态驱动：splash → 配对 → 会话列表 ↔ 对话；对话是根状态，不是 Navigator route。会话列表与对话页各自有 Scaffold，左抽屉挂在两者，右抽屉只挂对话页：左抽屉为品牌/电脑卡、新建会话、全局面板、工作区过滤、设置；右抽屉为当前会话环境与工具。设置、工作区、终端、Git Diff 保留返回箭头，不加抽屉。
+- 抽屉打开时 Android 返回键先关抽屉；对话页再按一次才 `closeSession` 回列表。列表页用 `PopScope(canPop: !drawerOpen)` + `onDrawerChanged` / `onEndDrawerChanged`，避免根页面返回直接退出应用。边缘滑动打开已禁用，入口是菜单/调节按钮。
 - 命令通道 `dev.dsh.mobile/bridge`，事件通道 `dev.dsh.mobile/state`；事件带 revision，状态整体替换。
 - Flutter 不接触 `credential`/`deviceKey`，只拿 `baseUrl`、`instanceId`、`deviceName` 等展示字段。
 - 已验证：会话列表、打开对话、历史/上下文/工具卡、发送并收到助手回复；Markdown（标题/强调/链接/代码块/任务列表/表格）在模拟器渲染；打开 Flutter 会话会启动 `StreamService`，回到列表会停止。
-- 会话核心（Flutter；Compose 实现冻结）：列表搜索（宿主正文检索，未开索引时显式报错）、长按/标题重命名、停止当前回合、会话模型目录与选择（含推理档位）。模型目录在 0.2.3 宿主上经 `typertGateway` 的 `models.catalog` + `session/projections` 读取。运行中发送消息时会先选「排队发送」或「打断并引导」（宿主 `queue`/`steer`；`auto` 在运行中实际也是排队）。
+- 会话核心（Flutter；Compose 实现冻结）：列表搜索（宿主正文检索，未开索引时显式报错）、长按/标题重命名、停止当前回合、输入区模型 seat（两级模型/推理档位选择）。模型目录在 0.2.3 宿主上经 `typertGateway` 的 `models.catalog` + `session/projections` 读取；目录异步到达时选择器跟随状态刷新，超时可强制重试。运行中发送用输入区的「排队 / 插话」分段（宿主 `queue`/`steer`；`auto` 在运行中实际也是排队）。
 - 对话结构（Flutter）：连续助手文本/工具/上下文归入 `DshTurn`（左侧 2px 轨，运行中高亮）；工具卡按 `meta.kind` 分型（terminal 命令/失败行、diff 增删底色、search `path:line`、read 路径头、web 域名摘要、image 占位）。
 - Flutter 视觉：`lib/glass.dart` 提供 G1 真玻璃（顶栏/输入栏/弹层/回到底部）、G2 磨砂卡（会话/工具/审批/提问/用户气泡/设置行）、G3 实心（代码/终端）；`DshBackdrop` 只铺一次静态环境光。设置→外观可切换「全玻璃 / 仅悬浮层 / 关闭」，选择存 `UiPrefs.glass_strength` 并在 `ready()` 读回；测试与 golden 用 `DshGlassPolicy.debugDisable` 走实心。
 - 工具卡（两种 UI）：运行中/完成/失败/取消状态、kind、退出码、路径、`+N −M` 增删行、截断标记；展开看格式化参数与完整输出（输出选择区可复制）。Compose 早已有元数据标签，Flutter 本轮补齐到同等信息密度。
-- 工作区与附件（Flutter；Compose 实现已冻结）：新建会话时选择工作区（或默认目录）；只读工作区文件浏览（逐层目录 + 文本文件一页，越界路径由宿主拒绝）；输入框旁可添加图片/文件——图片以 base64 内联进 prompt，其他文件先上传拿 `receiptId` 再随 prompt 发送；历史消息里的图片点按按需读回并显示。
-- 多电脑（Flutter；Compose 实现已冻结）：Keystore 加密的凭据库支持同时保存多台电脑并记住当前电脑；会话页标题即入口，可切换、改名（别名只存本机）和删除；删除当前电脑会自动切到最近使用的另一台，删除最后一台才回到配对页。「添加电脑」进入同一配对页（可返回），扫码/粘贴配对串后不会丢掉原电脑。同一宿主重新配对会替换旧凭据，不会留下两行。
+- 工作区与附件（Flutter；Compose 实现已冻结）：新建会话时选择工作区（或默认目录）；只读工作区文件浏览（逐层目录 + 文本文件一页，越界路径由宿主拒绝）；输入框旁的 `+` 菜单提供图片/文件/电脑工作区文件——图片以 base64 内联进 prompt，其他文件先上传拿 `receiptId` 再随 prompt 发送；工作区文件由宿主原位读取并经 `fileUploads` 生成 receipt，字节不经过手机；历史消息里的图片点按按需读回并显示。输入框下方常驻用量条（上下文占用、token、缓存、回合/步数），会话打开与回合结束后刷新。
+- 品牌与启动：Manifest 使用 `@mipmap/ic_launcher`（API 26+ adaptive，蓝紫渐变 + 白鲸，无 wordmark）。`FlutterMainActivity` 使用 `Theme.DshMobile.Splash`：API 31+ 由 `values-v31` 的 `windowSplashScreen*` 显示图标 splash，API ≤ 30 由 `launch_background` 显示整张卡片；`NormalTheme` 首帧后切回 `Theme.DshMobile`。Android 12+ 系统 splash 会在首帧后继续覆盖 Flutter，Activity 通过 `SplashScreen.setOnExitAnimationListener` 发 `systemSplashGone`（API ≤ 30 用 `onWindowFocusChanged`），Dart 收到后才开始 900ms 启动页最短展示。Flutter 启动页（`SplashScreen`）播放与空会话相同的像素鲸鱼（2× 速度、主题蓝循环）加 `DSH / 移动控制台` wordmark；原静态卡片保留为 API ≤ 30 窗口背景与资源。资源由 `tools/generate_branding.mjs` 生成。
+- 多电脑（Flutter；Compose 实现已冻结）：Keystore 加密的凭据库支持同时保存多台电脑并记住当前电脑；左抽屉当前电脑卡片、会话列表主机行和右抽屉都可打开切换/改名/删除；别名只存本机，删除当前电脑会自动切到最近使用的另一台，删除最后一台才回到配对页。「添加电脑」进入同一配对页（可返回），扫码/粘贴配对串后不会丢掉原电脑。同一宿主重新配对会替换旧凭据，不会留下两行。
 - 韧性：打开的会话写入 `OpenSessionStore`，进程被系统回收后（含 `StreamService` 因 `START_STICKY` 以空 intent 重建）重新打开 App 会直接回到该会话；`StreamService` 的常驻通知也能从保存的会话恢复。审批通知带「拒绝 / 允许一次」两个动作（未导出的 `ApprovalActionReceiver`），锁屏可见（`VISIBILITY_PUBLIC`），动作直接走仓库的 `answerApproval`，进程刚重启时会等待会话恢复后再提交。
-- Git / 统计 / 终端（Flutter；Compose 实现已冻结）：会话右上角「更多」打开会话统计与终端；工作区浏览顶部「Git」看分支/工作区计数/最近提交，文件页「差异」可在未暂存/已暂存之间切换。统计读宿主投影（`sessionStats`/`tokenUsage`/`contextPressure`），手机不重算；终端是**管理员专属**，用宿主用户权限跑在会话目录，输出由宿主剥离 ANSI 后按 `after` 轮询，返回/关闭即 `DELETE` 宿主进程。终端 transcript 通过一次性 `terminalOutput` 推送（`reset` 表示整段替换），不塞进每个 state 事件；离开会话、切换电脑、删除电脑都会停轮询并关闭宿主终端。
+- 对话页 AppBar 保留返回箭头、标题和状态，右侧为 `☰ / ▤ / ⋮`；`⋮` 提供重命名、统计、终端（admin）、停止（running）、结束会话。
+- 空会话背景 / 启动页（Flutter）：桌面端官方像素鲸鱼图集（`assets/branding/pixel_whale_atlas.webp`，137 帧/5.7s/24fps）在空白会话自动播放一次，点击空白重播；启动页 2× 速度循环。有消息后移除，`disableAnimations` 下不播放。点阵按 alpha/半径分桶批量绘制，图集缺失静默跳过。
+- Git / 统计 / 终端（Flutter；Compose 实现已冻结）：对话页右抽屉打开会话统计与终端；工作区浏览顶部「Git」看分支/工作区计数/最近提交，文件页「差异」可在未暂存/已暂存之间切换。统计读宿主投影（`sessionStats`/`tokenUsage`/`contextPressure`），手机不重算；终端是**管理员专属**，用宿主用户权限跑在会话目录，输出由宿主剥离 ANSI 后按 `after` 轮询，返回/关闭即 `DELETE` 宿主进程。终端 transcript 通过一次性 `terminalOutput` 推送（`reset` 表示整段替换），不塞进每个 state 事件；离开会话、切换电脑、删除电脑都会停轮询并关闭宿主终端。
+- 会话右抽屉插件内容（Flutter）：宿主 `GET /v2/sessions/{id}/plugin-content` 聚合官方五区（交付物/子智能体/共享任务/后台任务），未适配插件以“其他插件数据”显示脱敏 JSON；空区隐藏、每区计数与 5 行折叠、单区失败可重试；打开抽屉拉取、运行中 3 秒刷新、展开后台任务输出按 1 秒增量（宿主 `readAt` 不推进模型游标），停止按钮两次点击确认。交付物文本/图片内嵌预览，其他文件写入 `cache/deliverables/` 后经 `FileProvider`（authority `${applicationId}.fileprovider`，仅该目录）交给系统应用。子智能体行打开子会话并保留父栈，一次性/外部子会话只读并显示提示条，系统返回先回父会话。宿主配置 `webUi.url` 时右抽屉底部出现“电脑 Web 面板（实验）”，由原生 `ui.WebPanelActivity` 加载完整 Web UI：只允许同源导航、无 JS bridge、拒绝文件选择/下载/权限请求，退出时清 cookie/storage/cache；未配置则入口隐藏，宿主不推导回环地址。
 - 审批/提问卡已在真实宿主跑通：Flutter 新建会话 → `ask_user_question` 实时提问 → 选 Blue 提交 → 工具 `ok`；另触发 sandbox 升级审批 → 允许一次 → `bash · ok · dsh-approval-test`。widget 测试同时断言 `answerApproval`/`answerQuestion` 参数。
 - 设置页支持管理员切换设备作用域（viewer/operator/admin，需二次确认撤销）；系统返回键回到会话列表；`FlutterMainActivity` 自己会请求通知权限。
 - 设置页「线路」：配对 payload 的 `urls` 全部保存为候选；支持添加/移除、并发探测 `/health`（显示可达与延迟）、点击切换。切换会清空会话/设备缓存并按新 origin 重拉。已用 `127.0.0.1:3091` 的 Go 网关作第二线路，验证会话、SSE、探测和切换。
@@ -70,7 +80,7 @@ cd /home/user/DSH/android
 
 `local.properties` 已指向本机 SDK；换机器时改它或设置 `ANDROID_HOME`。
 
-Debug 构建默认只打包 `x86_64`（模拟器），当前约 117 MB；真机 debug 加 `-PdshDebugAbi=arm64-v8a`。Release 只打包 `arm64-v8a`。Debug APK 里的 Flutter 资源路径必须是 `assets/flutter_assets/…`，缺了会表现为 Flutter 黑屏且 Dart isolate 为空。
+Debug 构建默认只打包 `x86_64`（模拟器），当前约 141 MB；真机 debug 加 `-PdshDebugAbi=arm64-v8a`。Release 只打包 `arm64-v8a`。Debug APK 里的 Flutter 资源路径必须是 `assets/flutter_assets/…`，缺了会表现为 Flutter 黑屏且 Dart isolate 为空。
 
 Release 构建：
 
@@ -82,7 +92,7 @@ DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-outer-link' | ba
 # 产物：app/build/outputs/apk/release/app-release.apk（约 60 MB）
 ```
 
-`DSH_SOURCE_URL` 会显示在设置→关于，并供 AGPL §6 的 Corresponding Source 使用；默认已内置 `https://github.com/your-org/dsh-outer-link`，发布镜像可用 Dart define 覆盖。Gradle 会自动把 `android/LICENSE` 与根目录 `THIRD_PARTY_NOTICES.md` 拷进 APK 的 `assets/legal/`，设置页可直接阅读。
+`DSH_SOURCE_URL` 会显示在设置→关于，并供 AGPL §6 的 Corresponding Source 使用；默认已内置 `https://github.com/your-org/dsh-outer-link`，发布镜像可用 Dart define 覆盖。Gradle 会自动把 `android/LICENSE` 与根目录 `THIRD_PARTY_NOTICES.md` 拷进 APK 的 `assets/legal/`，设置页可直接阅读。签名、`apksigner`/`zipalign` 核验和发布验收清单见 [`../DSH-APK开发文档.md`](../DSH-APK开发文档.md)。
 
 `app/build.gradle.kts` 固定 `ndkVersion = 28.2.13676358`，否则 AGP 不会剥离 Flutter release 引擎的调试符号（解压后 `libflutter.so` 会从 11 MB 膨胀到 162 MB，APK 从 60 MB 涨到 228 MB）。gomobile AAR 发布为本地 Maven 模块后，lint 能正常建模依赖：`lintDebug` 与 release 的 `lintVitalRelease` 都通过（当前仅 42 条 warning、0 error）。`syncFlutterAssets*` 同时被声明为对应 variant 的 lint 任务依赖，避免 lint 模型与资产拷贝竞态。签名配置只从 `android/keystore.properties` 或环境变量读取，仓库内不保存密钥。
 
@@ -91,7 +101,7 @@ Flutter 自身检查和测试：
 ```sh
 cd /home/user/DSH/flutter_ui
 flutter analyze
-flutter test            # 81/81：模型/bridge/Markdown/待办卡/配对页/设置/线路/自动选路/会话搜索改名模型/工作区与附件/多电脑/统计终端 Git/玻璃三档/回合轨与工具分型/流式 Markdown 节流/本地搜索与吸顶分区/入场动效/关于与许可证/390dp+320dp 布局/4 张 golden
+flutter test            # 120/120：模型两级选择器/插件页/排队插话/bridge/Markdown/待办卡/配对页/设置/线路/自动选路/会话搜索改名/工作区与附件/多电脑/统计终端 Git/玻璃三档/回合轨与工具分型/流式 Markdown 节流/本地搜索与吸顶分区/入场动效/关于与许可证/双抽屉/输入区用量条/+ 菜单/空会话像素鲸鱼/启动页/390dp+320dp 布局/10 张 golden
 # 视觉改动后重新生成：flutter test --update-goldens test/golden_test.dart
 ```
 
@@ -196,13 +206,15 @@ App 会提示检查同一局域网/绑定地址。旧版 `_dsh-mobile._tcp` 属�
 
 ## 目前未做
 
-- Tailscale / Cloudflare 地址接入（机制已在多 URL 上就绪，尚未配置）
+- 双抽屉没有边缘滑动打开（避免与系统返回手势竞争），只用按钮；会话 → 工作区按 `sessionIds` / `cwd` 最长前缀匹配，未登记时右抽屉禁用“变更”并提示；插件面板只原生等价官方五区，其余插件面板需用右抽屉底部的实验 Web 面板（完整 Web UI，无逐面板深链）；不做时间线/计划面板，自动化任务仅占位。见 [`../DSH-界面设计方案.md`](../DSH-界面设计方案.md)
+- Debug/Release 共用 `dev.dsh.mobile` 但签名不同，不能并存或互相覆盖；切换需卸载并丢配对，尚未拆 `.debug` 包名
+- 仓库未配置 CI；发布门禁目前靠本地命令，见 `../DSH-APK开发文档.md`
+- 应用内自动更新未做
 - 局域网零接触配对（宿主确认后免扫码；目前发现只预填地址，票据仍走扫码/粘贴）
-- 工作区/附件/图片消息已做；模型选择、搜索已做
 - 文件浏览只读（无上传到工作区、无编辑/删除）；单页上限 1000 行/1 MiB，二进制只报错不预览
 - Git 只读：不做 add/commit/push/stash；diff 只按单文件（未暂存/已暂存可切换），200 KiB 上限
 - 终端需要设备作用域为 admin（宿主拒绝 operator），且用宿主用户权限运行；输出是轮询的，不是低延迟终端复用，交互式全屏程序（vim/top）体验有限
-- 消息分页无限滚动（有"加载更早"）
+- 有“加载更早”，但未做双向无限滚动
 - P2P 已作为持久线路：v2 HTTP/SSE 经本地 IPv4 loopback 代理进入 DataChannel；5s 心跳/15s 超时回退、10s 自动重试。信令 `hello` 携带 ICE 服务器与 `relayOnly`，客户端等 `hello` 后再发 offer；`RELAY` 策略下经内嵌 TURN（TCP）走通。默认网络变化（`onAvailable`）会关闭并重建隧道，重协商期间短暂回退直连。ICE restart、弱网矩阵未做
 - 审计日志
 

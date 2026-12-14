@@ -35,7 +35,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   /** Display name for the host; omitted from capabilities when empty. */
   instanceName: '',
   /** Capabilities this build actually implements. */
-  features: Object.freeze(['sessions', 'stream', 'prompt', 'cancel', 'approvals', 'questions', 'tools', 'create', 'rename', 'search', 'models', 'workspaces', 'files', 'attachments', 'stats', 'git', 'terminal']),
+  features: Object.freeze(['sessions', 'stream', 'prompt', 'cancel', 'approvals', 'questions', 'tools', 'create', 'rename', 'search', 'models', 'workspaces', 'files', 'attachments', 'stats', 'git', 'terminal', 'plugins', 'pluginContent']),
   /** Contract limits advertised to clients. */
   limits: Object.freeze({
     messagePage: 50,
@@ -83,6 +83,22 @@ export const DEFAULT_CONFIG = Object.freeze({
     hostname: '',
     name: '',
   }),
+  /**
+   * Read-only fallback rows for third-party plugin records. Wire projections
+   * are always exposed; durable `plugin:*` records may contain internal state,
+   * so they stay behind this explicit switch.
+   */
+  pluginContent: Object.freeze({
+    pluginRecords: false,
+  }),
+  /**
+   * Opt-in desktop Web UI URL for the experimental WebView panel. Empty keeps
+   * the entry hidden; the URL must be reachable from the phone and must not be
+   * derived from a loopback address.
+   */
+  webUi: Object.freeze({
+    url: '',
+  }),
 })
 
 /** Cordis plugin name. */
@@ -105,6 +121,8 @@ export function normalizeConfig(config = {}) {
     rtc: { ...DEFAULT_CONFIG.rtc, ...(config.rtc ?? {}) },
     ingress: { ...DEFAULT_CONFIG.ingress, ...(config.ingress ?? {}) },
     cloudflare: { ...DEFAULT_CONFIG.cloudflare, ...(config.cloudflare ?? {}) },
+    pluginContent: { ...DEFAULT_CONFIG.pluginContent, ...(config.pluginContent ?? {}) },
+    webUi: { ...DEFAULT_CONFIG.webUi, ...(config.webUi ?? {}) },
   }
   const basePath = merged.basePath
   if (typeof basePath !== 'string' || !basePath.startsWith('/') || basePath.endsWith('/')) {

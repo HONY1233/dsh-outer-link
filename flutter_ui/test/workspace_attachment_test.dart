@@ -81,7 +81,9 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.text('新建'));
+    await tester.tap(find.byTooltip('导航'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建会话'));
     await tester.pumpAndSettle();
     expect(find.text('在哪个工作区新建？'), findsOneWidget);
     expect(find.text('使用默认目录'), findsOneWidget);
@@ -152,9 +154,88 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byTooltip('添加附件'));
+    await tester.tap(find.byTooltip('添加内容'));
     await tester.pumpAndSettle();
-    expect(calls.any((call) => call.method == 'pickAttachment'), isTrue);
+    expect(find.text('添加内容'), findsOneWidget);
+    expect(find.text('图片'), findsOneWidget);
+    expect(find.text('电脑工作区文件'), findsOneWidget);
+
+    await tester.tap(find.text('文件'));
+    await tester.pumpAndSettle();
+    final pick = calls.firstWhere((call) => call.method == 'pickAttachment');
+    expect(pick.arguments['accept'], 'any');
+  });
+
+  testWidgets('the composer image shortcut asks for an image', (tester) async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return {'ok': true, 'name': 'photo.png'};
+    });
+    final state = DshAppState.fromMap(
+      _app(
+        conversation: {
+          'sessionId': 's1',
+          'title': 'Chat',
+          'connected': true,
+          'items': [],
+          'outgoing': [],
+        },
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDshTheme(),
+        home: ConversationScreen(bridge: DshBridge(), state: state),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('添加内容'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('图片'));
+    await tester.pumpAndSettle();
+    final pick = calls.firstWhere((call) => call.method == 'pickAttachment');
+    expect(pick.arguments['accept'], 'image');
+  });
+
+  testWidgets('the workspace picker stages the selected file', (tester) async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return {'ok': true};
+    });
+    final state = DshAppState.fromMap(
+      _app(
+        browser: {
+          'workspaceId': 'ws-1',
+          'title': 'DSH',
+          'path': 'src',
+          'entries': [
+            {'name': 'main.dart', 'type': 'file', 'size': 14},
+          ],
+        },
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDshTheme(),
+        home: WorkspaceScreen(
+          bridge: DshBridge(),
+          state: state,
+          pickFile: true,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('选择文件 · DSH'), findsOneWidget);
+    await tester.tap(find.text('main.dart'));
+    await tester.pump();
+    final attach = calls.firstWhere(
+      (call) => call.method == 'attachWorkspaceFile',
+    );
+    expect(attach.arguments, {'workspaceId': 'ws-1', 'path': 'src/main.dart'});
   });
 
   testWidgets('a user message renders a cached image and an uncached label', (

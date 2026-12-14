@@ -13,6 +13,7 @@ import { authenticate, reply } from './auth.js'
 import { sendError, sendJson } from './http.js'
 import { registerInteractionRoutes } from './interactions.js'
 import { claimPairing } from './pairing.js'
+import { registerPluginRoutes } from './plugins.js'
 import { registerSessionRoutes } from './sessions.js'
 import { registerWorkspaceRoutes } from './workspaces.js'
 import { DeviceStore, SCOPES, scopeAllows } from './store.js'
@@ -104,6 +105,11 @@ export function registerRoutes(ctx, config, options = {}) {
         ...(config.instanceName === '' ? {} : { name: config.instanceName }),
       },
       bff: { version: config.bffVersion },
+      // Opt-in desktop Web UI surface for the experimental WebView panel.
+      // Empty means the phone hides the entry; no loopback is derived here.
+      ...(typeof config.webUi?.url === 'string' && config.webUi.url !== ''
+        ? { webUi: { url: config.webUi.url } }
+        : {}),
       // Runtime facts from the host (currently Cloudflare); the phone treats
       // source="host" lines as read-only and never sends them back.
       lines: hostLines(),
@@ -250,5 +256,6 @@ export function registerRoutes(ctx, config, options = {}) {
 
   registerSessionRoutes(ctx, config)
   registerWorkspaceRoutes(ctx, config)
+  registerPluginRoutes(ctx, config)
   registerInteractionRoutes(ctx, config)
 }

@@ -169,6 +169,15 @@ class DshConversation {
     this.stats,
     this.statsLoading = false,
     this.statsError,
+    this.pluginContent,
+    this.pluginContentLoading = false,
+    this.pluginContentError,
+    this.jobOutputs = const {},
+    this.deliverablePreview,
+    this.deliverableLoading = false,
+    this.deliverableError,
+    this.parentSessionId,
+    this.subagentMode,
     this.terminal = const DshTerminalInfo(),
   });
 
@@ -205,6 +214,25 @@ class DshConversation {
   final DshStatsResponse? stats;
   final bool statsLoading;
   final String? statsError;
+
+  /// Right-drawer plugin sections for this session.
+  final DshPluginContent? pluginContent;
+  final bool pluginContentLoading;
+  final String? pluginContentError;
+
+  /// Incremental retained output for expanded background jobs.
+  final Map<String, DshJobOutput> jobOutputs;
+  final DshDeliverableFile? deliverablePreview;
+  final bool deliverableLoading;
+  final String? deliverableError;
+
+  /// Parent session when this is a subagent child.
+  final String? parentSessionId;
+  final String? subagentMode;
+
+  bool get isSubagent => parentSessionId != null;
+  bool get readOnlySubagent =>
+      isSubagent && (subagentMode == 'one-shot' || subagentMode == 'external');
 
   /// The one session terminal this device keeps; its transcript arrives on
   /// `DshBridge.terminalOutput` instead of riding every state event.
@@ -244,6 +272,22 @@ class DshConversation {
         : DshStatsResponse.fromMap(map['stats'] as Map),
     statsLoading: map['statsLoading'] as bool? ?? false,
     statsError: map['statsError'] as String?,
+    pluginContent: map['pluginContent'] == null
+        ? null
+        : DshPluginContent.fromMap(map['pluginContent'] as Map),
+    pluginContentLoading: map['pluginContentLoading'] as bool? ?? false,
+    pluginContentError: map['pluginContentError'] as String?,
+    jobOutputs: {
+      for (final entry in (map['jobOutputs'] as Map? ?? const {}).entries)
+        entry.key as String: DshJobOutput.fromMap(entry.value as Map),
+    },
+    deliverablePreview: map['deliverablePreview'] == null
+        ? null
+        : DshDeliverableFile.fromMap(map['deliverablePreview'] as Map),
+    deliverableLoading: map['deliverableLoading'] as bool? ?? false,
+    deliverableError: map['deliverableError'] as String?,
+    parentSessionId: map['parentSessionId'] as String?,
+    subagentMode: map['subagentMode'] as String?,
     terminal: DshTerminalInfo.fromMap(
       map['terminal'] as Map? ?? const <String, dynamic>{},
     ),
@@ -667,8 +711,391 @@ class DshWorkspace {
   );
 }
 
-class DshWorkspaceEntry {
-  const DshWorkspaceEntry({
+/// One installed plugin as the host exposes it: display fields only.
+class DshPlugin {
+  const DshPlugin({
+    required this.id,
+    required this.title,
+    this.description = '',
+    this.icon,
+    this.enabled = false,
+    this.phase,
+    this.readOnly = false,
+  });
+
+  final String id;
+  final String title;
+  final String description;
+
+  /// `data:image/...;base64,...` from the host, when supplied.
+  final String? icon;
+  final bool enabled;
+
+  /// pending / loading / active / failed / unloading, or null.
+  final String? phase;
+
+  /// Only the desktop can change this plugin.
+  final bool readOnly;
+
+  String get statusLabel => switch (phase) {
+    'active' => '运行中',
+    'loading' => '加载中',
+    'pending' => '等待加载',
+    'failed' => '异常',
+    'unloading' => '卸载中',
+    _ => enabled ? '未加载' : '已停用',
+  };
+
+  factory DshPlugin.fromMap(Map<dynamic, dynamic> map) => DshPlugin(
+    id: map['id'] as String? ?? '',
+    title: map['title'] as String? ?? '',
+    description: map['description'] as String? ?? '',
+    icon: map['icon'] as String?,
+    enabled: map['enabled'] as bool? ?? false,
+    phase: map['phase'] as String?,
+    readOnly: map['readOnly'] as bool? ?? false,
+  );
+}
+
+/// One section of the right-drawer plugin content; `error` replaces the rows.
+class DshPluginSection<T> {
+  const DshPluginSection({
+    this.count = 0,
+    this.items = const [],
+    this.error,
+    this.retryable = false,
+  });
+
+  final int count;
+  final List<T> items;
+  final String? error;
+  final bool retryable;
+
+  bool get isEmpty => items.isEmpty && error == null;
+}
+
+class DshPluginContent {
+  const DshPluginContent({
+    this.sessionId = '',
+    this.asOfSeq,
+    this.truncated = false,
+    this.deliverables = const DshPluginSection(),
+    this.subagents = const DshPluginSection(),
+    this.tasks = const DshPluginSection(),
+    this.jobs = const DshPluginSection(),
+    this.others = const DshPluginSection(),
+  });
+
+  final String sessionId;
+  final int? asOfSeq;
+  final bool truncated;
+  final DshPluginSection<DshDeliverable> deliverables;
+  final DshPluginSection<DshSubagent> subagents;
+  final DshPluginSection<DshTask> tasks;
+  final DshPluginSection<DshJob> jobs;
+  final DshPluginSection<DshPluginOther> others;
+
+  /// True while a subagent or background job can still change state, which is
+  /// what makes the open drawer worth refreshing.
+  bool get hasRunningWork =>
+      subagents.items.any((item) => item.running) ||
+      jobs.items.any((item) => item.running);
+
+  factory DshPluginContent.fromMap(Map<dynamic, dynamic> map) {
+    final sections = map['sections'] as Map? ?? const {};
+    return DshPluginContent(
+      sessionId: map['sessionId'] as String? ?? '',
+      asOfSeq: map['asOfSeq'] == null ? null : _int(map['asOfSeq']),
+      truncated: map['truncated'] as bool? ?? false,
+      deliverables: _pluginSection(
+        sections['deliverables'],
+        DshDeliverable.fromMap,
+      ),
+      subagents: _pluginSection(sections['subagents'], DshSubagent.fromMap),
+      tasks: _pluginSection(sections['tasks'], DshTask.fromMap),
+      jobs: _pluginSection(sections['jobs'], DshJob.fromMap),
+      others: _pluginSection(sections['others'], DshPluginOther.fromMap),
+    );
+  }
+}
+
+DshPluginSection<T> _pluginSection<T>(
+  Object? raw,
+  T Function(Map<dynamic, dynamic>) parse,
+) {
+  final map = raw is Map ? raw : const {};
+  return DshPluginSection<T>(
+    count: _int(map['count']),
+    items: _list(map['items']).map(parse).toList(),
+    error: map['error'] as String?,
+    retryable: map['retryable'] as bool? ?? false,
+  );
+}
+
+class DshDeliverable {
+  const DshDeliverable({
+    required this.path,
+    this.description,
+    this.turn = 0,
+    this.seq = 0,
+    this.index = 0,
+  });
+
+  final String path;
+  final String? description;
+  final int turn;
+  final int seq;
+  final int index;
+
+  String get name {
+    final parts = path.split('/');
+    return parts.isEmpty ? path : parts.last;
+  }
+
+  factory DshDeliverable.fromMap(Map<dynamic, dynamic> map) => DshDeliverable(
+    path: map['path'] as String? ?? '',
+    description: map['description'] as String?,
+    turn: _int(map['turn']),
+    seq: _int(map['seq']),
+    index: _int(map['index']),
+  );
+}
+
+class DshSubagent {
+  const DshSubagent({
+    required this.id,
+    this.name,
+    this.label,
+    this.mode = 'one-shot',
+    this.status = 'idle',
+    this.title,
+    this.tokens,
+    this.durationMs = 0,
+  });
+
+  final String id;
+  final String? name;
+  final String? label;
+  final String mode;
+  final String status;
+  final String? title;
+  final int? tokens;
+  final int durationMs;
+
+  String get displayName =>
+      (name != null && name!.isNotEmpty)
+      ? name!
+      : (label != null && label!.isNotEmpty)
+      ? label!
+      : displayTitle;
+
+  String get displayTitle =>
+      (title != null && title!.isNotEmpty) ? title! : id;
+
+  bool get running => status == 'running';
+
+  factory DshSubagent.fromMap(Map<dynamic, dynamic> map) => DshSubagent(
+    id: map['id'] as String? ?? '',
+    name: map['name'] as String?,
+    label: map['label'] as String?,
+    mode: map['mode'] as String? ?? 'one-shot',
+    status: map['status'] as String? ?? 'idle',
+    title: map['title'] as String?,
+    tokens: map['tokens'] == null ? null : _int(map['tokens']),
+    durationMs: _int(map['durationMs']),
+  );
+}
+
+class DshTask {
+  const DshTask({
+    required this.id,
+    this.subject = '',
+    this.description = '',
+    this.status = 'pending',
+    this.ownerName,
+    this.ownerId,
+    this.blockedBy = const [],
+  });
+
+  final String id;
+  final String subject;
+  final String description;
+  final String status;
+  final String? ownerName;
+  final String? ownerId;
+  final List<String> blockedBy;
+
+  String get owner =>
+      (ownerName != null && ownerName!.isNotEmpty)
+      ? ownerName!
+      : (ownerId ?? '');
+
+  factory DshTask.fromMap(Map<dynamic, dynamic> map) => DshTask(
+    id: map['id'] as String? ?? '',
+    subject: map['subject'] as String? ?? '',
+    description: map['description'] as String? ?? '',
+    status: map['status'] as String? ?? 'pending',
+    ownerName: map['ownerName'] as String?,
+    ownerId: map['ownerId'] as String?,
+    blockedBy:
+        (map['blockedBy'] as List?)?.map((item) => '$item').toList() ??
+        const [],
+  );
+}
+
+class DshJobOutputInfo {
+  const DshJobOutputInfo({this.total = 0, this.earliest = 0});
+
+  final int total;
+  final int earliest;
+
+  factory DshJobOutputInfo.fromMap(Map<dynamic, dynamic> map) =>
+      DshJobOutputInfo(
+        total: _int(map['total']),
+        earliest: _int(map['earliest']),
+      );
+}
+
+class DshJob {
+  const DshJob({
+    required this.id,
+    this.kind = 'job',
+    this.label = '',
+    this.status = 'running',
+    this.progress,
+    this.detail,
+    this.exitCode,
+    this.startedAt = 0,
+    this.finishedAt,
+    this.output = const DshJobOutputInfo(),
+  });
+
+  final String id;
+  final String kind;
+  final String label;
+  final String status;
+  final String? progress;
+  final String? detail;
+  final int? exitCode;
+  final int startedAt;
+  final int? finishedAt;
+  final DshJobOutputInfo output;
+
+  bool get running => status == 'running' || status == 'stopping';
+  bool get failed => status == 'failed';
+
+  factory DshJob.fromMap(Map<dynamic, dynamic> map) => DshJob(
+    id: map['id'] as String? ?? '',
+    kind: map['kind'] as String? ?? 'job',
+    label: map['label'] as String? ?? '',
+    status: map['status'] as String? ?? 'running',
+    progress: map['progress'] as String?,
+    detail: map['detail'] as String?,
+    exitCode: map['exitCode'] == null ? null : _int(map['exitCode']),
+    startedAt: _int(map['startedAt']),
+    finishedAt: map['finishedAt'] == null ? null : _int(map['finishedAt']),
+    output: DshJobOutputInfo.fromMap(
+      map['output'] as Map? ?? const <String, dynamic>{},
+    ),
+  );
+}
+
+class DshJobOutput {
+  const DshJobOutput({
+    this.text = '',
+    this.next = 0,
+    this.lossy = false,
+    this.status = 'running',
+    this.loading = false,
+    this.error,
+  });
+
+  final String text;
+  final int next;
+  final bool lossy;
+  final String status;
+  final bool loading;
+  final String? error;
+
+  bool get running => status == 'running' || status == 'stopping';
+
+  factory DshJobOutput.fromMap(Map<dynamic, dynamic> map) => DshJobOutput(
+    text: map['text'] as String? ?? '',
+    next: _int(map['next']),
+    lossy: map['lossy'] as bool? ?? false,
+    status: map['status'] as String? ?? 'running',
+    loading: map['loading'] as bool? ?? false,
+    error: map['error'] as String?,
+  );
+}
+
+class DshPluginOther {
+  const DshPluginOther({
+    required this.id,
+    this.plugin = '',
+    this.kind = '',
+    this.title = '',
+    this.summary = '',
+    this.json,
+    this.seq,
+  });
+
+  final String id;
+  final String plugin;
+  final String kind;
+  final String title;
+  final String summary;
+
+  /// Already redacted and bounded JSON text from the host.
+  final String? json;
+  final int? seq;
+
+  factory DshPluginOther.fromMap(Map<dynamic, dynamic> map) => DshPluginOther(
+    id: map['id'] as String? ?? '',
+    plugin: map['plugin'] as String? ?? '',
+    kind: map['kind'] as String? ?? '',
+    title: map['title'] as String? ?? '',
+    summary: map['summary'] as String? ?? '',
+    json: map['json'] as String?,
+    seq: map['seq'] == null ? null : _int(map['seq']),
+  );
+}
+
+class DshDeliverableFile {
+  const DshDeliverableFile({
+    this.kind = 'file',
+    this.path = '',
+    this.name = '',
+    this.mediaType = 'application/octet-stream',
+    this.bytes = 0,
+    this.text,
+    this.base64,
+    this.tooLarge = false,
+  });
+
+  final String kind;
+  final String path;
+  final String name;
+  final String mediaType;
+  final int bytes;
+  final String? text;
+  final String? base64;
+  final bool tooLarge;
+
+  factory DshDeliverableFile.fromMap(Map<dynamic, dynamic> map) =>
+      DshDeliverableFile(
+        kind: map['kind'] as String? ?? 'file',
+        path: map['path'] as String? ?? '',
+        name: map['name'] as String? ?? '',
+        mediaType: map['mediaType'] as String? ?? 'application/octet-stream',
+        bytes: _int(map['bytes']),
+        text: map['text'] as String?,
+        base64: map['base64'] as String?,
+        tooLarge: map['tooLarge'] as bool? ?? false,
+      );
+}
+
+class DshWorkspaceEntry {  const DshWorkspaceEntry({
     required this.name,
     required this.type,
     this.size,
@@ -976,11 +1403,17 @@ class DshAppState {
     this.workspaces = const [],
     this.workspacesLoading = false,
     this.workspacesError,
+    this.plugins = const [],
+    this.pluginsLoading = false,
+    this.pluginsError,
+    this.pluginsUnavailable = false,
+    this.pluginTogglingId,
     this.browser = const DshWorkspaceBrowser(),
     this.git = const DshGitState(),
     this.attachmentImages = const {},
     this.hosts = const [],
     this.addingHost = false,
+    this.webUiUrl = '',
   });
 
   final int revision;
@@ -1010,6 +1443,13 @@ class DshAppState {
   final List<DshWorkspace> workspaces;
   final bool workspacesLoading;
   final String? workspacesError;
+
+  /// Installed plugins on the paired computer, display fields only.
+  final List<DshPlugin> plugins;
+  final bool pluginsLoading;
+  final String? pluginsError;
+  final bool pluginsUnavailable;
+  final String? pluginTogglingId;
   final DshWorkspaceBrowser browser;
 
   /// Git summary/log/diff for the open workspace.
@@ -1023,6 +1463,9 @@ class DshAppState {
 
   /// True while the pair screen is adding a computer beside the current one.
   final bool addingHost;
+
+  /// Owner-configured desktop Web UI origin; empty hides the WebView entry.
+  final String webUiUrl;
 
   DshHost? get currentHost {
     for (final host in hosts) {
@@ -1073,6 +1516,11 @@ class DshAppState {
     workspaces: _list(map['workspaces']).map(DshWorkspace.fromMap).toList(),
     workspacesLoading: map['workspacesLoading'] as bool? ?? false,
     workspacesError: map['workspacesError'] as String?,
+    plugins: _list(map['plugins']).map(DshPlugin.fromMap).toList(),
+    pluginsLoading: map['pluginsLoading'] as bool? ?? false,
+    pluginsError: map['pluginsError'] as String?,
+    pluginsUnavailable: map['pluginsUnavailable'] as bool? ?? false,
+    pluginTogglingId: map['pluginTogglingId'] as String?,
     browser: DshWorkspaceBrowser.fromMap(
       map['browser'] as Map? ?? const <String, dynamic>{},
     ),
@@ -1084,6 +1532,7 @@ class DshAppState {
         const {},
     hosts: _list(map['hosts']).map(DshHost.fromMap).toList(),
     addingHost: map['addingHost'] as bool? ?? false,
+    webUiUrl: (map['webUi'] as Map?)?['url'] as String? ?? '',
   );
 }
 

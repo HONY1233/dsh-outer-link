@@ -1,0 +1,11 @@
+{
+  "name": "dsh-mobile-tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "branding": "node generate_branding.mjs"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6"
+  }
+}

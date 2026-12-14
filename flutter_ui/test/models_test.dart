@@ -140,4 +140,18 @@ void main() {
     expect(state.log, isNull);
     expect(state.diff, isNull);
   });
+
+  test('one-shot and external children are read-only', () {
+    DshConversation child({String? mode}) => DshConversation.fromMap({
+      'sessionId': 'c1',
+      'parentSessionId': 'p1',
+      'subagentMode': mode,
+    });
+
+    expect(child(mode: 'one-shot').isSubagent, isTrue);
+    expect(child(mode: 'one-shot').readOnlySubagent, isTrue);
+    expect(child(mode: 'external').readOnlySubagent, isTrue);
+    expect(child(mode: 'continuable').readOnlySubagent, isFalse);
+    expect(child().readOnlySubagent, isFalse);
+  });
 }

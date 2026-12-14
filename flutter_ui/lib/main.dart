@@ -4,11 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'bridge.dart';
-import 'glass.dart';
 import 'models.dart';
 import 'screens/conversation_screen.dart';
 import 'screens/pair_screen.dart';
 import 'screens/sessions_screen.dart';
+import 'splash.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -39,16 +39,57 @@ class _DshFlutterAppState extends State<DshFlutterApp>
   /// Session link that arrived before a credential was available.
   String? _pendingSession;
 
+  /// Startup splash state. The pixel whale is shown until the platform splash
+  /// is gone and it has been visible for one short beat.
+  Timer? _splashTimer;
+  Timer? _splashFallback;
+  StreamSubscription<void>? _splashSub;
+  bool _firstFrameSeen = false;
+  bool _systemSplashGone = false;
+  bool _splashMinElapsed = false;
+
+  bool get _splashReady => _systemSplashGone && _splashMinElapsed;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _splashSub = widget.bridge.splashExits.listen((_) => _onSystemSplashGone());
     widget.bridge.setDeepLinkHandler(_onDeepLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _firstFrameSeen = true;
+      if (_systemSplashGone) _startSplashMinTimer();
+      // Safety net only: if the platform never reports its splash exit (for
+      // example an unusual activity recreation), never keep the app behind the
+      // brand card forever.
+      _splashFallback = Timer(const Duration(seconds: 5), _onSystemSplashGone);
+    });
     _connect();
+  }
+
+  /// Starts the minimum card duration only once the card is really on screen:
+  /// Android 12+ keeps its own splash window over this isolate for up to a
+  /// couple of seconds after the first frame.
+  void _onSystemSplashGone() {
+    if (!mounted || _systemSplashGone) return;
+    _splashFallback?.cancel();
+    setState(() => _systemSplashGone = true);
+    if (_firstFrameSeen) _startSplashMinTimer();
+  }
+
+  void _startSplashMinTimer() {
+    if (_splashTimer != null) return;
+    _splashTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _splashMinElapsed = true);
+    });
   }
 
   @override
   void dispose() {
+    _splashFallback?.cancel();
+    _splashTimer?.cancel();
+    _splashSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _subscription?.cancel();
     super.dispose();
@@ -146,8 +187,8 @@ class _DshFlutterAppState extends State<DshFlutterApp>
       title: 'DSH',
       debugShowCheckedModeBanner: false,
       theme: buildDshTheme(),
-      home: state == null
-          ? _Splash(error: _fatal, onRetry: _connect)
+      home: state == null || !_splashReady
+          ? SplashScreen(error: _fatal, onRetry: _connect)
           : state.credentials == null
           ? PairScreen(
               bridge: widget.bridge,
@@ -171,61 +212,6 @@ class _DshFlutterAppState extends State<DshFlutterApp>
           : state.conversation != null
           ? ConversationScreen(bridge: widget.bridge, state: state)
           : SessionsScreen(bridge: widget.bridge, state: state),
-    );
-  }
-}
-
-class _Splash extends StatelessWidget {
-  const _Splash({this.error, required this.onRetry});
-
-  final Object? error;
-  final Future<void> Function() onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return DshBackdrop(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.phone_iphone,
-                  size: 48,
-                  color: DshColors.primary,
-                ),
-                const SizedBox(height: 18),
-                if (error == null)
-                  const CircularProgressIndicator()
-                else ...[
-                  Text(
-                    'Flutter 桥接失败',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  SelectableText(
-                    '$error',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: DshColors.textMuted,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(onPressed: onRetry, child: const Text('重试')),
-                  TextButton(
-                    onPressed: () => SystemNavigator.pop(),
-                    child: const Text('返回原生界面'),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
