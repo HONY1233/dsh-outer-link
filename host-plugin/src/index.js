@@ -35,7 +35,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   /** Display name for the host; omitted from capabilities when empty. */
   instanceName: '',
   /** Capabilities this build actually implements. */
-  features: Object.freeze(['sessions', 'stream', 'prompt', 'cancel', 'approvals', 'questions', 'tools', 'create', 'rename', 'search', 'models', 'workspaces', 'files', 'attachments', 'stats', 'git', 'terminal', 'plugins', 'pluginContent']),
+  features: Object.freeze(['sessions', 'stream', 'prompt', 'cancel', 'approvals', 'questions', 'tools', 'create', 'rename', 'search', 'models', 'workspaces', 'files', 'attachments', 'stats', 'git', 'terminal', 'plugins', 'pluginContent', 'sessionLifecycle']),
   /** Contract limits advertised to clients. */
   limits: Object.freeze({
     messagePage: 50,

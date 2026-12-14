@@ -7,15 +7,15 @@ DSH 的 Android 客户端与宿主插件。**Flutter 是唯一用户前端**；K
 | 应用 | `dev.dsh.mobile`，`0.2.0 (2)`，minSdk 26 / targetSdk 36 |
 | 协议 | v2（`/api/mobile/v2`），契约与夹具在 [`contract/`](contract/) |
 | 前端 | Flutter 3.50.3（add-to-app，Android only） |
-| 基线 | Flutter 135 个测试 / 11 张 golden；宿主插件 113 个测试；Kotlin JVM 测试 + lint 通过 |
+| 基线 | Flutter 140 个测试 / 11 张 golden；宿主插件 114 个测试；Kotlin JVM 测试 + lint 通过 |
 
 ## 能力
 
 - **配对与多电脑**：扫码、粘贴、`dshpair://` 深链；Keystore 加密的凭据库可同时保存多台电脑并记住当前电脑。
-- **会话**：列表、正文检索、新建（admin）、改名、停止；SSE 实时流；消息/上下文/工具卡/审批/提问；加载更早。
+- **会话**：列表、正文检索、新建（admin）、改名、置顶、归档/恢复、停止；SSE 实时流（断线按水位续传并回填缺口）；消息/上下文/工具卡/审批/提问；加载更早。
 - **输入区**：模型 seat（两级选择：模型 + 推理档位，可搜索）、图片/手机文件/电脑工作区文件三种附件、运行中的「排队 / 插话」、常驻上下文与 token 用量条。
 - **双抽屉**：左抽屉为导航、当前电脑、全局面板、工作区过滤与设置；右抽屉为会话环境、**插件内容**、工具与会话操作。
-- **右抽屉插件内容**：宿主聚合的官方五区——交付物、子智能体、共享任务、后台任务——加上未适配插件的“其他插件数据”（脱敏 JSON）。空区隐藏、每区计数与 5 行折叠、单区失败可重试；后台任务可增量看输出并两击停止；交付物支持文本/图片内嵌预览，其他格式写入缓存后经 `FileProvider` 交给系统应用。
+- **右抽屉插件内容**：宿主聚合的官方六区——交付物、子智能体、共享任务、后台任务、计划与待办——加上未适配插件的“其他插件数据”（脱敏 JSON）。空区隐藏、每区计数与 5 行折叠、单区失败可重试；后台任务可增量看输出并两击停止；交付物支持文本/图片内嵌预览，其他格式写入缓存后经 `FileProvider` 交给系统应用。
 - **子会话导航**：点开子智能体会话并保留父栈；一次性/外部子会话只读，返回先回父会话。
 - **工具**：只读工作区文件浏览、Git 摘要/单文件 diff/提交记录、会话统计、管理员专属宿主终端。
 - **传输**：LAN 直连、Cloudflare 隧道、内嵌 userspace Tailscale（tsnet）、WebRTC P2P；全程 v2 信封 + 每请求签名 + AES-256-GCM。
@@ -142,7 +142,7 @@ cd flutter_ui
 flutter test --update-goldens test/golden_test.dart
 ```
 
-`core:net` 的跨端加密向量直接读取 `host-plugin/test/vectors/e2ee-vectors.json`；真实宿主集成测试命令见 `android/README.md`。仓库当前未配置 CI，发布前必须本地跑完上述门禁。
+`core:net` 的跨端加密向量直接读取 `host-plugin/test/vectors/e2ee-vectors.json`；真实宿主集成测试命令见 `android/README.md`。`.github/workflows/ci.yml` 在 push/PR 上复跑契约、宿主、Flutter 与 Android 单测/lint；release 签名与构建仍只在本机完成。
 
 ## 发布
 

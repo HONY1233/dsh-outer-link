@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import test from 'node:test'
 
 import e2ee from '../src/vendor/e2ee.cjs'
-import { dropDeviceStreams, readMessages, streamSession } from '../src/sessions.js'
+import { dropDeviceStreams, listSessions, readMessages, streamSession } from '../src/sessions.js'
 import { pairingAllowed } from '../src/routes.js'
 
 const BASE = '/api/mobile/v2'
@@ -213,4 +213,29 @@ test('pairing attempts are rate limited per window', () => {
   for (let i = 0; i < 20; i += 1) assert.equal(pairingAllowed(key, now + i), true)
   assert.equal(pairingAllowed(key, now + 20), false)
   assert.equal(pairingAllowed(key, now + 61_000), true)
+})
+
+test('the session list annotates pins and hides archived rows by default', async () => {
+  const controller = {
+    async list() {
+      return {
+        items: [
+          { sessionId: 's1', updatedAt: 3, running: false, blank: false },
+          { sessionId: 's2', updatedAt: 2, running: false, blank: false },
+          { sessionId: 's3', updatedAt: 1, running: false, blank: false },
+        ],
+      }
+    },
+  }
+  const pinned = new Set(['s1'])
+  const archived = new Set(['s3'])
+  const active = await listSessions(controller, undefined, { pinned, archived })
+  assert.deepEqual(active.map((row) => row.sessionId), ['s1', 's2'])
+  assert.equal(active[0].pinned, true)
+  assert.equal(active[1].pinned, false)
+  assert.equal(active[0].archived, false)
+
+  const hidden = await listSessions(controller, undefined, { pinned, archived, archivedOnly: true })
+  assert.deepEqual(hidden.map((row) => row.sessionId), ['s3'])
+  assert.equal(hidden[0].archived, true)
 })

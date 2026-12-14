@@ -49,7 +49,7 @@ DSH Host 内的移动网关：对原生 Android 客户端提供版本化的 REST
 | POST | `{basePath}/sessions/{id}/attachment` | 设备（≥ viewer） | 按历史消息里的图片引用读回 base64 |
 | GET | `{basePath}/plugins?refresh=1` | 设备（≥ operator） | 电脑端插件清单（只返回展示字段；缓存 30 秒，`refresh=1` 绕过） |
 | POST | `{basePath}/plugins/{id}/enabled` | 设备（= admin） | 开关电脑端插件；受保护/只读/宿主自身条目 409 |
-| GET | `{basePath}/sessions/{id}/plugin-content` | 设备（≥ operator） | 右抽屉五区：交付物/子智能体/共享任务/后台任务 + 其他插件数据回退 |
+| GET | `{basePath}/sessions/{id}/plugin-content` | 设备（≥ operator） | 右抽屉六区：交付物/子智能体/共享任务/后台任务/计划待办 + 其他插件数据回退 |
 | GET | `{basePath}/sessions/{id}/plugin-content/jobs/{jobId}/output?from=` | 设备（≥ operator） | 后台任务输出增量（`readAt`，≤32 KiB，不推进模型游标） |
 | POST | `{basePath}/sessions/{id}/plugin-content/jobs/{jobId}/stop` | 设备（≥ operator） | 停止本会话的后台任务（校验 owner） |
 | GET | `{basePath}/sessions/{id}/plugin-content/files?path=` | 设备（≥ operator） | 读取本会话 present 过的交付物（文本/图片/base64，≤25 MB） |
@@ -103,6 +103,7 @@ DSH Host 内的移动网关：对原生 Android 客户端提供版本化的 REST
 | `subagents` | `subagentCatalog` / `subagentTiming` + 子会话列表 | 30 | 状态 running/completed/idle，token 与耗时 |
 | `tasks` | `agentTeam` 投影 | 50 | 过滤 `deleted`，进行中优先 |
 | `jobs` | `ctx.jobs.list(sessionId)` | 30 | 只保留 `owner === sessionId`，运行中优先 |
+| `plan` | `todos` / `plan` 投影 | 30 | 待办清单（pending/in_progress/completed）+ 计划模式标记 |
 | `others` | 未知 wire projection（默认）+ `plugin:*` 事件（需配置） | 10 | 统一脱敏、深树/长串截断，客户端标注“原始数据” |
 
 - 每区独立 try/catch，失败返回 `{error, retryable:true}`，不拖垮其他区。

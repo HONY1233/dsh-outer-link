@@ -426,6 +426,22 @@ class DshBridge(
                     result.success(ok())
                 }
 
+                "pinSession" -> {
+                    val sessionId = call.argument<String>("sessionId").orEmpty()
+                    val pinned = call.argument<Boolean>("pinned") ?: false
+                    if (sessionId.isBlank()) return result.error("pinSession", "sessionId 为空", null)
+                    repository.setSessionPinned(sessionId, pinned)
+                    result.success(ok())
+                }
+
+                "archiveSession" -> {
+                    val sessionId = call.argument<String>("sessionId").orEmpty()
+                    val archived = call.argument<Boolean>("archived") ?: false
+                    if (sessionId.isBlank()) return result.error("archiveSession", "sessionId 为空", null)
+                    repository.setSessionArchived(sessionId, archived)
+                    result.success(ok())
+                }
+
                 "loadModels" -> {
                     repository.loadModels(call.argument<Boolean>("refresh") == true)
                     result.success(ok())

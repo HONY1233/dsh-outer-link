@@ -178,10 +178,26 @@ data class SessionRow(
     val running: Boolean = false,
     val blank: Boolean = false,
     val updatedAt: Long = 0,
+    val pinned: Boolean = false,
+    val archived: Boolean = false,
     val cwd: String? = null,
     val origin: String? = null,
     val agentPreset: String? = null,
     val lastSeq: Long = 0,
+)
+
+@Serializable
+data class SessionPinRequest(val pinned: Boolean)
+
+@Serializable
+data class SessionArchiveRequest(val archived: Boolean)
+
+@Serializable
+data class SessionLifecycleResponse(
+    val ok: Boolean = true,
+    val sessionId: String = "",
+    val pinned: Boolean? = null,
+    val archived: Boolean? = null,
 )
 
 @Serializable
@@ -807,11 +823,29 @@ data class PluginOther(
 )
 
 @Serializable
+data class PluginPlanItem(
+    val id: String = "",
+    val subject: String = "",
+    val status: String = "pending",
+)
+
+@Serializable
+data class PluginPlan(
+    val count: Int = 0,
+    val items: List<PluginPlanItem> = emptyList(),
+    val active: Boolean = false,
+    val pending: Boolean = false,
+    val error: String? = null,
+    val retryable: Boolean = false,
+)
+
+@Serializable
 data class PluginContentSections(
     val deliverables: PluginSection<PluginDeliverable> = PluginSection(),
     val subagents: PluginSection<PluginSubagent> = PluginSection(),
     val tasks: PluginSection<PluginTask> = PluginSection(),
     val jobs: PluginSection<PluginJob> = PluginSection(),
+    val plan: PluginPlan = PluginPlan(),
     val others: PluginSection<PluginOther> = PluginSection(),
 )
 

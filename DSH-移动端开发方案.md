@@ -836,12 +836,13 @@ Flutter 实现建议：
 
 | 层 | 内容 | 数据来源 |
 |---|---|---|
-| 官方五区（原生） | 交付物、子智能体、共享任务、后台任务 | 宿主 `GET /v2/sessions/{id}/plugin-content` |
+| 官方六区（原生） | 交付物、子智能体、共享任务、后台任务、计划与待办 | 宿主 `GET /v2/sessions/{id}/plugin-content` |
 | 通用回退 | 未适配插件的 wire projection / `plugin:*` record，原始 JSON | 同一响应里的 `others`（默认仅 projection；record 需宿主配置 `pluginContent.pluginRecords`） |
 | Web 面板（实验） | 任意浏览器插件面板原样显示 | 主人配置的 `webUi.url`；手机原生 WebView 打开完整 Web UI |
 
-- 右抽屉顺序：会话卡 → 环境 → 官方五区/其他插件数据 → 工具（文件/终端/变更/统计）→ 电脑 Web 面板（仅配置后）。
+- 右抽屉顺序：会话卡 → 环境 → 官方六区/其他插件数据 → 工具（文件/终端/变更/统计）→ 电脑 Web 面板（仅配置后）。
 - 空区隐藏；每区超过 5 行折叠；每区独立 `error`/`retryable`，抽屉打开时拉取，运行中 3 秒刷新。
+- 计划与待办：读 `todos`/`plan` 投影，行状态 completed/in_progress/pending，`active` 显示“计划模式”；无投影时整区隐藏。
 - 交付物：文本/图片内嵌预览；其他文件用 `FileProvider` 写入 `cache/deliverables/` 后交给系统应用。
 - 后台任务：展开按 1 秒增量读取输出（宿主 `readAt`，不推进模型游标）；停止按钮两次点击确认。
 - 子智能体：打开子会话并记录父栈；一次性/外部子会话隐藏输入区，返回键先回父会话。
@@ -1209,6 +1210,7 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 
 | v5.12 | 2026-12-14 | 会话右抽屉插件内容：宿主 `GET /v2/sessions/{id}/plugin-content` 聚合交付物/子智能体/共享任务/后台任务 + 未适配插件的 projection/`plugin:*` 原始数据回退（脱敏、限长、每区独立失败）；jobs 输出增量（`readAt`，不推进游标）与归属校验停止、交付物白名单/符号链接/25MB 限制；Kotlin/Flutter 模型、桥接、子会话父栈、只读输入区、FileProvider 系统打开；右抽屉五区 UI（计数、5 行折叠、JSON 查看器、预览 Sheet）与 `conversation_plugin_content` golden；原生硬化 WebView（同源导航、无 JS bridge、退出清会话）仅在宿主配置 `webUi.url` 时出现；宿主 104/104、Flutter 132/132、11 张 golden、Kotlin 单测通过 |
 | v5.13 | 2026-12-14 | 发布 0.2.0：`versionCode 2` / `versionName 0.2.0`；release 62 MB、仅 `arm64-v8a`、v2+v3 签名（证书 SHA-256 `9fe8eb77…`）、`zipalign -c 4` 通过、APK SHA-256 `c238b840…d106bd`；源码地址经 `DSH_SOURCE_URL` 注入并在“关于”页显示；包内含 `assets/legal/` 与像素鲸鱼资源；模拟器验收：卸载 debug → 装 release → 重配对 → 冷启动回到上次会话 → `install -r` 后配对/会话保留；设置→关于显示 `0.2.0 (2)` |
+| v5.14 | 2026-12-14 | 可靠性与功能对齐：宿主 `messages?after=` 多页回填（≤10×200，按原始 record seq 判连续性、未覆盖才 `resyncRequired`），SSE 接受 `?after`/`Last-Event-ID` 并在 baseline 返回 `resumeFrom`；设备撤销即断流，配对按来源 60s/20 次限流（429 `rate-limited`）；客户端水位去重、缺口修复状态（`repairing/repairFromSeq/repairTargetSeq` + 修复条）、35s 心跳看门狗、`session/resync-required`/`tool/update` 事件；会话置顶/归档（宿主 workspaceRegistry、`/pin`/`/archive`、列表分区与恢复，宿主无分页故客户端分区）；右抽屉新增“计划与待办”区（`todos`/`plan` 投影，六区）；契约 `sessionLifecycle` feature、pin/archive schema、`PluginPlan`；宿主 114/114、Flutter 140/140、11 张 golden、Kotlin 单测通过 |
 
 ## 附录 A：参考文档
 

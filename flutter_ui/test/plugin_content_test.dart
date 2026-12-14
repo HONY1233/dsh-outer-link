@@ -23,6 +23,7 @@ Map<String, dynamic> _content({
   List<Map<String, dynamic>> tasks = const [],
   List<Map<String, dynamic>> jobs = const [],
   List<Map<String, dynamic>> others = const [],
+  Map<String, dynamic>? plan,
   String? deliverableError,
 }) => {
   'sessionId': 's1',
@@ -33,6 +34,7 @@ Map<String, dynamic> _content({
     'subagents': _section(subagents),
     'tasks': _section(tasks),
     'jobs': _section(jobs),
+    'plan': plan ?? {'count': 0, 'items': [], 'active': false},
     'others': _section(others),
   },
 };
@@ -185,7 +187,58 @@ void main() {
 
     expect(find.textContaining('交付物'), findsNothing);
     expect(find.textContaining('子智能体'), findsNothing);
+    expect(find.textContaining('计划与待办'), findsNothing);
     expect(find.byType(DshDrawerSectionLabel), findsNothing);
+  });
+
+  testWidgets('plan items render status labels and plan mode', (tester) async {
+    await tester.pumpWidget(
+      _panel(
+        _conversation(
+          content: _content(
+            plan: {
+              'count': 3,
+              'active': true,
+              'items': [
+                {'id': 'todo:0', 'subject': '补契约', 'status': 'completed'},
+                {'id': 'todo:1', 'subject': '补宿主', 'status': 'in_progress'},
+                {'id': 'todo:2', 'subject': '补客户端', 'status': 'pending'},
+              ],
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('计划与待办 · 3'), findsOneWidget);
+    expect(find.text('计划模式'), findsOneWidget);
+    expect(find.text('补契约'), findsOneWidget);
+    expect(find.text('已完成'), findsOneWidget);
+    expect(find.text('进行中'), findsOneWidget);
+    expect(find.text('待办'), findsOneWidget);
+  });
+
+  testWidgets('a failed plan projection offers its reason', (tester) async {
+    await tester.pumpWidget(
+      _panel(
+        _conversation(
+          content: _content(
+            plan: {
+              'count': 0,
+              'items': [],
+              'active': false,
+              'error': '投影不可用',
+              'retryable': true,
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('计划与待办'), findsOneWidget);
+    expect(find.text('投影不可用'), findsOneWidget);
   });
 
   testWidgets('a section stops at five rows until unfolded', (tester) async {

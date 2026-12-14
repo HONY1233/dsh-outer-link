@@ -52,19 +52,8 @@ object BridgeState {
         },
         "addingHost" to state.addingHost,
         "webUi" to linkedMapOf("url" to state.webUiUrl),
-        "sessions" to state.sessions.map { row ->
-            linkedMapOf(
-                "sessionId" to row.sessionId,
-                "title" to row.title,
-                "running" to row.running,
-                "blank" to row.blank,
-                "updatedAt" to row.updatedAt,
-                "cwd" to row.cwd,
-                "origin" to row.origin,
-                "agentPreset" to row.agentPreset,
-                "lastSeq" to row.lastSeq,
-            )
-        },
+        "sessions" to state.sessions.map(::sessionRow),
+        "archivedSessions" to state.archivedSessions.map(::sessionRow),
         "sessionsLoading" to state.sessionsLoading,
         "sessionsError" to state.sessionsError,
         "myScope" to state.myScope,
@@ -255,6 +244,20 @@ object BridgeState {
                 )
             },
         ),
+    )
+
+    private fun sessionRow(row: dev.dsh.mobile.core.model.SessionRow): Map<String, Any?> = linkedMapOf(
+        "sessionId" to row.sessionId,
+        "title" to row.title,
+        "running" to row.running,
+        "blank" to row.blank,
+        "updatedAt" to row.updatedAt,
+        "pinned" to row.pinned,
+        "archived" to row.archived,
+        "cwd" to row.cwd,
+        "origin" to row.origin,
+        "agentPreset" to row.agentPreset,
+        "lastSeq" to row.lastSeq,
     )
 
     private fun conversation(state: ConversationState): Map<String, Any?> = linkedMapOf(

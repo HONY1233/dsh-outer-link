@@ -51,6 +51,8 @@ class DshSession {
     required this.cwd,
     required this.origin,
     required this.lastSeq,
+    this.pinned = false,
+    this.archived = false,
   });
 
   final String sessionId;
@@ -61,6 +63,8 @@ class DshSession {
   final String? cwd;
   final String? origin;
   final int lastSeq;
+  final bool pinned;
+  final bool archived;
 
   String get displayTitle => title.trim().isEmpty ? '未命名会话' : title;
 
@@ -73,6 +77,8 @@ class DshSession {
     cwd: map['cwd'] as String?,
     origin: map['origin'] as String?,
     lastSeq: _int(map['lastSeq']),
+    pinned: map['pinned'] as bool? ?? false,
+    archived: map['archived'] as bool? ?? false,
   );
 }
 
@@ -784,6 +790,52 @@ class DshPluginSection<T> {
   bool get isEmpty => items.isEmpty && error == null;
 }
 
+class DshPlanItem {
+  const DshPlanItem({this.id = '', this.subject = '', this.status = 'pending'});
+
+  final String id;
+  final String subject;
+  final String status;
+
+  bool get done => status == 'completed';
+  bool get inProgress => status == 'in_progress';
+
+  factory DshPlanItem.fromMap(Map<dynamic, dynamic> map) => DshPlanItem(
+    id: map['id'] as String? ?? '',
+    subject: map['subject'] as String? ?? '',
+    status: map['status'] as String? ?? 'pending',
+  );
+}
+
+class DshPluginPlan {
+  const DshPluginPlan({
+    this.count = 0,
+    this.items = const [],
+    this.active = false,
+    this.pending = false,
+    this.error,
+    this.retryable = false,
+  });
+
+  final int count;
+  final List<DshPlanItem> items;
+  final bool active;
+  final bool pending;
+  final String? error;
+  final bool retryable;
+
+  bool get isEmpty => items.isEmpty && error == null;
+
+  factory DshPluginPlan.fromMap(Map<dynamic, dynamic> map) => DshPluginPlan(
+    count: _int(map['count']),
+    items: _list(map['items']).map(DshPlanItem.fromMap).toList(),
+    active: map['active'] as bool? ?? false,
+    pending: map['pending'] as bool? ?? false,
+    error: map['error'] as String?,
+    retryable: map['retryable'] as bool? ?? false,
+  );
+}
+
 class DshPluginContent {
   const DshPluginContent({
     this.sessionId = '',
@@ -793,6 +845,7 @@ class DshPluginContent {
     this.subagents = const DshPluginSection(),
     this.tasks = const DshPluginSection(),
     this.jobs = const DshPluginSection(),
+    this.plan = const DshPluginPlan(),
     this.others = const DshPluginSection(),
   });
 
@@ -803,6 +856,7 @@ class DshPluginContent {
   final DshPluginSection<DshSubagent> subagents;
   final DshPluginSection<DshTask> tasks;
   final DshPluginSection<DshJob> jobs;
+  final DshPluginPlan plan;
   final DshPluginSection<DshPluginOther> others;
 
   /// True while a subagent or background job can still change state, which is
@@ -824,6 +878,7 @@ class DshPluginContent {
       subagents: _pluginSection(sections['subagents'], DshSubagent.fromMap),
       tasks: _pluginSection(sections['tasks'], DshTask.fromMap),
       jobs: _pluginSection(sections['jobs'], DshJob.fromMap),
+      plan: DshPluginPlan.fromMap(sections['plan'] as Map? ?? const {}),
       others: _pluginSection(sections['others'], DshPluginOther.fromMap),
     );
   }
@@ -1391,6 +1446,7 @@ class DshAppState {
     required this.pairing,
     required this.pairError,
     required this.sessions,
+    this.archivedSessions = const [],
     required this.sessionsLoading,
     required this.sessionsError,
     required this.myScope,
@@ -1431,6 +1487,7 @@ class DshAppState {
   final bool pairing;
   final String? pairError;
   final List<DshSession> sessions;
+  final List<DshSession> archivedSessions;
   final bool sessionsLoading;
   final String? sessionsError;
   final String myScope;
@@ -1494,6 +1551,7 @@ class DshAppState {
     pairing: map['pairing'] as bool? ?? false,
     pairError: map['pairError'] as String?,
     sessions: _list(map['sessions']).map(DshSession.fromMap).toList(),
+    archivedSessions: _list(map['archivedSessions']).map(DshSession.fromMap).toList(),
     sessionsLoading: map['sessionsLoading'] as bool? ?? false,
     sessionsError: map['sessionsError'] as String?,
     myScope: map['myScope'] as String? ?? 'operator',

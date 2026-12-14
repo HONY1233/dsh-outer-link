@@ -18,7 +18,7 @@ const MAX_PAGES = 10
 /** Records per history page. */
 const PAGE_MESSAGES = 200
 /** Rows one section may return. */
-const LIMITS = Object.freeze({ deliverables: 30, subagents: 30, tasks: 50, jobs: 30, others: 10 })
+const LIMITS = Object.freeze({ deliverables: 30, subagents: 30, tasks: 50, jobs: 30, others: 10, plan: 30 })
 /** Largest file the phone may preview or open. */
 const MAX_FILE_BYTES = 25 * 1024 * 1024
 /** Largest inline text preview. */
@@ -462,6 +462,31 @@ async function guarded(build) {
 }
 
 /**
+ * Fold the todo list and plan-mode state into one drawer section.
+ * @param {Record<string, unknown>} values - session projection values.
+ * @returns {{ count: number, items: object[], active: boolean, pending?: boolean }} plan body.
+ */
+function planOf(values) {
+  const todos = Array.isArray(values.todos) ? values.todos : []
+  const items = []
+  for (const todo of todos) {
+    if (items.length >= LIMITS.plan) break
+    if (todo === null || typeof todo !== 'object') continue
+    const content = typeof todo.content === 'string' ? todo.content : ''
+    if (content === '') continue
+    const status = ['pending', 'in_progress', 'completed'].includes(todo.status) ? todo.status : 'pending'
+    items.push({ id: `todo:${items.length}`, subject: content, status })
+  }
+  const plan = values.plan !== null && typeof values.plan === 'object' ? values.plan : null
+  return {
+    count: items.length,
+    items,
+    active: plan?.active === true,
+    ...(plan?.pending === true ? { pending: true } : {}),
+  }
+}
+
+/**
  * Read the drawer's plugin content.
  * @param {object} ctx - plugin context.
  * @param {string} sessionId - target session.
@@ -483,12 +508,13 @@ export async function readPluginContent(ctx, sessionId, options = {}) {
   const catalog = Array.isArray(values.subagentCatalog) ? values.subagentCatalog : []
   const team = values.agentTeam !== null && typeof values.agentTeam === 'object' ? values.agentTeam : null
 
-  const [deliverables, subagents, tasks, jobs, others] = await Promise.all([
+  const [deliverables, subagents, tasks, jobs, others, plan] = await Promise.all([
     guarded(() => deliverablesOf(events)),
     guarded(() => subagentsOf(ctx, controller, sessionId, catalog, signal)),
     guarded(() => tasksOf(team) ?? { count: 0, items: [] }),
     guarded(() => jobsOf(ctx, sessionId)),
     guarded(() => othersOf(values, events, options)),
+    guarded(() => planOf(values)),
   ])
   // Section builders return either a ready body or a plain row list.
   const listSection = (body, limit) => Array.isArray(body)
@@ -503,6 +529,7 @@ export async function readPluginContent(ctx, sessionId, options = {}) {
       subagents: listSection(subagents, LIMITS.subagents),
       tasks: listSection(tasks, LIMITS.tasks),
       jobs: listSection(jobs, LIMITS.jobs),
+      plan,
       others,
     },
     ...(folded.truncated ? { truncated: true } : {}),

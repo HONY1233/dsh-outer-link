@@ -124,6 +124,12 @@ test('projects the five sections and hides deleted or foreign work', async () =>
       ],
     },
     demoState: { ok: true, token: 'secret' },
+    todos: [
+      { content: 'write docs', status: 'in_progress' },
+      { content: 'ship', status: 'completed' },
+      { content: 'odd', status: 'weird' },
+    ],
+    plan: { active: true, pending: true },
   }
   const records = [
     event(1, 'deliverables/presented', { turn: 2, callId: 'c', files: [{ path: '/tmp/a.pdf', description: 'report' }] }),
@@ -143,6 +149,12 @@ test('projects the five sections and hides deleted or foreign work', async () =>
   assert.equal(body.sections.others.items[0].plugin, 'projection')
   assert.equal(body.sections.others.items[0].json.token, '[已隐藏]')
   assert.equal(body.sections.others.items.some((row) => row.title === 'title'), false)
+  assert.equal(body.sections.others.items.some((row) => row.title === 'todos'), false)
+  assert.equal(body.sections.plan.count, 3)
+  assert.deepEqual(body.sections.plan.items.map((row) => row.subject), ['write docs', 'ship', 'odd'])
+  assert.deepEqual(body.sections.plan.items.map((row) => row.status), ['in_progress', 'completed', 'pending'])
+  assert.equal(body.sections.plan.active, true)
+  assert.equal(body.sections.plan.pending, true)
 })
 
 test('section failures stay inline', async () => {

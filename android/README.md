@@ -36,7 +36,7 @@ DSH 的 Android 客户端。Flutter 是唯一前端（`FlutterMainActivity` 为 
 - 对话页 AppBar 保留返回箭头、标题和状态，右侧为 `☰ / ▤ / ⋮`；`⋮` 提供重命名、统计、终端（admin）、停止（running）、结束会话。
 - 空会话背景 / 启动页（Flutter）：桌面端官方像素鲸鱼图集（`assets/branding/pixel_whale_atlas.webp`，137 帧/5.7s/24fps）在空白会话自动播放一次，点击空白重播；启动页 2× 速度循环。有消息后移除，`disableAnimations` 下不播放。点阵按 alpha/半径分桶批量绘制，图集缺失静默跳过。
 - Git / 统计 / 终端（Flutter；Compose 实现已冻结）：对话页右抽屉打开会话统计与终端；工作区浏览顶部「Git」看分支/工作区计数/最近提交，文件页「差异」可在未暂存/已暂存之间切换。统计读宿主投影（`sessionStats`/`tokenUsage`/`contextPressure`），手机不重算；终端是**管理员专属**，用宿主用户权限跑在会话目录，输出由宿主剥离 ANSI 后按 `after` 轮询，返回/关闭即 `DELETE` 宿主进程。终端 transcript 通过一次性 `terminalOutput` 推送（`reset` 表示整段替换），不塞进每个 state 事件；离开会话、切换电脑、删除电脑都会停轮询并关闭宿主终端。
-- 会话右抽屉插件内容（Flutter）：宿主 `GET /v2/sessions/{id}/plugin-content` 聚合官方五区（交付物/子智能体/共享任务/后台任务），未适配插件以“其他插件数据”显示脱敏 JSON；空区隐藏、每区计数与 5 行折叠、单区失败可重试；打开抽屉拉取、运行中 3 秒刷新、展开后台任务输出按 1 秒增量（宿主 `readAt` 不推进模型游标），停止按钮两次点击确认。交付物文本/图片内嵌预览，其他文件写入 `cache/deliverables/` 后经 `FileProvider`（authority `${applicationId}.fileprovider`，仅该目录）交给系统应用。子智能体行打开子会话并保留父栈，一次性/外部子会话只读并显示提示条，系统返回先回父会话。宿主配置 `webUi.url` 时右抽屉底部出现“电脑 Web 面板（实验）”，由原生 `ui.WebPanelActivity` 加载完整 Web UI：只允许同源导航、无 JS bridge、拒绝文件选择/下载/权限请求，退出时清 cookie/storage/cache；未配置则入口隐藏，宿主不推导回环地址。
+- 会话右抽屉插件内容（Flutter）：宿主 `GET /v2/sessions/{id}/plugin-content` 聚合官方六区（交付物/子智能体/共享任务/后台任务/计划与待办），未适配插件以“其他插件数据”显示脱敏 JSON；空区隐藏、每区计数与 5 行折叠、单区失败可重试；打开抽屉拉取、运行中 3 秒刷新、展开后台任务输出按 1 秒增量（宿主 `readAt` 不推进模型游标），停止按钮两次点击确认。交付物文本/图片内嵌预览，其他文件写入 `cache/deliverables/` 后经 `FileProvider`（authority `${applicationId}.fileprovider`，仅该目录）交给系统应用。子智能体行打开子会话并保留父栈，一次性/外部子会话只读并显示提示条，系统返回先回父会话。宿主配置 `webUi.url` 时右抽屉底部出现“电脑 Web 面板（实验）”，由原生 `ui.WebPanelActivity` 加载完整 Web UI：只允许同源导航、无 JS bridge、拒绝文件选择/下载/权限请求，退出时清 cookie/storage/cache；未配置则入口隐藏，宿主不推导回环地址。
 - 审批/提问卡已在真实宿主跑通：Flutter 新建会话 → `ask_user_question` 实时提问 → 选 Blue 提交 → 工具 `ok`；另触发 sandbox 升级审批 → 允许一次 → `bash · ok · dsh-approval-test`。widget 测试同时断言 `answerApproval`/`answerQuestion` 参数。
 - 设置页支持管理员切换设备作用域（viewer/operator/admin，需二次确认撤销）；系统返回键回到会话列表；`FlutterMainActivity` 自己会请求通知权限。
 - 设置页「线路」：配对 payload 的 `urls` 全部保存为候选；支持添加/移除、并发探测 `/health`（显示可达与延迟）、点击切换。切换会清空会话/设备缓存并按新 origin 重拉。已用 `127.0.0.1:3091` 的 Go 网关作第二线路，验证会话、SSE、探测和切换。
@@ -206,9 +206,9 @@ App 会提示检查同一局域网/绑定地址。旧版 `_dsh-mobile._tcp` 属�
 
 ## 目前未做
 
-- 双抽屉没有边缘滑动打开（避免与系统返回手势竞争），只用按钮；会话 → 工作区按 `sessionIds` / `cwd` 最长前缀匹配，未登记时右抽屉禁用“变更”并提示；插件面板只原生等价官方五区，其余插件面板需用右抽屉底部的实验 Web 面板（完整 Web UI，无逐面板深链）；不做时间线/计划面板，自动化任务仅占位。见 [`../DSH-界面设计方案.md`](../DSH-界面设计方案.md)
+- 双抽屉没有边缘滑动打开（避免与系统返回手势竞争），只用按钮；会话 → 工作区按 `sessionIds` / `cwd` 最长前缀匹配，未登记时右抽屉禁用“变更”并提示；插件面板只原生等价官方六区（计划区是清单视图，不是完整计划编辑器），其余插件面板需用右抽屉底部的实验 Web 面板（完整 Web UI，无逐面板深链）；不做时间线面板，自动化任务仅占位。见 [`../DSH-界面设计方案.md`](../DSH-界面设计方案.md)
 - Debug/Release 共用 `dev.dsh.mobile` 但签名不同，不能并存或互相覆盖；切换需卸载并丢配对，尚未拆 `.debug` 包名
-- 仓库未配置 CI；发布门禁目前靠本地命令，见 `../DSH-APK开发文档.md`
+- CI 覆盖契约夹具、宿主测试、Flutter analyze/test、Android 单测与 lint（`.github/workflows/ci.yml`）；release 构建与签名仍需本地 `DSH_RELEASE_*`，见 `../DSH-APK开发文档.md`
 - 应用内自动更新未做
 - 局域网零接触配对（宿主确认后免扫码；目前发现只预填地址，票据仍走扫码/粘贴）
 - 文件浏览只读（无上传到工作区、无编辑/删除）；单页上限 1000 行/1 MiB，二进制只报错不预览

@@ -77,6 +77,41 @@ export function controllerOf(ctx) {
   }
 }
 
+/**
+ * Resolve the Host workspace registry, which owns the pin/archive sets.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @returns {any|null} the registry, or null when absent.
+ */
+function registryOf(ctx) {
+  try {
+    return ctx.get('workspaceRegistry') ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Map a registry lifecycle failure onto the contract error vocabulary.
+ * @param {unknown} error - failure thrown by the registry.
+ * @returns {{ status: number, code: string, message: string, retryable?: boolean }} failure.
+ */
+function lifecycleFailure(error) {
+  const name = error instanceof Error ? error.name : ''
+  if (name.includes('UnknownSession')) return { status: 404, code: 'not-found', message: '会话不存在' }
+  if (name.includes('ActiveSession')) {
+    return { status: 409, code: 'session-active', message: '会话正在运行，先停止再归档' }
+  }
+  if (name.includes('ArchivedSessionPin')) {
+    return { status: 409, code: 'session-archived', message: '已归档的会话不能置顶' }
+  }
+  return {
+    status: 503,
+    code: 'host-error',
+    message: error instanceof Error ? error.message : '会话状态更新失败',
+    retryable: true,
+  }
+}
+
 /** @returns {AbortSignal} read timeout signal. */
 function readSignal() {
   return AbortSignal.timeout(READ_TIMEOUT_MS)
@@ -85,9 +120,11 @@ function readSignal() {
 /**
  * Project one Host summary into a contract session row.
  * @param {any} summary - Host session summary.
+ * @param {Set<string>} [pinned] - registry pin set.
+ * @param {Set<string>} [archived] - registry archive set.
  * @returns {object} contract row.
  */
-function summaryRow(summary) {
+function summaryRow(summary, pinned = new Set(), archived = new Set()) {
   const title = summary?.projections?.values?.title
   return {
     sessionId: summary.sessionId,
@@ -95,6 +132,8 @@ function summaryRow(summary) {
     running: summary.running === true,
     blank: summary.blank === true,
     updatedAt: summary.updatedAt,
+    pinned: pinned.has(summary.sessionId),
+    archived: archived.has(summary.sessionId),
     ...(typeof summary.cwd === 'string' ? { cwd: summary.cwd } : {}),
     ...(typeof summary.origin === 'string' ? { origin: summary.origin } : {}),
     ...(typeof summary.agentPreset === 'string' ? { agentPreset: summary.agentPreset } : {}),
@@ -105,12 +144,18 @@ function summaryRow(summary) {
  * List sessions.
  * @param {any} controller - Host session controller.
  * @param {AbortSignal} signal - read bound.
+ * @param {{ pinned?: Set<string>, archived?: Set<string>, archivedOnly?: boolean }} [lifecycle] - registry state.
  * @returns {Promise<object[]>} contract rows.
  */
-export async function listSessions(controller, signal = readSignal()) {
+export async function listSessions(controller, signal = readSignal(), lifecycle = {}) {
   const value = await controller.list({}, signal)
   const items = Array.isArray(value?.items) ? value.items : []
-  return items.map(summaryRow)
+  const pinned = lifecycle.pinned instanceof Set ? lifecycle.pinned : new Set()
+  const archived = lifecycle.archived instanceof Set ? lifecycle.archived : new Set()
+  const archivedOnly = lifecycle.archivedOnly === true
+  return items
+    .filter((summary) => archived.has(summary.sessionId) === archivedOnly)
+    .map((summary) => summaryRow(summary, pinned, archived))
 }
 
 /**
@@ -895,7 +940,12 @@ export function registerSessionRoutes(ctx, config) {
         sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'GET, POST' } })
         return
       }
-      const items = await listSessions(controller)
+      const registry = registryOf(ctx)
+      const items = await listSessions(controller, undefined, {
+        pinned: new Set(registry?.pinnedSessionIds ?? []),
+        archived: new Set(registry?.archivedSessionIds ?? []),
+        archivedOnly: url.searchParams.get('archived') === 'true',
+      })
       reply(req, res, auth, { ok: true, items, hasMore: false }, sendJson)
       return
     }
@@ -978,7 +1028,7 @@ export function registerSessionRoutes(ctx, config) {
       return
     }
 
-    const match = /^\/([A-Za-z0-9_-]+)(\/messages|\/stream|\/prompt|\/cancel|\/stop|\/rename|\/models|\/model|\/upload|\/attach-workspace|\/attachment|\/stats|\/terminals(?:\/([A-Za-z0-9_-]+)(\/input|\/output)?)?)?$/.exec(suffix)
+    const match = /^\/([A-Za-z0-9_-]+)(\/messages|\/stream|\/prompt|\/cancel|\/stop|\/rename|\/pin|\/archive|\/models|\/model|\/upload|\/attach-workspace|\/attachment|\/stats|\/terminals(?:\/([A-Za-z0-9_-]+)(\/input|\/output)?)?)?$/.exec(suffix)
     if (!match) {
       sendError(res, 404, 'not-found', '会话不存在')
       return
@@ -1068,6 +1118,48 @@ export function registerSessionRoutes(ctx, config) {
         sendError(res, failure.status, failure.code, failure.message, {
           ...(failure.retryable === undefined ? {} : { retryable: failure.retryable }),
           ...(failure.details === undefined ? {} : { details: failure.details }),
+        })
+      }
+      return
+    }
+
+    if (action === '/pin' || action === '/archive') {
+      if (req.method !== 'POST') {
+        sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'POST' } })
+        return
+      }
+      if (!scopeAllows(auth.device, 'operator')) {
+        sendError(res, 403, 'scope-denied', '这台设备只能查看，不能操作会话')
+        return
+      }
+      const registry = registryOf(ctx)
+      if (registry === null) {
+        sendError(res, 503, 'host-error', '宿主没有加载工作区服务', { retryable: false })
+        return
+      }
+      const wanted = action === '/pin' ? auth.body?.pinned : auth.body?.archived
+      if (typeof wanted !== 'boolean') {
+        sendError(res, 400, 'invalid-argument', action === '/pin' ? '缺少 pinned' : '缺少 archived')
+        return
+      }
+      try {
+        if (action === '/pin') {
+          if (wanted) await registry.pinSession(sessionId)
+          else await registry.unpinSession(sessionId)
+        } else if (wanted) {
+          await registry.archiveSession(sessionId)
+        } else {
+          await registry.unarchiveSession(sessionId)
+        }
+        reply(req, res, auth, {
+          ok: true,
+          sessionId,
+          ...(action === '/pin' ? { pinned: wanted } : { archived: wanted }),
+        }, sendJson)
+      } catch (error) {
+        const failure = lifecycleFailure(error)
+        sendError(res, failure.status, failure.code, failure.message, {
+          ...(failure.retryable === undefined ? {} : { retryable: failure.retryable }),
         })
       }
       return

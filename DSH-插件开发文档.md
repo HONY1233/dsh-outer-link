@@ -390,9 +390,9 @@ ctx.on('user-questions/request', (event, next) => answerQuestion(event, next), {
 
 手机右抽屉的“插件内容”是**数据面**，不是浏览器 UI：
 
-- **官方五区**（交付物/子智能体/共享任务/后台任务）由 `host-plugin/src/plugin-content.js` 直接从
-  `deliverables/presented`、`subagentCatalog`/`subagentTiming`、`agentTeam`、`ctx.jobs` 组装，
-  插件无需改代码；
+- **官方六区**（交付物/子智能体/共享任务/后台任务/计划与待办）由 `host-plugin/src/plugin-content.js` 直接从
+  `deliverables/presented`、`subagentCatalog`/`subagentTiming`、`agentTeam`、`ctx.jobs`、`todos`/`plan` 组装，
+  插件无需改代码；计划区读会话 projection 的 `todos`（`{content,status}`）与 `plan`（`{active,pending}`）；
 - **第三方回退**：插件只要在会话 projection 里写入带 `wire` 的键，宿主就把未知键作为
   “其他插件数据”下发给手机（脱敏、限长、只读 JSON）。键名不要命中
   `token|secret|key|password|credential|authorization|cookie`，否则值会被整体隐藏；

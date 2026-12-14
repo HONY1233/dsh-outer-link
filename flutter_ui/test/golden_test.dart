@@ -188,6 +188,23 @@ DshAppState _state({
                     },
                   ],
                 },
+                'plan': {
+                  'count': 3,
+                  'active': true,
+                  'items': [
+                    {
+                      'id': 'todo:0',
+                      'subject': '补契约与宿主测试',
+                      'status': 'completed',
+                    },
+                    {
+                      'id': 'todo:1',
+                      'subject': '接入客户端计划区',
+                      'status': 'in_progress',
+                    },
+                    {'id': 'todo:2', 'subject': '设备验收', 'status': 'pending'},
+                  ],
+                },
                 'others': {'count': 0, 'items': []},
               },
             },

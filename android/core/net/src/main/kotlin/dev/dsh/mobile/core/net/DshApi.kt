@@ -32,6 +32,9 @@ import dev.dsh.mobile.core.model.RenameSessionRequest
 import dev.dsh.mobile.core.model.RenameSessionResponse
 import dev.dsh.mobile.core.model.SelectModelRequest
 import dev.dsh.mobile.core.model.SelectModelResponse
+import dev.dsh.mobile.core.model.SessionArchiveRequest
+import dev.dsh.mobile.core.model.SessionLifecycleResponse
+import dev.dsh.mobile.core.model.SessionPinRequest
 import dev.dsh.mobile.core.model.SessionSearchResponse
 import dev.dsh.mobile.core.model.SessionStatsResponse
 import dev.dsh.mobile.core.model.SseEvent
@@ -156,9 +159,30 @@ class DshApi(baseClient: OkHttpClient = defaultClient()) {
 
     // ── sessions ─────────────────────────────────────────────────────────
 
-    suspend fun sessions(credentials: Credentials): SessionsResponse {
-        val body = authed(credentials, "GET", "/api/mobile/v2/sessions")
+    suspend fun sessions(credentials: Credentials, archived: Boolean = false): SessionsResponse {
+        val target = if (archived) "/api/mobile/v2/sessions?archived=true" else "/api/mobile/v2/sessions"
+        val body = authed(credentials, "GET", target)
         return json.decodeFromString(SessionsResponse.serializer(), body)
+    }
+
+    suspend fun setSessionPinned(
+        credentials: Credentials,
+        sessionId: String,
+        pinned: Boolean,
+    ): SessionLifecycleResponse {
+        val payload = json.encodeToString(SessionPinRequest.serializer(), SessionPinRequest(pinned))
+        val body = authed(credentials, "POST", "/api/mobile/v2/sessions/$sessionId/pin", payload)
+        return json.decodeFromString(SessionLifecycleResponse.serializer(), body)
+    }
+
+    suspend fun setSessionArchived(
+        credentials: Credentials,
+        sessionId: String,
+        archived: Boolean,
+    ): SessionLifecycleResponse {
+        val payload = json.encodeToString(SessionArchiveRequest.serializer(), SessionArchiveRequest(archived))
+        val body = authed(credentials, "POST", "/api/mobile/v2/sessions/$sessionId/archive", payload)
+        return json.decodeFromString(SessionLifecycleResponse.serializer(), body)
     }
 
     suspend fun createSession(

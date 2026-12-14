@@ -242,7 +242,7 @@ flutter analyze
 flutter test
 ```
 
-当前基线：**132 个测试全部通过**；golden 共 11 张：`pair`、`sessions`、`sessions_left_drawer`、`plugins`、`conversation`、`conversation_left_drawer`、`conversation_right_drawer`、`conversation_plugin_content`、`pixel_whale`、`splash`、`settings`。布局测试覆盖 390×844 @2x 和 320×640，包括左抽屉与对话右抽屉。新增覆盖：输入区模型 seat 与两级选择器（搜索/档位/异步目录/键盘上移/超时重试）、排队/插话、插件页（列表/开关/非 admin/不可用/失败）、左抽屉新结构、右抽屉环境与工具、AppBar `⋮`、空白会话像素鲸鱼（图集绘制/非空移除/reduced-motion）、启动页（循环鲸鱼/连接态/桥接失败重试）、右抽屉插件内容（五区计数/空区隐藏/5 行折叠/单区重试/后台输出与两击停止/子智能体打开/JSON 查看器/交付物预览）、Web 面板入口 gating。
+当前基线：**140 个测试全部通过**；golden 共 11 张：`pair`、`sessions`、`sessions_left_drawer`、`plugins`、`conversation`、`conversation_left_drawer`、`conversation_right_drawer`、`conversation_plugin_content`、`pixel_whale`、`splash`、`settings`。布局测试覆盖 390×844 @2x 和 320×640，包括左抽屉与对话右抽屉。新增覆盖：输入区模型 seat 与两级选择器（搜索/档位/异步目录/键盘上移/超时重试）、排队/插话、插件页（列表/开关/非 admin/不可用/失败）、左抽屉新结构、右抽屉环境与工具、AppBar `⋮`、空白会话像素鲸鱼（图集绘制/非空移除/reduced-motion）、启动页（循环鲸鱼/连接态/桥接失败重试）、右抽屉插件内容（六区计数/空区隐藏/5 行折叠/单区重试/后台输出与两击停止/子智能体打开/JSON 查看器/交付物预览/计划与待办状态）、会话置顶与归档/恢复、断线缺口修复条、Web 面板入口 gating。
 
 视觉改动后重新生成基准图，并人工检查：
 
@@ -258,7 +258,7 @@ cd android
 ./gradlew :core:net:testDebugUnitTest -PskipDependencyChecks=true
 ```
 
-`core:net` 的 `E2eeVectorTest` 直接读 `host-plugin/test/vectors/e2ee-vectors.json`，保证 Kotlin 与 Node 的加密实现逐字节一致。`PluginContentContractTest` 覆盖五区/jobs 输出/停止/交付物的 wire 形状，`PluginContentBridgeTest` 覆盖桥接字段，`WebPanelPolicyTest` 覆盖 Web 面板的地址与同源规则。
+`core:net` 的 `E2eeVectorTest` 直接读 `host-plugin/test/vectors/e2ee-vectors.json`，保证 Kotlin 与 Node 的加密实现逐字节一致。`PluginContentContractTest` 覆盖六区/jobs 输出/停止/交付物/计划的 wire 形状，`PluginContentBridgeTest` 覆盖桥接字段，`WebPanelPolicyTest` 覆盖 Web 面板的地址与同源规则。
 
 真实宿主集成测试：
 
@@ -293,7 +293,7 @@ npm test
 
 ### 当前缺口
 
-仓库尚未配置 GitHub Actions/其他 CI。发布前必须在本机跑完上述门禁，并把结果写进发布记录；不要假定远端会自动构建。
+`.github/workflows/ci.yml` 在 push/PR 上跑契约夹具、宿主 `npm test`、`flutter analyze`/`flutter test`、Android 单测与 lint（Flutter 3.50.3 + JDK 21 + `-PskipDependencyChecks=true`）。release 构建与签名仍只能在本机完成（`DSH_RELEASE_*` 或 `android/keystore.properties`），CI 不接触正式签名材料。
 
 ## 9. 发布验收清单
 
@@ -348,7 +348,7 @@ npm test
 ## 10. 已知限制
 
 - **Debug/Release 不能共存**：同一个 `dev.dsh.mobile`，签名不同；切换必须卸载并丢配对。未来可考虑 `.debug` 独立包名，当前未实现。
-- **无 CI、无自动更新**：版本检查、下载、安装均需手动完成。
+- **CI 不构建 release、无自动更新**：Actions 只跑测试与 lint；版本检查、下载、安装与签名均需手动完成。
 - **仅 Android**：无 iOS 原生 App；平板仍是单列布局，未做双栏。
 - **抽屉只覆盖根页面**：设置/工作区/终端等深页没有抽屉；边缘滑动打开被禁用，只用按钮。
 - **模型选择在输入区**：`loadModels` 在宿主侧是异步的；选择器会跟随状态刷新，并在 12 秒未返回时提供“重试”（强制刷新）。

@@ -130,6 +130,12 @@ data: {"type":"assistant/chunk","seq":8412,"time":1733900000000,"data":{"text":"
 - 心跳：服务端每 15s 发一次 `session/heartbeat`；客户端记录最后帧时间，连续 2 次缺失（≥35s）即主动断开重连。
 - 服务端在以下情况关闭流：会话结束且无订阅、设备撤销、实例重启。客户端按 4.3 的退避重连；撤销设备会立即中止该设备的所有活动 SSE。
 
+### 2.1 会话生命周期
+
+- `GET /sessions` 默认只返回未归档会话；`?archived=true` 返回归档集合。每行带 `pinned` / `archived`。
+- `POST /sessions/{id}/pin` `{pinned}` 与 `POST /sessions/{id}/archive` `{archived}` 需要 operator 及以上；置顶与归档互斥（归档会清掉置顶），运行中的会话归档返回 `409 session-active`。
+- 置顶顺序由宿主注册表维护，客户端按返回的 `pinned` 布尔值分区展示即可。
+
 ---
 
 ## 3. 配对
@@ -257,11 +263,14 @@ shell/工作目录/环境由宿主决定，客户端只能给行列与行输入�
 
 会话右抽屉的数据面（需 **operator**）：
 
-- `GET sessions/{id}/plugin-content`：五个分区 `deliverables`/`subagents`/`tasks`/`jobs`/`others`，
-  每区形如 `{count, items, error?, retryable?}`，单区失败不影响其他区；行数上限
-  30/30/50/30/10。`deliverables` 来自 `deliverables/presented`，`subagents` 来自
+- `GET sessions/{id}/plugin-content`：六个分区 `deliverables`/`subagents`/`tasks`/`jobs`/`plan`/`others`，
+  前五类清单区形如 `{count, items, error?, retryable?}`，单区失败不影响其他区；行数上限
+  30/30/50/30/30/10。`deliverables` 来自 `deliverables/presented`，`subagents` 来自
   `subagentCatalog`/`subagentTiming`，`tasks` 来自 `agentTeam`（过滤 `deleted`），
   `jobs` 只含 `owner === sessionId` 的后台任务。
+- `plan` 来自 `session.projections` 的 `todos`/`plan`：`{count, items:[{id,subject,status}],
+  active, pending?, error?, retryable?}`，`status` 为 `pending`/`in_progress`/`completed`，
+  `active` 表示会话处于计划模式。没有投影时为空清单（客户端不渲染该区）。
 - `others` 是未适配插件的回退：会话 `session.projections` 中未知键的 wire 值（默认），
   以及（宿主配置 `pluginContent.pluginRecords: true` 时）`plugin:*` 持久事件；键名命中
   `token|secret|key|password|credential|authorization|cookie` 的值替换为 `[已隐藏]`，

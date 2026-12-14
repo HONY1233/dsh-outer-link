@@ -84,6 +84,8 @@ data class AppState(
     val pairing: Boolean = false,
     val pairError: String? = null,
     val sessions: List<SessionRow> = emptyList(),
+    /** Archived sessions, fetched separately so the main list stays short. */
+    val archivedSessions: List<SessionRow> = emptyList(),
     val sessionsLoading: Boolean = false,
     val sessionsError: String? = null,
     val session: ConversationState? = null,
@@ -1289,6 +1291,8 @@ class SessionRepository(
             _state.update { it.copy(sessionsLoading = true, sessionsError = null) }
             try {
                 val page = api.sessions(credentials)
+                val archived = runCatching { api.sessions(credentials, archived = true) }
+                    .getOrNull()?.items ?: emptyList()
                 val myScope = runCatching { api.devices(credentials) }.getOrNull()
                     ?.items?.firstOrNull { it.current }?.scope
                 _state.update {
@@ -1297,6 +1301,7 @@ class SessionRepository(
                     if (it.credentials?.deviceId != hostId) it
                     else it.copy(
                         sessions = page.items,
+                        archivedSessions = archived,
                         sessionsLoading = false,
                         myScope = myScope ?: it.myScope,
                     )
@@ -1535,6 +1540,33 @@ class SessionRepository(
 
     fun clearRenameError() {
         _state.update { it.copy(renameError = null) }
+    }
+
+    fun setSessionPinned(sessionId: String, pinned: Boolean) {
+        if (sessionId.isBlank()) return
+        val credentials = _state.value.credentials ?: return
+        scope.launch {
+            try {
+                api.setSessionPinned(credentials, sessionId, pinned)
+                refreshSessions()
+            } catch (error: Exception) {
+                _state.update { it.copy(sessionsError = error.friendly()) }
+            }
+        }
+    }
+
+    fun setSessionArchived(sessionId: String, archived: Boolean) {
+        if (sessionId.isBlank()) return
+        val credentials = _state.value.credentials ?: return
+        scope.launch {
+            try {
+                api.setSessionArchived(credentials, sessionId, archived)
+                if (archived && _state.value.session?.sessionId == sessionId) closeSession()
+                refreshSessions()
+            } catch (error: Exception) {
+                _state.update { it.copy(sessionsError = error.friendly()) }
+            }
+        }
     }
 
     /**

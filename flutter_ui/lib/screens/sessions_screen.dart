@@ -176,6 +176,64 @@ class _SessionsScreenState extends State<SessionsScreen> {
     }
   }
 
+  Future<void> _actions(DshSession session) async {
+    final action = await showDshSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _ActionRow(
+              label: '重命名',
+              onTap: () => Navigator.of(sheetContext).pop('rename'),
+            ),
+            _ActionRow(
+              label: session.pinned ? '取消置顶' : '置顶',
+              onTap: () => Navigator.of(sheetContext).pop('pin'),
+            ),
+            _ActionRow(
+              label: session.archived ? '恢复会话' : '归档',
+              onTap: () => Navigator.of(sheetContext).pop('archive'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'rename':
+        await _rename(session);
+      case 'pin':
+        await _lifecycle(
+          () => widget.bridge.pinSession(session.sessionId, !session.pinned),
+          session.pinned ? '已取消置顶' : '已置顶',
+        );
+      case 'archive':
+        await _lifecycle(
+          () => widget.bridge.archiveSession(session.sessionId, !session.archived),
+          session.archived ? '已恢复会话' : '已归档',
+        );
+    }
+  }
+
+  /// Lifecycle calls only succeed for sessions the host has registered in a
+  /// workspace, so surface both the confirmation and the host's reason instead
+  /// of dropping the future.
+  Future<void> _lifecycle(Future<void> Function() run, String done) async {
+    try {
+      await run();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(done)));
+    } catch (error) {
+      if (!mounted) return;
+      showBridgeError(context, error);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
@@ -188,8 +246,10 @@ class _SessionsScreenState extends State<SessionsScreen> {
       queryActive ? state.sessions.where(_matchesQuery).toList() : state.sessions,
     );
 
-    final running = visibleSessions.where((s) => s.running).toList();
-    final idle = visibleSessions.where((s) => !s.running).toList();
+    final pinned = visibleSessions.where((s) => s.pinned).toList();
+    final unpinned = visibleSessions.where((s) => !s.pinned).toList();
+    final running = unpinned.where((s) => s.running).toList();
+    final idle = unpinned.where((s) => !s.running).toList();
     final recent = idle
         .where((s) => s.updatedAt > 0 && now - s.updatedAt < 86400000)
         .toList();
@@ -448,7 +508,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
           ),
         ),
       );
-    } else if (state.sessions.isEmpty) {
+    } else if (state.sessions.isEmpty && state.archivedSessions.isEmpty) {
       slivers.add(
         SliverFillRemaining(
           hasScrollBody: false,
@@ -456,6 +516,9 @@ class _SessionsScreenState extends State<SessionsScreen> {
         ),
       );
     } else {
+      if (pinned.isNotEmpty) {
+        slivers.addAll(_group('置顶', pinned));
+      }
       if (running.isNotEmpty) {
         slivers.addAll(_group('运行中', running));
       }
@@ -464,6 +527,9 @@ class _SessionsScreenState extends State<SessionsScreen> {
       }
       if (earlier.isNotEmpty) {
         slivers.addAll(_group(showGeneric ? '全部会话' : '更早', earlier));
+      }
+      if (state.archivedSessions.isNotEmpty) {
+        slivers.addAll(_group('已归档', state.archivedSessions));
       }
     }
 
@@ -527,7 +593,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
               child: _SessionTile(
                 session: session,
                 onTap: () => widget.bridge.openSession(session.sessionId),
-                onRename: () => _rename(session),
+                onActions: () => _actions(session),
               ),
             );
           }, childCount: sessions.length),
@@ -702,16 +768,40 @@ class _SectionHeaderDelegate extends SliverPersistentHeaderDelegate {
       oldDelegate.trailing != trailing;
 }
 
+class _ActionRow extends StatelessWidget {
+  const _ActionRow({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: SizedBox(
+        width: double.infinity,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          child: Text(
+            label,
+            style: const TextStyle(color: DshColors.text, fontSize: 15),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SessionTile extends StatelessWidget {
   const _SessionTile({
     required this.session,
     required this.onTap,
-    required this.onRename,
+    required this.onActions,
   });
 
   final DshSession session;
   final VoidCallback onTap;
-  final VoidCallback onRename;
+  final VoidCallback onActions;
 
   @override
   Widget build(BuildContext context) {
@@ -721,7 +811,7 @@ class _SessionTile extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        onLongPress: onRename,
+        onLongPress: onActions,
         borderRadius: BorderRadius.circular(DshRadius.card),
         child: DshGlass(
           padding: const EdgeInsets.all(DshSpace.cardInset),

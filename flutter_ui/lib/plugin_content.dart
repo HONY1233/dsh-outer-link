@@ -98,6 +98,7 @@ class _PluginContentPanelState extends State<PluginContentPanel> {
       );
     }
 
+    _addPlan(children, content.plan);
     _addDeliverables(children, content.deliverables);
     _addSubagents(children, content.subagents);
     _addTasks(children, content.tasks);
@@ -166,6 +167,51 @@ class _PluginContentPanelState extends State<PluginContentPanel> {
       style: const TextStyle(color: DshColors.warning, fontSize: 11),
     ),
   );
+
+  void _addPlan(List<Widget> children, DshPluginPlan plan) {
+    if (plan.isEmpty) return;
+    children.add(
+      DshDrawerSectionLabel(
+        plan.count > 0 ? '计划与待办 · ${plan.count}' : '计划与待办',
+        trailing: plan.active
+            ? const Text(
+                '计划模式',
+                style: TextStyle(color: DshColors.primary, fontSize: 10),
+              )
+            : null,
+      ),
+    );
+    if (plan.error != null) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+          child: Text(
+            plan.error!,
+            style: const TextStyle(color: DshColors.warning, fontSize: 11),
+          ),
+        ),
+      );
+      return;
+    }
+    final count = plan.items.length;
+    final items = _folded('plan', count) ? plan.items.take(5) : plan.items;
+    for (final item in items) {
+      final (icon, label) = switch (item.status) {
+        'completed' => (Icons.check_circle_outline, '已完成'),
+        'in_progress' => (Icons.autorenew, '进行中'),
+        _ => (Icons.radio_button_unchecked, '待办'),
+      };
+      children.add(
+        DshDrawerItem(
+          icon: icon,
+          label: item.subject,
+          subtitle: label,
+          enabled: !item.done,
+        ),
+      );
+    }
+    if (count > 5) children.add(_foldButton('plan', count));
+  }
 
   void _addDeliverables(List<Widget> children, DshPluginSection<DshDeliverable> section) {
     if (section.isEmpty) return;

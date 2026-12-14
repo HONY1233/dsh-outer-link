@@ -19,7 +19,7 @@ DSH Android 客户端的 Flutter 前端。它是 `android/` 的 add-to-app 模�
 | `lib/composer_usage.dart` | 输入框下方的上下文占用、token、缓存与回合用量 |
 | `lib/screens/settings_screen.dart` | 设置、线路、设备、外观、关于/许可证 |
 | `lib/screens/workspace_screen.dart` | 工作区浏览、文件、Git、diff |
-| `lib/plugin_content.dart` | 右抽屉插件内容：五区行、折叠、JSON 查看器、交付物预览 |
+| `lib/plugin_content.dart` | 右抽屉插件内容：六区行（含计划与待办）、折叠、JSON 查看器、交付物预览 |
 | `lib/screens/pair_screen.dart` | 扫码/粘贴配对、添加电脑 |
 | `lib/drawers.dart` | 玻璃抽屉、左抽屉、抽屉条目/主机卡片 |
 | `lib/host_switcher.dart` | 电脑切换/改名/删除/添加的共享 Sheet |
@@ -50,8 +50,8 @@ conversation != null   -> ConversationScreen
 ### 双抽屉
 
 - **左抽屉**：品牌头 + 当前电脑卡、新建会话（admin）、全局面板（插件页 / 自动化任务占位）、工作区过滤、底部设置/版本/状态。列表页与对话页共用。
-- **右抽屉**（仅对话页）：当前会话卡、环境（工作目录/分支/变更）、插件内容（交付物/子智能体/共享任务/后台任务/其他插件数据）、工具（文件/终端/变更/统计）、电脑 Web 面板（宿主配置后）。列表页没有右抽屉。
-- 会话操作在对话页 AppBar `⋮`：重命名、统计、终端（admin）、停止、结束会话。
+- **右抽屉**（仅对话页）：当前会话卡、环境（工作目录/分支/变更）、插件内容（交付物/子智能体/共享任务/后台任务/计划与待办/其他插件数据）、工具（文件/终端/变更/统计）、电脑 Web 面板（宿主配置后）。列表页没有右抽屉。
+- 会话操作在列表长按菜单（重命名/置顶/归档/恢复）与对话页 AppBar `⋮`（重命名、统计、终端（admin）、停止、结束会话）。
 - 抽屉宽度为屏宽的 88%，最大 344/368dp；G1 玻璃、内侧 24dp 圆角、38% scrim。
 - 边缘滑动打开被禁用，避免与 Android 返回手势竞争；入口是菜单/调节按钮。
 - 返回键：抽屉打开时先关抽屉；对话页关完抽屉后再按一次才回列表。列表页使用 `PopScope(canPop: !drawerOpen)` + `onDrawerChanged` 同步状态。

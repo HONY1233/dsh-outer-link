@@ -863,6 +863,66 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /sessions/{sessionId}/pin:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 置顶 / 取消置顶会话
+      description: 需要 operator 及以上；已归档的会话不能置顶。
+      x-stage: P1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionPinRequest" }
+      responses:
+        "200":
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionPinResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 已归档的会话不能置顶
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /sessions/{sessionId}/archive:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 归档 / 取消归档会话
+      description: 需要 operator 及以上；运行中的会话返回 409 `session-active`。
+      x-stage: P1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionArchiveRequest" }
+      responses:
+        "200":
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionArchiveResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 会话正在运行，先停止再归档
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /sessions/{sessionId}/stop:
     parameters:
       - name: sessionId
@@ -1274,6 +1334,7 @@ components:
               - git
               - plugins
               - pluginContent
+              - sessionLifecycle
         limits:
           type: object
           properties:
@@ -1553,6 +1614,34 @@ components:
         ok: { type: boolean, const: true }
         title: { type: string, description: 宿主导航化后实际生效的标题 }
         seq: { type: integer, format: int64 }
+
+    SessionPinRequest:
+      type: object
+      required: [pinned]
+      properties:
+        pinned: { type: boolean }
+
+    SessionPinResponse:
+      type: object
+      required: [ok, sessionId, pinned]
+      properties:
+        ok: { type: boolean, const: true }
+        sessionId: { type: string }
+        pinned: { type: boolean }
+
+    SessionArchiveRequest:
+      type: object
+      required: [archived]
+      properties:
+        archived: { type: boolean }
+
+    SessionArchiveResponse:
+      type: object
+      required: [ok, sessionId, archived]
+      properties:
+        ok: { type: boolean, const: true }
+        sessionId: { type: string }
+        archived: { type: boolean }
 
     ModelSelection:
       type: object
@@ -1948,13 +2037,39 @@ components:
         truncated: { type: boolean, description: 历史只折叠了最近的窗口 }
         sections:
           type: object
-          required: [deliverables, subagents, tasks, jobs, others]
+          required: [deliverables, subagents, tasks, jobs, plan, others]
           properties:
             deliverables: { $ref: "#/components/schemas/PluginSectionMeta" }
             subagents: { $ref: "#/components/schemas/PluginSectionMeta" }
             tasks: { $ref: "#/components/schemas/PluginSectionMeta" }
             jobs: { $ref: "#/components/schemas/PluginSectionMeta" }
+            plan: { $ref: "#/components/schemas/PluginPlan" }
             others: { $ref: "#/components/schemas/PluginSectionMeta" }
+
+    PluginPlanItem:
+      type: object
+      required: [id, subject, status]
+      properties:
+        id: { type: string, description: 待办项的稳定标识 }
+        subject: { type: string, description: 待办内容 }
+        status:
+          type: string
+          enum: [pending, in_progress, completed]
+          description: 待办状态
+
+    PluginPlan:
+      type: object
+      description: 会话计划与待办，来自宿主 session 投影（todos/plan）；无投影时为空清单。
+      required: [count, items, active]
+      properties:
+        count: { type: integer, description: 返回的待办项数量 }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PluginPlanItem" }
+        active: { type: boolean, description: 会话处于计划模式 }
+        pending: { type: boolean, description: 计划模式等待确认 }
+        error: { type: string, description: 投影读取失败时的可读原因 }
+        retryable: { type: boolean }
 
     PluginJobOutputChunk:
       type: object

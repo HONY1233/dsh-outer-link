@@ -257,6 +257,12 @@ class DshBridge {
 
   Future<void> clearRenameError() => _invoke('clearRenameError');
 
+  Future<void> pinSession(String sessionId, bool pinned) =>
+      _invoke('pinSession', {'sessionId': sessionId, 'pinned': pinned});
+
+  Future<void> archiveSession(String sessionId, bool archived) =>
+      _invoke('archiveSession', {'sessionId': sessionId, 'archived': archived});
+
   /// Load the session-local model catalog (called when the picker opens).
   ///
   /// [refresh] forces a new host request even if the previous one is stuck.
