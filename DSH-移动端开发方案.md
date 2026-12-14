@@ -1105,7 +1105,7 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 | v5.14 | 2026-12-14 | 可靠性与功能对齐：宿主 `messages?after=` 多页回填（≤10×200，按原始 record seq 判连续性、未覆盖才 `resyncRequired`），SSE 接受 `?after`/`Last-Event-ID` 并在 baseline 返回 `resumeFrom`；设备撤销即断流，配对按来源 60s/20 次限流（429 `rate-limited`）；客户端水位去重、缺口修复状态（`repairing/repairFromSeq/repairTargetSeq` + 修复条）、35s 心跳看门狗、`session/resync-required`/`tool/update` 事件；会话置顶/归档（宿主 workspaceRegistry、`/pin`/`/archive`、列表分区与恢复，宿主无分页故客户端分区）；右抽屉新增“计划与待办”区（`todos`/`plan` 投影，六区）；契约 `sessionLifecycle` feature、pin/archive schema、`PluginPlan`；宿主 114/114、Flutter 146/146、11 张 golden、Kotlin 单测通过 |
 | v5.15 | 2026-12-14 | 工程质量：新增 `.github/workflows/ci.yml`（契约夹具、宿主 `npm test`、`flutter analyze/test`、Android 单测/lint，JDK 21 + `-PskipDependencyChecks=true`，release 签名不进 CI）；无障碍合并语义（设置开关行、插件开关卡、会话卡、抽屉项/主机卡、底部动作行），补 workspace 返回按钮 tooltip；200% 字体把发送模式 chip、配对按钮改为最小高度，分区头随字体缩放，统计值列可换行；新增 `semantics_test.dart`（4 例）并扩展 `layout_test.dart` 到插件内容/模型选择/审批提问/统计/终端；Flutter 146/146、宿主 114/114、11 张 golden |
 | v5.16 | 2026-12-14 | 发布 0.2.1：`versionCode 3` / `versionName 0.2.1`；release 61.6 MB（64,576,252 B）、仅 `arm64-v8a`、v2+v3 签名（证书 SHA-256 `9fe8eb77…`）、`zipalign -c 4` 通过、APK SHA-256 `d023d632…`；源码地址经 `DSH_SOURCE_URL` 注入；本机 AVD 只有 x86_64 镜像（arm64 release 报 `INSTALL_FAILED_NO_MATCHING_ABIS`），改用 debug x86_64 验证 0.2.1 安装/启动/配对页；置顶/归档/缺口修复沿用 0.2.0 同代码线的模拟器验收；Flutter 146/146、宿主 114/114 |
-| v5.17 | 2026-12-15 | 0.2.1 发布收尾：文档与代码/基线对齐（方案状态、端点表、里程碑、Backlog）；GitHub Release v0.2.1 创建并上传 `dsh-mobile-0.2.1-arm64-v8a.apk`，下载校验 SHA-256 一致；CI 首跑定位 android job 的 setup-android `tools` 包失败并修复（预装 SDK + 显式安装 platform/build-tools/NDK/CMake、补 core:design 测试与 pub 镜像）；arm64 真机验收如实标注未验证；仓库 gc/unreachable 清理；新增 §15 发布收尾记录与下一轮路线图 |
+| v5.17 | 2026-12-15 | 0.2.1 发布收尾：文档与代码/基线对齐（方案状态、端点表、里程碑、Backlog）；GitHub Release v0.2.1 创建并上传 `dsh-mobile-0.2.1-arm64-v8a.apk`，下载校验 SHA-256 一致；CI 首跑定位 android job 的 setup-android `tools` 包失败并在本地提交修复（预装 SDK + 显式安装 platform/build-tools/NDK/CMake、补 core:design 测试与 pub 镜像；待 `workflow` scope 授权推送复验）；arm64 真机验收如实标注未验证；仓库 gc/unreachable 清理；新增 §15 发布收尾记录与下一轮路线图 |
 
 ## 15. 0.2.1 发布收尾记录与下一轮路线图（2026-12-15）
 
@@ -1116,7 +1116,7 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 | GitHub Release | ✅ [v0.2.1](https://github.com/HONY1233/dsh-outer-link/releases/tag/v0.2.1)，资产 `dsh-mobile-0.2.1-arm64-v8a.apk`（64,576,252 B） |
 | 资产校验 | ✅ 从 Release 下载后 SHA-256 与本地 `app-release.apk` 一致：`d023d6323310deeb32e18c837fadc17a101ac42d8b7537f8ae0907729f2ab618` |
 | CI 首跑 | 93f90ba0 推送触发：contract / host / flutter 三个 job 通过（Host 114、Flutter 146 含 golden）；android job 失败于 `android-actions/setup-android@v3` 的 `sdkmanager "tools"`（cmdline-tools 16.x 已移除该包）。修复：改用 runner 预装 SDK（`/usr/local/lib/android/sdk`）并显式安装 platform 35/36、build-tools 36.0.0、platform-tools、NDK 28.2.13676358、CMake 3.22.1；补 `:core:design:testDebugUnitTest` 与 `PUB_HOSTED_URL` |
-| CI 修复后运行 | ⏳ 待推送 `6e37eb55` 后回填 |
+| CI 修复后运行 | ⏳ 修复提交 `03ec7931` 尚在本地（需 GitHub `workflow` scope 授权推送；文档提交 `fcd5d7b7` 已推送），推送后回填 run 链接 |
 | arm64 真机验收 | ⚠️ 未验证：当前环境只有 x86_64 AVD，无 arm64 设备；`INSTALL_FAILED_NO_MATCHING_ABIS` 已在 0.2.1 构建时记录，不写成已通过 |
 | 仓库卫生 | ✅ `.git/gc.log` 移除，`git gc --prune=now` 后 unreachable loose objects = 0；tag `v0.2.1`（附注 tag `ff4a366c`）指向 `93f90ba0` |
 

@@ -356,8 +356,8 @@ npm test
 | 模拟器（x86_64 AVD，Android 15） | ✅ debug x86_64 安装、启动到配对页；置顶/取消置顶/归档/恢复在设备端验证并核对宿主 `workspace.json`；断线修复条、Plugins 开关、抽屉与 `⋮` 等由测试/前序同代码线验证 |
 | TalkBack / 200% 字体 | ✅ `semantics_test.dart` 4 例与 `layout_test.dart` 2x 用例通过；未做真人 TalkBack 全程走查 |
 | arm64 真机 / release 装机 | ⚠️ 未验证：本机只有 x86_64 AVD，arm64 release 报 `INSTALL_FAILED_NO_MATCHING_ABIS`；待真机补验 |
-| CI | ⚠️ 首跑结果记录在方案 §15（工作流首次推送后补） |
-| GitHub Release 资产 | ⚠️ 待发布后下载校验 SHA-256，结果记录在方案 §15 |
+| CI | ⚠️ 首跑 contract/host/flutter 通过，android job 因 `setup-android` 的 `tools` 包失败；修复提交 `03ec7931` 待 `workflow` scope 推送后复验（方案 §15） |
+| GitHub Release 资产 | ✅ `dsh-mobile-0.2.1-arm64-v8a.apk` 已上传，重新下载校验 SHA-256 与本地一致（方案 §15） |
 
 ## 10. 已知限制
 
