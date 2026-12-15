@@ -376,7 +376,7 @@
 | 双抽屉 / 信息架构 v3 | ✅ 已落地（v5.9/v5.10） | 左抽屉：品牌/电脑卡、新建会话、全局面板（插件页/自动化占位）、工作区过滤、底部设置；右抽屉（仅对话页）：环境 + 工具；会话操作进 AppBar `⋮`；模型 seat 与排队/插话在输入区；返回键先关抽屉；11 张 golden，152/152 测试；空会话背景与启动页均为桌面端像素鲸鱼点阵 |
 | 主界面极简化 v4 | ✅ 已落地（0.3.0） | 主界面固定为对话页：空白对话页首条消息创建会话，顶栏仅 `☰/标题/⋮`，左抽屉承载会话列表（工作区/已归档、搜索、置顶/归档/重命名），右抽屉内容进 `⋮ → 会话工具`，输入区两行卡片、用量单行页脚，消息流去头像/竖轨/日期分隔；详见 [`DeepSeek-Harness-界面设计方案-v4.md`](DeepSeek-Harness-界面设计方案-v4.md) |
 | 插件内容悬浮窗 | ✅ 已落地（0.3.0） | `PluginFloatWindow` 应用内非模态浮层：`⋮ → 插件浮窗` 或会话工具进入，支持拖动/缩放/最小化/关闭与轮询清理；纯 Flutter、不加权限；详见 [`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md) |
-| 插件命名与对齐 | ✅ P0/P1 已落地（P2 待定） | `host-plugin` 可作为 DSH 桌面插件 bundle 安装；显示名改 DeepSeek Harness、协议/身份保持；网关置顶且 `readOnly/protected` 禁开，插件页标注“连接依赖 · 不可关闭”；`/plugin-content` 增量 `sources`/`pluginTitle`，客户端按来源分组折叠；宿主 126、Flutter 152 测试，`plugins.png` golden 已更新；详见 [`DeepSeek-Harness-插件命名与对齐方案.md`](DeepSeek-Harness-插件命名与对齐方案.md) |
+| 插件命名与对齐 | ✅ P0/P1 已落地（P2 待定） | `host-plugin` 可作为 DSH 桌面插件 bundle 安装；显示名改 DeepSeek Harness、协议/身份保持；网关置顶且 `readOnly/protected` 禁开，插件页标注“连接依赖 · 不可关闭”；`/plugin-content` 增量 `sources`/`pluginTitle`，客户端按来源分组折叠；宿主 130、Flutter 152 测试，`plugins.png` golden 已更新；详见 [`DeepSeek-Harness-插件命名与对齐方案.md`](DeepSeek-Harness-插件命名与对齐方案.md) |
 | 矢量动效 | ✅ 已落地（0.3.0） | `vector_motion.dart`：Tier 0 零依赖 CustomPainter 基元（勾选/进度弧/重连扫线）+ Tier 1 `morphnext 0.8.0` 图标形变（contour + reduced-motion 回退）；启动页保留像素鲸鱼；Lottie/Rive 仅评估；详见 [`DeepSeek-Harness-矢量动效方案.md`](DeepSeek-Harness-矢量动效方案.md) |
 | 发布材料 | ✅ 已签名 | 源码地址通过构建期 `DSH_SOURCE_URL` 传入（源码不内置默认值）；生产 keystore 在仓库外（`~/.dsh-signing/dsh-release.p12`），`keystore.properties` 已忽略；`LICENSE` 与第三方声明自动进 `assets/legal/`；设置→关于显示版本、源码地址、许可证全文；release 60MB，apksigner v2+v3 通过 |
 

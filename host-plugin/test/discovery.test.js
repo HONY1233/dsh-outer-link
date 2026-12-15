@@ -175,3 +175,32 @@ test('advertises the non-loopback bind address and tears down with the effect', 
   ctx.effects[0]()
   assert.equal(fake.destroyed, true)
 })
+
+test('advertises the mobile ingress when the Web UI stays on loopback', () => {
+  const ctx = context({ host: '127.0.0.1', port: 3080 })
+  const fake = new FakeMdns()
+  startDiscovery(ctx, {
+    basePath: '/api/mobile/v2',
+    instanceId: 'dev4001',
+    instanceName: 'WSL Dev',
+    ingress: { enabled: true, host: '0.0.0.0', port: 51888 },
+    discovery: { enabled: true, serviceType: '_dsh-v2._tcp', address: '192.168.1.20', ttl: 120 },
+  }, () => fake)
+  assert.equal(ctx.effects.length, 1)
+  assert.equal(fake.responses.length, 1)
+  assert.equal(fake.responses[0].answers[1].data.port, 51888)
+  assert.equal(fake.responses[0].answers[3].data, '192.168.1.20')
+})
+
+test('loopback ingress does not advertise on the LAN', () => {
+  const ctx = context({ host: '192.168.1.20', port: 3090 })
+  startDiscovery(ctx, {
+    basePath: '/api/mobile/v2',
+    instanceId: 'dev4001',
+    instanceName: 'WSL Dev',
+    ingress: { enabled: true, host: '127.0.0.1', port: 51888 },
+    discovery: { enabled: true, serviceType: '_dsh-v2._tcp', address: '', ttl: 120 },
+  })
+  assert.equal(ctx.effects.length, 0)
+  assert.match(ctx.messages[0][1], /loopback/)
+})

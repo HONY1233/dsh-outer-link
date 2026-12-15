@@ -78,6 +78,9 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
+/** Logical HTTP origin used only behind the P2P proxy; the tunnel forwards paths. */
+private const val TUNNEL_ORIGIN = "http://dsh-tunnel.local"
+
 /** Everything the UI renders. */
 data class AppState(
     val credentials: Credentials? = null,
@@ -577,6 +580,27 @@ class SessionRepository(
             val result = runCatching { client.startTunnel(credentials.baseUrl, credentials.credential) }
             result.onSuccess { tunnel ->
                 installTunnelApi(tunnel.port)
+                // The channel can be open while the HTTP tunnel is unusable
+                // (bad proxy request, dead peer). Probe before telling the UI
+                // the route is up; otherwise every action fails instead of
+                // falling back to the direct line.
+                val healthy = runCatching { api.health(credentials.baseUrl) }.isSuccess
+                if (!healthy) {
+                    suppressTunnelClose.set(true)
+                    p2p?.closeTunnel()
+                    suppressTunnelClose.set(false)
+                    installApiForActive()
+                    _state.update {
+                        it.copy(
+                            p2pLine = P2pLineStatus(
+                                error = "P2P 隧道不可用，已回退直连",
+                            ),
+                        )
+                    }
+                    refreshSessions()
+                    retryTunnelSoon()
+                    return@onSuccess
+                }
                 _state.update {
                     it.copy(
                         p2pLine = P2pLineStatus(active = true, localUrl = tunnel.localUrl),
@@ -605,7 +629,14 @@ class SessionRepository(
             Proxy.Type.HTTP,
             InetSocketAddress("127.0.0.1", port),
         )
-        api = DshApi(OkHttpClient.Builder().proxy(proxy).build())
+        // The data channel carries HTTP requests, not CONNECT tunnels. Give
+        // OkHttp a plain-HTTP logical origin so it uses absolute-form proxy
+        // requests even when the active line is https:// (Cloudflare); the
+        // tunnel only consumes the path and host-side origin.
+        api = DshApi(
+            OkHttpClient.Builder().proxy(proxy).build(),
+            originOverride = TUNNEL_ORIGIN,
+        )
     }
 
     /**
@@ -692,18 +723,24 @@ class SessionRepository(
             val result = runCatching {
                 val tunnel = existing ?: client.startTunnel(target, credentials.credential)
                 try {
-                    // Talk to the loopback proxy directly so the persistent
-                    // route (if any) is not exercised twice.
-                    val direct = DshApi()
-                    val local = credentials.copy(baseUrl = tunnel.localUrl)
+                    // Exercise the same proxy + HTTP-origin path production
+                    // uses, not the loopback origin directly.
+                    val proxy = Proxy(
+                        Proxy.Type.HTTP,
+                        InetSocketAddress("127.0.0.1", tunnel.port),
+                    )
+                    val direct = DshApi(
+                        OkHttpClient.Builder().proxy(proxy).build(),
+                        originOverride = TUNNEL_ORIGIN,
+                    )
                     val started = System.nanoTime()
-                    direct.health(tunnel.localUrl)
+                    direct.health(credentials.baseUrl)
                     val healthMs = ((System.nanoTime() - started) / 1_000_000).coerceAtLeast(1)
-                    val sessions = direct.sessions(local).items
+                    val sessions = direct.sessions(credentials).items
                     var frames = 0
                     sessions.firstOrNull()?.let { row ->
                         withTimeout(8_000) {
-                            direct.stream(local, row.sessionId).first()
+                            direct.stream(credentials, row.sessionId).first()
                             frames = 1
                         }
                     }

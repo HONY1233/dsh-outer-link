@@ -80,6 +80,9 @@ export const DEFAULT_CONFIG = Object.freeze({
     mode: 'quick',
     binary: 'cloudflared',
     token: '',
+    tokenFile: '',
+    edgeIpVersion: '',
+    protocol: '',
     hostname: '',
     name: '',
   }),
@@ -172,13 +175,21 @@ export function normalizeConfig(config = {}) {
   if (merged.cloudflare.mode !== 'quick' && merged.cloudflare.mode !== 'named') {
     throw new Error('dsh-mobile-gateway: cloudflare.mode must be quick or named')
   }
-  for (const key of ['binary', 'token', 'hostname', 'name']) {
+  for (const key of ['binary', 'token', 'tokenFile', 'edgeIpVersion', 'protocol', 'hostname', 'name']) {
     if (typeof merged.cloudflare[key] !== 'string') {
       throw new Error(`dsh-mobile-gateway: cloudflare.${key} must be a string`)
     }
   }
+  if (merged.cloudflare.edgeIpVersion !== '' && merged.cloudflare.edgeIpVersion !== '4' && merged.cloudflare.edgeIpVersion !== '6') {
+    throw new Error('dsh-mobile-gateway: cloudflare.edgeIpVersion must be "", "4" or "6"')
+  }
+  if (!['', 'auto', 'quic', 'http2'].includes(merged.cloudflare.protocol)) {
+    throw new Error('dsh-mobile-gateway: cloudflare.protocol must be "", "auto", "quic" or "http2"')
+  }
   if (merged.cloudflare.enabled && merged.cloudflare.mode === 'named') {
-    if (merged.cloudflare.token === '') throw new Error('dsh-mobile-gateway: cloudflare.token is required for named tunnels')
+    if (merged.cloudflare.token === '' && merged.cloudflare.tokenFile === '') {
+      throw new Error('dsh-mobile-gateway: cloudflare.token or cloudflare.tokenFile is required for named tunnels')
+    }
     if (merged.cloudflare.hostname === '') throw new Error('dsh-mobile-gateway: cloudflare.hostname is required for named tunnels')
   }
   merged.discovery.serviceType = normalizeServiceType(merged.discovery.serviceType)

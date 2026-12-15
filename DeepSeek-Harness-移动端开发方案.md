@@ -82,7 +82,7 @@
 | 测试 | 结果 |
 |---|---|
 | Flutter `flutter analyze` / `flutter test` | ✅ 0 issue / 152 测试，11 张 golden（含 2x 布局与语义断言） |
-| 宿主 `npm test` | ✅ 126/126 |
+| 宿主 `npm test` | ✅ 130/130 |
 | 契约 fixtures | ✅ `contract/validate.py` OK |
 | Android `:app:testDebugUnitTest` / `:app:lintDebug` | ✅ 通过（`-PskipDependencyChecks=true`） |
 | Android `:core:net:testDebugUnitTest` / `:core:model:testDebugUnitTest` | ✅ 通过（E2EE 向量、事件与插件内容契约） |
@@ -978,7 +978,7 @@ cd ../android
 | 层级 | 门禁 |
 |---|---|
 | 契约 | `python3 -I contract/validate.py`；OpenAPI/schema/fixtures 全过 |
-| 宿主 | `cd host-plugin && npm ci && npm test`（126/126） |
+| 宿主 | `cd host-plugin && npm ci && npm test`（130/130） |
 | Kotlin 单测 | `core:model`、`core:net`、`core:design`、`app`；E2EE 向量逐字节、插件内容/事件/线路契约 |
 | Kotlin lint | `:app:lintDebug` 0 error |
 | 设备端 | QR 解码、NSD 发现、通知/流 smoke |
@@ -1170,7 +1170,7 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 |---|---|
 | 原生 Android | 55 个 `.kt` / 约 13,990 行；模块 `app`、`core:model`、`core:net`、`core:design`、`core:tailnet`，以及 `tailnet-go`（gomobile AAR） |
 | Flutter 测试 | 152/152，11 张 golden（含插件内容/计划区、语义断言、2x 布局守卫） |
-| 宿主测试 | 126/126 |
+| 宿主测试 | 130/130 |
 | Design Markdown 单测 | 5/5 |
 | 设备端测试 | 4/4（QR 2 + NSD 2） |
 | APK | debug x86_64 约 125 MB；release arm64 64,576,252 B（v2+v3 签名，`app-release.apk`） |
@@ -1195,7 +1195,7 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 - [x] 扫码、LAN 发现、深链
 - [x] Markdown、工具卡、审批/提问、设置
 - [x] 前台服务、通知、点回、断线重连
-- [x] 宿主 126 测试、Design 5、core:model/core:net 契约测试、设备端 4
+- [x] 宿主 130 测试、Design 5、core:model/core:net 契约测试、设备端 4
 - [x] Flutter add-to-app + bridge（M2a）
 - [x] Flutter parity（审批/提问/Markdown/扫码/通知/线路）；Compose 冻结
 - [x] 多 URL 持久化 + 健康探测 + 线路 UI + 自动选路/失败回退 + 线路模型 `name/transport/source`

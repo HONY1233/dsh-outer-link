@@ -118,6 +118,9 @@ DeepSeek Harness Host 内的桌面插件与移动网关：对原生 Android 客�
 | `cloudflare.mode` | `quick` | `quick`（trycloudflare 临时域名）或 `named`（已有命名隧道） |
 | `cloudflare.binary` | `cloudflared` | cloudflared 可执行文件路径 |
 | `cloudflare.token` | 空 | 命名隧道 token；只在宿主，不下发 |
+| `cloudflare.tokenFile` | 空 | 命名隧道 token 文件（支持裸 token 或 `CLOUDFLARE_TUNNEL_TOKEN=...` 行）；与 `token` 二选一，`token` 优先；避免把 token 写进 profile 配置 |
+| `cloudflare.edgeIpVersion` | 空 | 可选 `4` / `6`，传给 cloudflared `--edge-ip-version`；跨境网络下可固定 IPv4 规避不稳定 IPv6 边缘 |
+| `cloudflare.protocol` | 空 | 可选 `auto` / `quic` / `http2`，传给 cloudflared `--protocol`；QUIC 不稳时可用 `http2` |
 | `cloudflare.hostname` | 空 | 命名隧道公网域名（如 `dsh.example.com`） |
 | `cloudflare.name` | 空 | 手机上显示的名称；空则用模式默认名 |
 | `pluginContent.pluginRecords` | `false` | 是否把会话里 `plugin:*` 持久事件纳入“其他插件数据”（wire projection 始终纳入） |
@@ -198,10 +201,15 @@ Cloudflare 命名隧道的 ingress 指向 `http://127.0.0.1:51887`；tailnet 场
     cloudflare:
       enabled: true
       mode: named
-      token: '<tunnel token>'
+      binary: /path/to/cloudflared
+      tokenFile: /path/to/cloudflare-named.secret   # 或直接写 token
+      edgeIpVersion: "4"
+      protocol: http2
       hostname: dsh.example.com
       name: 'Cloudflare'
 ```
+
+命名隧道要求 Cloudflare 侧该域名的 Public Hostname service 指向本插件的 ingress 端口（例如 `http://127.0.0.1:51888`）；若 Cloudflare 侧仍指向旧端口，访问会落到其它进程或 502。`mobile`/`ws` 等高级配置沿用 cloudflared 本身行为，插件不解析也不改写隧道侧规则。
 
 ## 工作区与附件
 
@@ -288,7 +296,7 @@ v2 网关在 **绑定的不是回环地址** 时，自动通过 mDNS 发布 `_ds
     discovery: { enabled: true, serviceType: '_dsh-v2._tcp', address: '', ttl: 120 }
 ```
 
-`address: ''` 表示用 Web Server 的绑定地址；`ttl` 单位秒，每 60 秒重播一次。绑定 `127.0.0.1` 时只打一条日志、不广播——在回环上发布一个手机连不上的地址没有意义。
+`address: ''` 表示用 Web Server 的绑定地址；`ttl` 单位秒，每 60 秒重播一次。绑定 `127.0.0.1` 时只打一条日志、不广播——在回环上发布一个手机连不上的地址没有意义。启用 `ingress` 时优先按 ingress 发布：通配绑定（`0.0.0.0`/`::`）自动选一个非回环 IPv4（优先 RFC1918 私网地址，也可用 `discovery.address` 显式指定），端口用 `ingress.port`；这样 Web UI 可以继续只监听回环，而 mDNS 仍能指向手机入口。
 
 开发实例要开发现，绑定 WSL 的局域网地址（同时给 Web 的 Host 检查加白）：
 

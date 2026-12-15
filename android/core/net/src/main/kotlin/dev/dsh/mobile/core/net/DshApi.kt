@@ -87,7 +87,16 @@ class ApiException(
 ) : IOException(message)
 
 /** Thin sealed client over the v2 contract. */
-class DshApi(baseClient: OkHttpClient = defaultClient()) {
+class DshApi(
+    baseClient: OkHttpClient = defaultClient(),
+    /**
+     * Optional logical origin for every request URL. The P2P tunnel is a plain
+     * HTTP proxy in front of the host, so a caller whose active line is HTTPS
+     * must hand it an `http://` origin; otherwise OkHttp sends CONNECT and the
+     * tunnel (which only carries HTTP requests) rejects it.
+     */
+    private val originOverride: String? = null,
+) {
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -786,7 +795,7 @@ class DshApi(baseClient: OkHttpClient = defaultClient()) {
     }
 
     private fun url(baseUrl: String, target: String): HttpUrl =
-        (baseUrl.trimEnd('/') + target).toHttpUrl()
+        ((originOverride ?: baseUrl).trimEnd('/') + target).toHttpUrl()
 
     private fun errorCode(body: String): String =
         runCatching { json.decodeFromString(ApiErrorEnvelope.serializer(), body).error?.code }

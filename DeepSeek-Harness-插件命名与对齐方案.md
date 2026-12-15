@@ -1,6 +1,6 @@
 # DeepSeek Harness 插件命名与对齐方案
 
-> **状态（2026-12-15）**：**P0/P1 宿主与 Flutter 侧均已实施，桌面配对/设备管理面板已补**——`host-plugin/` 现可作为 DSH 桌面插件 bundle 安装（`dsh.bundle.patch`、`cordis.patch.yml`、`locale` meta、`icon.png`）；品牌显示名对齐、网关自身保护/展示、`plugin-content` 的 `sources`/`pluginTitle` 增量已落地；Flutter 侧解析 `protected` 并展示“连接依赖 · 不可关闭”，`others` 按插件来源分组与独立折叠已落地；桌面设置页新增“移动网关”面板（`dsh.client`、`client/client.js`、`settings.section`）并配套本地控制面路由 `/api/mobile-gateway/panel/*`（生成二维码、复制配对串、设备改名/作用域/撤销）。`host-plugin` 126/126、Flutter 152/152 测试通过，`plugins.png` golden 已更新。**待实施**：P2 fork 发布名（随 v4 fork 与发布决定）。
+> **状态（2026-12-15）**：**P0/P1 宿主与 Flutter 侧均已实施，桌面配对/设备管理面板已补**——`host-plugin/` 现可作为 DSH 桌面插件 bundle 安装（`dsh.bundle.patch`、`cordis.patch.yml`、`locale` meta、`icon.png`）；品牌显示名对齐、网关自身保护/展示、`plugin-content` 的 `sources`/`pluginTitle` 增量已落地；Flutter 侧解析 `protected` 并展示“连接依赖 · 不可关闭”，`others` 按插件来源分组与独立折叠已落地；桌面设置页新增“移动网关”面板（`dsh.client`、`client/client.js`、`settings.section`）并配套本地控制面路由 `/api/mobile-gateway/panel/*`（生成二维码、复制配对串、设备改名/作用域/撤销）。`host-plugin` 130/130、Flutter 152/152 测试通过，`plugins.png` golden 已更新。**待实施**：P2 fork 发布名（随 v4 fork 与发布决定）。
 > **关联**：[`DeepSeek-Harness-插件开发文档.md`](DeepSeek-Harness-插件开发文档.md)、[`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md)、[`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md)、[`DeepSeek-Harness-界面设计方案-v4.md`](DeepSeek-Harness-界面设计方案-v4.md)、[`DeepSeek-Harness-手机端美化开发文档.md`](DeepSeek-Harness-手机端美化开发文档.md)
 > **命名约定来源**：[`README.md`](README.md) 的“命名约定”——**显示名统一 DeepSeek Harness；协议/构建/存储等内部标识保持 `dsh` / `DSH` 不变**。
 
@@ -161,7 +161,7 @@
   - `GET /devices`、`PATCH /devices/{id}`（`name` 1–64 / `scope` 枚举）、`DELETE /devices/{id}`（`dropDeviceStreams` 立即断开 SSE）。
   - 配对地址顺序：`hostLines()` → 启用时的 `ingress.host:port`（通配绑定枚举非回环 IPv4）→ 无地址时回退 `webServer.host:port`（开发默认 `127.0.0.1:3090`，配合 `adb reverse`）。
 - **本地访问守卫**：路由 `auth:'anonymous'`（桌面浏览器/桌面壳不共享手机设备凭据），handler 内强制检查：peer 仅回环/私有/链路本地/CGNAT/ULA；`Host` 必须是 `localhost` 或本地地址字面量（防 DNS rebinding）；拒绝 `Forwarded`/`Via`/`X-Forwarded-*`/`X-DSH-Via`/`X-DSH-Instance`、`dsh_pair`/`dsh_lan` cookie、`Sec-Fetch-Site: cross-site`；`Origin` 存在时必须与 `Host` 同源；POST/PATCH 必须 `application/json`（阻止简单跨站请求）。移动 ingress/隧道只放行 `{basePath}/*` 与 `/rtc/ws`，面板路径天然不可达。
-- **测试**：`host-plugin/test/panel.test.js` 覆盖本地/代理/公网/跨站/代理 cookie 拒绝、状态不泄露 token、配对 URI/QR 与无票据字段、设备列表改名调权撤销且不暴露密钥、方法/路径/Content-Type 校验，以及 client bundle 的 `settings.section` 注册；宿主全量 126/126。真实 dev 宿主已验证 `/api/mobile-gateway/panel/status`、配对签发与转发头/跨站 403，且宿主 boot graph 已包含 `dsh-mobile-gateway/client.js`。
+- **测试**：`host-plugin/test/panel.test.js` 覆盖本地/代理/公网/跨站/代理 cookie 拒绝、状态不泄露 token、配对 URI/QR 与无票据字段、设备列表改名调权撤销且不暴露密钥、方法/路径/Content-Type 校验，以及 client bundle 的 `settings.section` 注册；宿主全量 130/130。真实 dev 宿主已验证 `/api/mobile-gateway/panel/status`、配对签发与转发头/跨站 403，且宿主 boot graph 已包含 `dsh-mobile-gateway/client.js`。
 - **边界**：面板尚未接入宿主 `remote-access` 主体/密码模型，依赖本地来源 + 同源检查；管理端不做“至少保留一台 admin”强制（缺失时可重新扫码配对）；LAN 零接触配对仍待后续。
 
 ---
@@ -208,7 +208,7 @@
 - [x] 插件页置顶显示“DeepSeek Harness 移动网关”，开关禁用且标注“连接依赖 · 不可关闭”；旧版 APK 因 `readOnly:true` 同样禁点；绕过客户端仍被服务端 409 拒绝。
 - [x] 名字包含 `dsh-mobile-gateway` 子串的第三方模块可正常开关，不被误保护。
 - [x] `/plugin-content` 新响应含 `sources`/`pluginTitle`，旧响应仍能渲染；`pluginRecords:false` 不泄露持久记录；未知插件回退原始 id。
-- [x] `host-plugin` 全量测试（126/126）通过；`flutter analyze` 无问题；`flutter test`（152/152）与更新后的 golden 通过。
+- [x] `host-plugin` 全量测试（130/130）通过；`flutter analyze` 无问题；`flutter test`（152/152）与更新后的 golden 通过。
 - [x] 桌面设置页“移动网关”面板可生成一次性二维码/复制配对串、查看设备并改名/调作用域/撤销；面板路由不暴露于手机入口/隧道，本地来源与同源/转发头检查有单测与真实 dev 宿主验证。
 - [x] 文档索引、命名约定、v4/悬浮窗/开发文档互相链接，无旧 `DSH-*.md` 链接。
 

@@ -13,7 +13,7 @@
  * @module dsh-mobile-gateway/discovery
  */
 import { isIP } from 'node:net'
-import { hostname } from 'node:os'
+import { hostname, networkInterfaces } from 'node:os'
 
 import createMdns from 'multicast-dns'
 
@@ -203,6 +203,69 @@ export function advertise({ context, advertisement, create = createMdns }) {
   }
 }
 
+function isLoopbackHost(host) {
+  return host === '127.0.0.1' || host === '::1' || host === 'localhost' || host.startsWith('127.') || host.startsWith('::ffff:127.')
+}
+
+function isPrivateV4(address) {
+  const [a, b] = address.split('.').map((part) => Number.parseInt(part, 10))
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+}
+
+/** Pick a LAN IPv4 for mDNS when the ingress binds a wildcard address. */
+function pickLanAddress() {
+  const all = []
+  for (const entries of Object.values(networkInterfaces())) {
+    for (const entry of entries ?? []) {
+      if (entry.family !== 'IPv4' || entry.internal) continue
+      all.push(entry.address)
+    }
+  }
+  return all.find((address) => isPrivateV4(address)) ?? all[0] ?? ''
+}
+
+/**
+ * Resolve the address and port the phone should use for LAN discovery.
+ * An enabled non-loopback ingress takes precedence over the Web UI bind; the
+ * Web UI may stay on loopback while the mobile entry is exposed on the LAN.
+ * @param {object} ctx - plugin context.
+ * @param {ReturnType<import('./index.js').normalizeConfig>} config - plugin config.
+ * @returns {{ host: string, port: number } | { reason: string }} endpoint or skip reason.
+ */
+export function discoveryEndpoint(ctx, config) {
+  const ingress = config.ingress
+  if (ingress?.enabled === true) {
+    if (!Number.isInteger(ingress.port) || ingress.port <= 0) {
+      return { reason: 'ingress has no listening port yet; LAN discovery stays off' }
+    }
+    if (ingress.host === '0.0.0.0' || ingress.host === '::') {
+      const address = config.discovery.address !== '' ? config.discovery.address : pickLanAddress()
+      if (address === '') return { reason: 'no LAN address found; LAN discovery stays off' }
+      return { host: address, port: ingress.port }
+    }
+    if (isLoopbackHost(ingress.host)) {
+      return { reason: 'bound to loopback; skipping mDNS (bind a LAN address to enable discovery)' }
+    }
+    return {
+      host: config.discovery.address !== '' ? config.discovery.address : ingress.host,
+      port: ingress.port,
+    }
+  }
+  const host = ctx.webServer?.host
+  if (typeof host !== 'string' || host === '') return { reason: '' }
+  if (isLoopbackHost(host)) {
+    return { reason: 'bound to loopback; skipping mDNS (bind a LAN address to enable discovery)' }
+  }
+  const port = ctx.webServer.port
+  if (!Number.isInteger(port) || port <= 0) {
+    return { reason: 'web server has no listening port yet; LAN discovery stays off' }
+  }
+  return {
+    host: config.discovery.address !== '' ? config.discovery.address : host,
+    port,
+  }
+}
+
 /**
  * Advertise this gateway when it is bound to a reachable (non-loopback)
  * interface. Loopback development stays private and simply does not publish.
@@ -214,26 +277,17 @@ export function advertise({ context, advertisement, create = createMdns }) {
 export function startDiscovery(ctx, config, create = createMdns) {
   const discovery = config.discovery
   if (!discovery.enabled) return
-  const host = ctx.webServer?.host
-  if (typeof host !== 'string' || host === '') {
-    // Unit-test doubles and early composition do not expose a bound address.
-    return
-  }
-  if (host === '127.0.0.1' || host === '::1' || host.startsWith('127.') || host.startsWith('::ffff:127.')) {
-    ctx.logger?.info('dsh-mobile-gateway: bound to loopback; skipping mDNS (bind a LAN address to enable discovery)')
-    return
-  }
-  const port = ctx.webServer.port
-  if (!Number.isInteger(port) || port <= 0) {
-    ctx.logger?.warn('dsh-mobile-gateway: web server has no listening port yet; LAN discovery stays off')
+  const endpoint = discoveryEndpoint(ctx, config)
+  if ('reason' in endpoint) {
+    if (endpoint.reason !== '') ctx.logger?.info(`dsh-mobile-gateway: ${endpoint.reason}`)
     return
   }
 
   let advertisement
   try {
     advertisement = buildAdvertisement({
-      address: discovery.address === '' ? host : discovery.address,
-      port,
+      address: endpoint.host,
+      port: endpoint.port,
       instanceId: config.instanceId,
       instanceName: config.instanceName,
       basePath: config.basePath,
@@ -247,7 +301,7 @@ export function startDiscovery(ctx, config, create = createMdns) {
 
   ctx.effect(() => {
     const handle = advertise({ context: ctx, advertisement, create })
-    ctx.logger?.info(`dsh-mobile-gateway: advertising ${advertisement.serviceFqdn} as ${advertisement.instanceFqdn} on ${advertisement.address.data}:${port}`)
+    ctx.logger?.info(`dsh-mobile-gateway: advertising ${advertisement.serviceFqdn} as ${advertisement.instanceFqdn} on ${advertisement.address.data}:${endpoint.port}`)
     return handle.stop
   })
 }

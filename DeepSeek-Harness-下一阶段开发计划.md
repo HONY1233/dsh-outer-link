@@ -1,7 +1,7 @@
 # DeepSeek Harness 手机端下一阶段开发计划（0.3.0 候选）
 
 > **状态（2026-12-15）**：**0.3.0 已实施**。界面 v4、插件悬浮窗 MVP、矢量动效 Tier 0/Tier 1 与插件命名对齐 P0/P1 均已完成；Flutter 167 测试 / 12 golden 通过，analyze 0 issue，Android 构建与宿主/契约门禁见验收记录。P2 fork 发布名不在本轮。
-> **当前版本**：`0.3.0 (4)`，见 [`DeepSeek-Harness-APK开发文档.md`](DeepSeek-Harness-APK开发文档.md)。
+> **当前版本**：`0.3.1 (5)`（`0.3.0` 热点修复：P2P 隧道支持 HTTPS 线路并增加失败回退），见 [`DeepSeek-Harness-APK开发文档.md`](DeepSeek-Harness-APK开发文档.md)。
 > **依据方案**：[`界面设计方案-v4`](DeepSeek-Harness-界面设计方案-v4.md)、[`插件命名与对齐方案`](DeepSeek-Harness-插件命名与对齐方案.md)、[`插件悬浮窗方案`](DeepSeek-Harness-插件悬浮窗方案.md)、[`矢量动效方案`](DeepSeek-Harness-矢量动效方案.md)。
 > **名称约定**：对外显示统一为 **DeepSeek Harness**；`dev.dsh.mobile`、`dshpair://`、`DSH_*`、`/api/mobile/v2`、Kotlin 包名等内部标识保持不变。
 
@@ -25,10 +25,10 @@
 
 | 项 | 基线 |
 |---|---|
-| 版本 | `0.3.0 (4)`（基线 `0.2.1 (3)`），release 仅 arm64，约 60 MB；debug 约 125 MB |
+| 版本 | `0.3.1 (5)`（热点修复；基线 `0.3.0 (4)` / `0.2.1 (3)`），release 仅 arm64，约 60 MB；debug 约 125 MB |
 | 平台 | Android，minSdk 26，targetSdk 36；Flutter 3.50.3；Gradle 8.13 / AGP 8.7.3 / Kotlin 2.0.21 |
 | 前端 | Flutter 唯一前端（launcher、深链、通知）；Kotlin 壳/桥保留 |
-| 自动化基线 | Flutter 167 测试 / 12 golden；宿主插件 126；v2 插件 142；契约夹具、Android 单测与 lint 通过 |
+| 自动化基线 | Flutter 167 测试 / 12 golden；宿主插件 130；v2 插件 142；契约夹具、Android 单测与 lint 通过 |
 | 安全基线 | E2EE 配对/签名、设备密钥仅存 Android Keystore、凭据不跨 Flutter bridge；管理操作 admin 校验 |
 | 渲染现状 | Manifest 关闭 Impeller，动效在 **Skia** 下验证 |
 

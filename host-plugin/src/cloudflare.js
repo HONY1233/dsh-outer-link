@@ -12,9 +12,36 @@
  * @module dsh-mobile-gateway/cloudflare
  */
 import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 
 const QUICK_URL = /https:\/\/[a-z0-9][a-z0-9-]*\.trycloudflare\.com/i
 const MAX_RESTART_MS = 30_000
+const TOKEN_KEYS = new Set(['CLOUDFLARE_TUNNEL_TOKEN', 'TUNNEL_TOKEN', 'token'])
+
+/**
+ * Resolve the named-tunnel token from inline config or a secret file.
+ * A token file may contain a raw token or `KEY=VALUE` lines; only the
+ * dedicated tunnel-token keys are accepted so an unrelated env file cannot be
+ * used by accident. The value is never logged or returned in state.
+ * @param {{ token?: string, tokenFile?: string }} settings - cloudflare config.
+ * @returns {string} token, or empty when unavailable.
+ */
+export function resolveTunnelToken(settings) {
+  const inline = typeof settings.token === 'string' ? settings.token.trim() : ''
+  if (inline !== '') return inline
+  const file = typeof settings.tokenFile === 'string' ? settings.tokenFile.trim() : ''
+  if (file === '') return ''
+  const text = readFileSync(file, 'utf8')
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (line === '' || line.startsWith('#')) continue
+    const at = line.indexOf('=')
+    if (at === -1) return line
+    const key = line.slice(0, at).trim()
+    if (TOKEN_KEYS.has(key)) return line.slice(at + 1).trim()
+  }
+  return ''
+}
 
 /**
  * Extract the public URL cloudflared prints for a quick tunnel.
@@ -30,14 +57,16 @@ export function parseQuickUrl(line) {
  * Arguments for each mode. Exported so the token never has to be interpolated
  * into a log line and tests can pin the shape.
  * @param {'quick' | 'named'} mode
- * @param {{ target: string, token?: string }} input
+ * @param {{ target: string, token?: string, edgeIpVersion?: string, protocol?: string }} input
  * @returns {string[]}
  */
-export function cloudflaredArgs(mode, { target, token = '' }) {
+export function cloudflaredArgs(mode, { target, token = '', edgeIpVersion = '', protocol = '' }) {
+  const edge = edgeIpVersion === '4' || edgeIpVersion === '6' ? ['--edge-ip-version', edgeIpVersion] : []
+  const transport = protocol === 'auto' || protocol === 'quic' || protocol === 'http2' ? ['--protocol', protocol] : []
   if (mode === 'named') {
-    return ['tunnel', '--no-autoupdate', '--loglevel', 'info', 'run', '--token', token]
+    return ['tunnel', '--no-autoupdate', '--loglevel', 'info', ...edge, ...transport, 'run', '--token', token]
   }
-  return ['tunnel', '--no-autoupdate', '--loglevel', 'info', '--url', target]
+  return ['tunnel', '--no-autoupdate', '--loglevel', 'info', ...edge, ...transport, '--url', target]
 }
 
 /**
@@ -48,7 +77,7 @@ export function cloudflaredArgs(mode, { target, token = '' }) {
  * @param {import('@deepseek-ai/cordis').Context} ctx
  * @param {{ ingress: { enabled: boolean, host: string, port: number }, cloudflare: {
  *   enabled: boolean, mode: 'quick' | 'named', binary: string, token: string,
- *   hostname: string, name: string,
+ *   tokenFile?: string, edgeIpVersion?: string, protocol?: string, hostname: string, name: string,
  * }}} config
  * @returns {{ lines: () => Array<{ url: string, name: string, transport: 'http', source: 'host' }> }}
  */
@@ -85,16 +114,36 @@ export function installCloudflare(ctx, config) {
 
   function start() {
     if (disposed) return
-    if (settings.mode === 'named' && (settings.token === '' || settings.hostname === '')) {
-      logger.warn?.('cloudflare named tunnel needs token and hostname')
-      return
+    let token = ''
+    if (settings.mode === 'named') {
+      if (settings.hostname === '') {
+        logger.warn?.('cloudflare named tunnel needs hostname')
+        return
+      }
+      try {
+        token = resolveTunnelToken(settings)
+      } catch (error) {
+        logger.warn?.('cloudflare token file failed', { error: error.message })
+        scheduleRestart()
+        return
+      }
+      if (token === '') {
+        logger.warn?.('cloudflare named tunnel needs token or tokenFile')
+        scheduleRestart()
+        return
+      }
     }
     if (!config.ingress.enabled) {
       // Without the ingress there is no allowlisted entry to expose.
       logger.warn?.('cloudflare needs ingress.enabled; tunnel not started')
       return
     }
-    const args = cloudflaredArgs(settings.mode, { target, token: settings.token })
+    const args = cloudflaredArgs(settings.mode, {
+      target,
+      token,
+      ...(typeof settings.edgeIpVersion === 'string' ? { edgeIpVersion: settings.edgeIpVersion } : {}),
+      ...(typeof settings.protocol === 'string' ? { protocol: settings.protocol } : {}),
+    })
     let spawned
     try {
       spawned = spawn(settings.binary, args, { stdio: ['ignore', 'pipe', 'pipe'] })

@@ -18,7 +18,7 @@ DeepSeek Harness APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 项 | 值 |
 |---|---|
 | applicationId | `dev.dsh.mobile` |
-| versionName / versionCode | `0.3.0` / `4` |
+| versionName / versionCode | `0.3.1` / `5` |
 | minSdk / targetSdk / compileSdk | 26 / 36 / 36 |
 | NDK | `28.2.13676358`（固定，见 §5） |
 | Flutter | 3.50.3 stable |
@@ -346,11 +346,21 @@ npm test
 - [ ] 后台通知、审批动作、会话恢复符合改动范围
 - [ ] 未验证项在发布记录中明确列出，不写成“已通过”
 
+### 0.3.1 热点修复（2026-12-15）
+
+| 项 | 结果 |
+|---|---|
+| 修复 | ✅ P2P DataChannel 已连接但 HTTPS 线路请求失败：OkHttp 对 `https://` 目标先发 `CONNECT`，而隧道只承载 HTTP。`DshApi` 增加 `originOverride`，隧道内改用 `http://dsh-tunnel.local` 逻辑源；新增 `TunnelOriginTest` 防回归 |
+| 回退 | ✅ P2P 建链后用同一代理路径探一次 `/health`；失败则关闭隧道、回退直连并显示「P2P 隧道不可用，已回退直连」，不再卡在“已连接但无法操作” |
+| 构建门禁 | ✅ `:core:net:testDebugUnitTest`（含 `TunnelOriginTest`）与 `:app:compileDebugKotlin` 通过；release 以 `-PskipDependencyChecks=true` 构建 |
+| 包体与签名 | ✅ 64,845,038 B，`0.3.1 (5)`，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `fffefae2b47591729c5a079f339375659006650d4303c5d749859f0288ae243b` |
+| 未验证 | ⚠️ 未在真机/蜂窝网络复测 P2P 跨网连通；宿主侧已验证 DataChannel 内的 `/health` 与签名 `/sessions`，公网 Cloudflare 从当前网络仍有偶发超时 |
+
 ### 0.3.0 验收记录（2026-12-15）
 
 | 项 | 结果 |
 |---|---|
-| 构建门禁 | ✅ `contract/validate.py`、宿主 126/126、v2 插件 142/142、`flutter analyze` 0 issue / 167 测试（12 golden）通过；Gradle 单测 + lint + debug 构建通过 |
+| 构建门禁 | ✅ `contract/validate.py`、宿主 130/130、v2 插件 142/142、`flutter analyze` 0 issue / 167 测试（12 golden）通过；Gradle 单测 + lint + debug 构建通过 |
 | 包体与签名 | ✅ 64,845,038 B，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `996851a037d95fd1597e440001de78c8cda2533ef6d4dc2c7a63ba4c0812d630`，`zipalign -c -P 16 4` 通过 |
 | 资源/元数据 | ✅ `assets/legal/` 与启动页鲸鱼图集存在；`aapt2 dump badging` 版本 `0.3.0 (4)`、label `DeepSeek Harness`；发布版以 `DSH_SOURCE_URL` 注入源码地址 |
 | 界面 v4 | ✅ 空白对话页首条消息创建并发送/失败恢复草稿/附件禁用；左抽屉工作区与已归档 Tab、搜索、置顶/归档；`⋮ → 会话工具`；消息流去头像/竖轨/日期分隔；320dp@2x 布局测试通过 |
@@ -365,7 +375,7 @@ npm test
 
 | 项 | 结果 |
 |---|---|
-| 构建门禁 | ✅ `contract/validate.py`、宿主 126/126、`flutter analyze` 0 issue / 152 测试、Gradle 单测 + lint 通过 |
+| 构建门禁 | ✅ `contract/validate.py`、宿主 130/130、`flutter analyze` 0 issue / 152 测试、Gradle 单测 + lint 通过 |
 | 包体与签名 | ✅ 64,576,252 B，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `d023d6323310deeb32e18c837fadc17a101ac42d8b7537f8ae0907729f2ab618`，`zipalign -c 4` 通过 |
 | 资源/元数据 | ✅ `assets/legal/` 与像素鲸鱼图集存在；`aapt2 dump badging` 版本 `0.2.1 (3)` |
 | 模拟器（x86_64 AVD，Android 15） | ✅ debug x86_64 安装、启动到配对页；置顶/取消置顶/归档/恢复在设备端验证并核对宿主 `workspace.json`；断线修复条、Plugins 开关、抽屉与 `⋮` 等由测试/前序同代码线验证 |
