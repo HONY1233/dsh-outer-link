@@ -353,7 +353,7 @@ npm test
 | 修复 | ✅ P2P DataChannel 已连接但 HTTPS 线路请求失败：OkHttp 对 `https://` 目标先发 `CONNECT`，而隧道只承载 HTTP。`DshApi` 增加 `originOverride`，隧道内改用 `http://dsh-tunnel.local` 逻辑源；新增 `TunnelOriginTest` 防回归 |
 | 回退 | ✅ P2P 建链后用同一代理路径探一次 `/health`；失败则关闭隧道、回退直连并显示「P2P 隧道不可用，已回退直连」，不再卡在“已连接但无法操作” |
 | 构建门禁 | ✅ `:core:net:testDebugUnitTest`（含 `TunnelOriginTest`）与 `:app:compileDebugKotlin` 通过；release 以 `-PskipDependencyChecks=true` 构建 |
-| 包体与签名 | ✅ 64,845,038 B，`0.3.1 (5)`，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `fffefae2b47591729c5a079f339375659006650d4303c5d749859f0288ae243b` |
+| 包体与签名 | ✅ 64,845,038 B，`0.3.1 (5)`，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `182e6d7434d809bd8149a0ef8b652f65010524a7d5e53eaa5b3b13fbf4301a85`，`zipalign -c -P 16 4` 通过；构建时注入 `DSH_SOURCE_URL` |
 | 未验证 | ⚠️ 未在真机/蜂窝网络复测 P2P 跨网连通；宿主侧已验证 DataChannel 内的 `/health` 与签名 `/sessions`，公网 Cloudflare 从当前网络仍有偶发超时 |
 
 ### 0.3.0 验收记录（2026-12-15）
