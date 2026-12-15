@@ -39,28 +39,6 @@ class DshComposerUsage extends StatelessWidget {
     final ratio = used != null && window != null && window > 0
         ? used / window
         : null;
-    final color = ratio == null
-        ? DshColors.primary
-        : ratio >= 0.8
-        ? DshColors.danger
-        : ratio >= 0.6
-        ? DshColors.warning
-        : DshColors.primary;
-
-    final details = <String>[
-      if (used != null && window != null)
-        '${pressure?.pressureTokens == null ? '预计 ' : ''}'
-            '${formatTokenCount(used)} / ${formatTokenCount(window)}',
-      if ((tokens?.uncachedInputTokens ?? 0) > 0)
-        '↑ ${formatTokenCount(tokens!.uncachedInputTokens)}',
-      if ((tokens?.outputTokens ?? 0) > 0)
-        '↓ ${formatTokenCount(tokens!.outputTokens)}',
-      if (((tokens?.cacheReadTokens ?? 0) + (tokens?.cacheWriteTokens ?? 0)) >
-          0)
-        '缓存 ${formatTokenCount((tokens!.cacheReadTokens + tokens.cacheWriteTokens))}',
-      if ((session?.turns ?? 0) > 0)
-        '${session!.turns} 回合 · ${session.steps} 步',
-    ];
 
     if (data == null) {
       return Padding(
@@ -80,87 +58,52 @@ class DshComposerUsage extends StatelessWidget {
               TextButton(
                 onPressed: onRetry,
                 style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 28),
+                  minimumSize: const Size(0, 26),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: const Text('重试', style: TextStyle(fontSize: 11)),
+                child: const Text('重试', style: TextStyle(fontSize: 10.5)),
               ),
           ],
         ),
       );
     }
 
-    if (details.isEmpty && ratio == null) return const SizedBox.shrink();
-
+    final details = <String>[
+      if (used != null && window != null)
+        '上下文 ${formatTokenCount(used)} / ${formatTokenCount(window)}'
+            '${ratio == null ? '' : ' · ${(ratio * 100).toStringAsFixed(1)}%'}',
+      if ((tokens?.outputTokens ?? 0) > 0)
+        '输出 ${formatTokenCount(tokens!.outputTokens)}',
+      if ((session?.turns ?? 0) > 0) '${session!.turns} 回合',
+      if (error != null) '用量刷新失败',
+    ];
+    if (details.isEmpty) return const SizedBox.shrink();
     final content = Padding(
       padding: const EdgeInsets.fromLTRB(14, 5, 14, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
+      child: Row(
         children: [
-          if (used != null || window != null)
-            Row(
-              children: [
-                const Text(
-                  '上下文',
-                  style: TextStyle(color: DshColors.textMuted, fontSize: 10.5),
-                ),
-                const SizedBox(width: 6),
-                if (ratio != null)
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(2),
-                      child: LinearProgressIndicator(
-                        value: ratio.clamp(0.0, 1.0),
-                        minHeight: 3,
-                        backgroundColor: DshColors.outline.withValues(
-                          alpha: 0.55,
-                        ),
-                        valueColor: AlwaysStoppedAnimation<Color>(color),
-                      ),
-                    ),
-                  )
-                else
-                  const Spacer(),
-                if (ratio != null) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    '${(ratio * 100).toStringAsFixed(1)}%',
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          if (details.isNotEmpty) ...[
-            if (used != null || window != null) const SizedBox(height: 2),
-            Wrap(
-              spacing: 10,
-              runSpacing: 1,
-              children: [
-                for (final detail in details)
-                  Text(
-                    detail,
-                    style: const TextStyle(
-                      color: DshColors.textMuted,
-                      fontSize: 10.5,
-                      height: 1.25,
-                    ),
-                  ),
-              ],
-            ),
-          ],
-          if (error != null && onRetry != null)
-            GestureDetector(
-              onTap: onRetry,
-              child: const Text(
-                '用量刷新失败 · 重试',
-                style: TextStyle(color: DshColors.warning, fontSize: 10.5),
+          Expanded(
+            child: Text(
+              details.join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: error != null ? DshColors.warning : DshColors.textMuted,
+                fontSize: 10.5,
+                height: 1.3,
               ),
+            ),
+          ),
+          if (error != null && onRetry != null)
+            TextButton(
+              onPressed: onRetry,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 26),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('重试', style: TextStyle(fontSize: 10.5)),
             ),
         ],
       ),

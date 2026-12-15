@@ -8,7 +8,7 @@
  * `capabilities.lines`.
  *
  * Cloudflare reaches the mobile ingress (`ingress.host:ingress.port`), never
- * the DSH web origin, so the Host rewrite and path allowlist still apply.
+ * the DeepSeek Harness web origin, so the Host rewrite and path allowlist still apply.
  * @module dsh-mobile-gateway/cloudflare
  */
 import { spawn } from 'node:child_process'

@@ -207,7 +207,7 @@ class _PairScreenState extends State<PairScreen> {
                     ),
                     const SizedBox(height: 24),
                     Text(
-                      widget.adding ? '连接另一台电脑' : '连接 DSH 宿主',
+                      widget.adding ? '连接另一台电脑' : '连接 DeepSeek Harness',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 26,

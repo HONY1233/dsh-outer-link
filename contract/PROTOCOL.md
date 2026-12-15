@@ -1,4 +1,4 @@
-# DSH Mobile Protocol v2
+# DeepSeek Harness Mobile Protocol v2
 
 状态：**Draft（M0 冻结中）** · 契约日期：2026-12-12 · 适用范围：Android App ↔ Host 内移动网关
 
@@ -261,7 +261,8 @@ shell/工作目录/环境由宿主决定，客户端只能给行列与行输入�
 
 已落地（P2，会话插件内容）：
 
-会话右抽屉的数据面（需 **operator**）：
+会话右抽屉的数据面（需 **operator**）；插件清单自身的展示/保护字段（`readOnly`、可选
+`protected`，以及自身网关行置顶与展示元数据兜底）见 `/plugins` 契约：
 
 - `GET sessions/{id}/plugin-content`：六个分区 `deliverables`/`subagents`/`tasks`/`jobs`/`plan`/`others`，
   前五类清单区形如 `{count, items, error?, retryable?}`，单区失败不影响其他区；行数上限
@@ -275,6 +276,10 @@ shell/工作目录/环境由宿主决定，客户端只能给行列与行输入�
   以及（宿主配置 `pluginContent.pluginRecords: true` 时）`plugin:*` 持久事件；键名命中
   `token|secret|key|password|credential|authorization|cookie` 的值替换为 `[已隐藏]`，
   深度/长度/总大小均截断。客户端须标注“原始数据，仅供排查”。
+- 响应可选增量字段 `sources`（旧客户端忽略）：`[{id,title,kind,count?}]`，内置六区为
+  `builtin:*`，`others` 按 `plugin` 前缀归组为 `plugin:<prefix>`；`title` 由宿主插件清单
+  解析，匹配不到回退原始 id，不暴露模块路径/配置。`others` 行匹配成功时附带
+  `pluginTitle`。新字段均为增量、可选，不改变 `pluginRecords` 默认关闭与脱敏语义。
 - `GET sessions/{id}/plugin-content/jobs/{jobId}/output?from=`：`jobs.readAt` 增量，
   单次 ≤32 KiB，`lossy` 表示较早输出已被宿主丢弃；**不推进模型读取游标**。
 - `POST sessions/{id}/plugin-content/jobs/{jobId}/stop`：校验任务 owner，返回

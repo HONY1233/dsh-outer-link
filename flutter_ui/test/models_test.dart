@@ -34,6 +34,50 @@ void main() {
     expect(state.conversation?.items.single['text'], 'hi');
   });
 
+  test('plugin protection and content sources parse incrementally', () {
+    final plugin = DshPlugin.fromMap({
+      'id': 'entry-gw',
+      'title': 'DeepSeek Harness 移动网关',
+      'enabled': true,
+      'phase': 'active',
+      'readOnly': true,
+      'protected': true,
+    });
+    expect(plugin.locked, isTrue);
+    expect(DshPlugin.fromMap({'id': 'plain', 'title': 'Plain'}).locked, isFalse);
+
+    final content = DshPluginContent.fromMap({
+      'sessionId': 's1',
+      'sources': [
+        {'id': 'builtin:plan', 'title': '计划与待办', 'kind': 'builtin'},
+        {
+          'id': 'plugin:demo',
+          'title': '演示插件',
+          'kind': 'plugin',
+          'count': 2,
+        },
+      ],
+      'sections': {
+        'others': {
+          'count': 1,
+          'items': [
+            {
+              'id': 'r1',
+              'plugin': 'demo',
+              'pluginTitle': '演示插件',
+              'kind': 'record',
+              'title': 'state',
+            },
+          ],
+        },
+      },
+    });
+    expect(content.sources.length, 2);
+    expect(content.sources.last.title, '演示插件');
+    expect(content.sources.last.count, 2);
+    expect(content.others.items.single.pluginTitle, '演示插件');
+  });
+
   test('empty conversation defaults are safe', () {
     final conversation = DshConversation.fromMap({'sessionId': 's1'});
     expect(conversation.items, isEmpty);

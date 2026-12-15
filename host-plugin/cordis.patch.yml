@@ -1,0 +1,5 @@
+# 桌面插件 bundle 的挂载层：安装并在 profile 里选中本包后，由本文件挂载网关。
+# 用户配置仍写在 profile 的 cordis.patch.yml，按 id `mobile-gateway` 覆盖 config。
+- insert:
+    - id: mobile-gateway
+      name: dsh-mobile-gateway

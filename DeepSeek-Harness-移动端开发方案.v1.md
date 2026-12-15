@@ -1,7 +1,7 @@
-# DSH 移动端（原生 Android）开发方案 v1
+# DeepSeek Harness 移动端（原生 Android）开发方案 v1
 
-> 依据：`/path/to/deepseek-harness`（DSH 0.2.3-alpha.4，master `da0d984253`）的开发文档与源码，以及 `/path/to/dsh-outer-link`（`dsh-outer-link` 0.5.177）现有 Android 工程。
-> 结论先行：在现有原生工程上继续做，但按 DSH 的扩展点规范重构为 **App + Host 内移动网关（BFF）** 两层，冻结一份小而稳定的移动契约；UI 按 DSH 移动端设计规范逐条对齐，并用可度量的验收标准定义"完美适配"。
+> 依据：`/path/to/deepseek-harness`（DeepSeek Harness 0.2.3-alpha.4，master `da0d984253`）的开发文档与源码，以及 `/path/to/dsh-outer-link`（`dsh-outer-link` 0.5.177）现有 Android 工程。
+> 结论先行：在现有原生工程上继续做，但按 DeepSeek Harness 的扩展点规范重构为 **App + Host 内移动网关（BFF）** 两层，冻结一份小而稳定的移动契约；UI 按 DeepSeek Harness 移动端设计规范逐条对齐，并用可度量的验收标准定义"完美适配"。
 
 ---
 
@@ -14,7 +14,7 @@
 | 鉴权 | 保留现有单次配对票据 + 设备主密钥 + AES-256-GCM 信封；补 **设备身份、作用域、撤销、审计** |
 | UI 基线 | 390dp 为首要验收宽度；48dp 触控目标；16sp 输入下限；不自动弹键盘；深浅色 + 200% 字体缩放 |
 | 交付节奏 | P0 稳定可用（2 周）→ P1 对话完整性（3 周）→ P2 完整伴侣（3 周）→ 硬化发布（1 周） |
-| 最大风险 | DSH 处于 pre-stable，宿主内部 API 会变；必须靠 BFF 隔离 + 契约测试 + 版本协商兜住 |
+| 最大风险 | DeepSeek Harness 处于 pre-stable，宿主内部 API 会变；必须靠 BFF 隔离 + 契约测试 + 版本协商兜住 |
 
 ---
 
@@ -22,17 +22,17 @@
 
 ### 1.1 目标
 
-1. 手机上能**完整地看和控** DSH 的一个 Session：流式输出、工具过程、审批、提问、中断、排队、附件。
+1. 手机上能**完整地看和控** DeepSeek Harness 的一个 Session：流式输出、工具过程、审批、提问、中断、排队、附件。
 2. 断网、切后台、换网络后**不丢消息、不重不跳**，恢复成本可预期。
-3. 视觉与交互**与 DSH 同源**：同一套颜色语义、圆角档位、字号层级、动效曲线、文案术语。
+3. 视觉与交互**与 DeepSeek Harness 同源**：同一套颜色语义、圆角档位、字号层级、动效曲线、文案术语。
 4. 安全上与桌面端**同一信任模型**：配对需宿主确认，凭据可撤销，传输可穿透用户自建隧道而不泄露内容。
 5. 所有"适配"结论都能被测试或检查表验证，不靠主观判断。
 
 ### 1.2 非目标（明确不做）
 
 - 不做 WebView 套壳，不把 Web 客户端当作 App 内容层。
-- 不支持离线执行任务：DSH 的模型、工具、文件都在 Host，App 离线时只读缓存。
-- 不直连 DSH 的 Typert `/api`（理由见 3.2）。
+- 不支持离线执行任务：DeepSeek Harness 的模型、工具、文件都在 Host，App 离线时只读缓存。
+- 不直连 DeepSeek Harness 的 Typert `/api`（理由见 3.2）。
 - 不做多宿主聚合（一个 App 同时管理多台电脑的多个 Host）；P2 只做"多设备配对记录 + 切换"。
 - 不与上游 AI-HUB App 保持协议兼容（保留迁移说明即可，见第 11 节末尾）。
 
@@ -40,7 +40,7 @@
 
 ## 2. 现状盘点
 
-### 2.1 DSH 官方已具备、可直接复用的能力
+### 2.1 DeepSeek Harness 官方已具备、可直接复用的能力
 
 | 能力 | 位置 | 对移动端的价值 |
 |---|---|---|
@@ -55,7 +55,7 @@
 
 关键限制（必须写进产品预期）：
 
-- DSH 官方**没有**移动 App，也**没有**隧道 / 远程唤醒：`remote-connection` README 明确 "supplies neither tunnelling nor remote wake-up"。
+- DeepSeek Harness 官方**没有**移动 App，也**没有**隧道 / 远程唤醒：`remote-connection` README 明确 "supplies neither tunnelling nor remote wake-up"。
 - 官方 `--host` 拒绝通配地址，绑定所有网卡不被支持；手机直连必须选一个具体网卡地址，或走反向代理。
 - 官方浏览器配对发放的是 **owner 级 cookie**，没有按设备撤销列表，过期也不会踢掉已建立的 WebSocket。原生 App 若照抄会得到一个"全权且不可精细回收"的凭据。
 
@@ -83,9 +83,9 @@
 
 ### 2.4 差距清单
 
-| 维度 | DSH 客户端有 | 现有 App | 影响 |
+| 维度 | DeepSeek Harness 客户端有 | 现有 App | 影响 |
 |---|---|---|---|
-| 对话节点 | 用户/助手多段、推理、工具调用、终端、diff、搜索、子代理、计划、待办、目标、交付物、审批、提问、通知、错误 | 纯文本 + 审批 + 提问 | 手机上看到的不是"一次真实的 DSH 回合" |
+| 对话节点 | 用户/助手多段、推理、工具调用、终端、diff、搜索、子代理、计划、待办、目标、交付物、审批、提问、通知、错误 | 纯文本 + 审批 + 提问 | 手机上看到的不是"一次真实的 DeepSeek Harness 回合" |
 | 会话控制 | 新建、中断、排队、steer、模型/预设切换 | 仅发送 | 无法作为日常入口 |
 | 同步 | baseline + follow + page + gap 修复 + 控制流快照 | 有心跳与 resync，但只有消息一种节点 | 事件一多就会丢结构 |
 | 权限 | 按资源的角色/动作 | 单一 owner 级设备凭据 | 丢失设备的爆炸半径是整个 Host |
@@ -107,13 +107,13 @@
                         │ HTTPS（可选 TLS）+ 应用层 E2EE v2
                         │ REST + SSE，`/api/mobile/v2`
 ┌───────────────────────▼───────────────────────┐
-│ DSH Host 内的移动网关插件                       │
+│ DeepSeek Harness Host 内的移动网关插件                       │
 │  配对 / 设备凭据 / 作用域 / 审计 / 限流          │
 │  Mobile BFF：会话投影、事件折叠、分页、幂等       │
 └───────────────────────┬───────────────────────┘
                         │ 进程内调用官方扩展点
 ┌───────────────────────▼───────────────────────┐
-│ DSH Host 服务                                   │
+│ DeepSeek Harness Host 服务                                   │
 │  Session / Agent / Approval / Workspace / ...  │
 └───────────────────────────────────────────────┘
 ```
@@ -121,7 +121,7 @@
 ### 3.2 为什么不让 App 直连 Typert `/api`
 
 1. Typert 是**按 Host 构建期生成**的 descriptor + codec + 声明合并（`docs/api-gateway.md`），没有面向外部语言的稳定描述产物；Kotlin 端只能照抄内部形状，等于把 pre-stable 内部类型编译进 APK。
-2. DSH 明确 Public APIs are pre-stable（根 `AGENTS.md`），每次升级都可能改方法名、参数、事件。App 无法随 Host 一起升级，直连必然碎。
+2. DeepSeek Harness 明确 Public APIs are pre-stable（根 `AGENTS.md`），每次升级都可能改方法名、参数、事件。App 无法随 Host 一起升级，直连必然碎。
 3. BFF 是**唯一可以按 App 节奏发版**的地方：宿主升级时先发新版插件，App 不必立刻跟进；旧 App 靠版本协商得到明确降级或提示。
 4. BFF 能做移动端需要的整形：事件折叠、分页尺寸、摘要、压缩、幂等键、按设备裁剪字段。
 
@@ -172,7 +172,7 @@
 
 ### 3.6 可达性（手机怎么找到 Host）
 
-DSH 官方拒绝通配绑定（`0.0.0.0` 启动即失败），所以"手机连电脑"必须有一条额外的网络路径。现有插件已经覆盖，方案只需要明确支持矩阵，不重复造：
+DeepSeek Harness 官方拒绝通配绑定（`0.0.0.0` 启动即失败），所以"手机连电脑"必须有一条额外的网络路径。现有插件已经覆盖，方案只需要明确支持矩阵，不重复造：
 
 | 路径 | 现状 | 方案定位 |
 |---|---|---|
@@ -231,7 +231,7 @@ GET /api/mobile/v2/capabilities
 
 ### 4.3 会话同步语义
 
-与 DSH 的 journal 语义保持一致，App 不发明轮询：
+与 DeepSeek Harness 的 journal 语义保持一致，App 不发明轮询：
 
 1. `stream` 打开 → 服务端发 `baseline { lastSeq, running, pendingInteractions, status }`。
 2. 之后按 `seq` 单调递增推送增量；同一 `seq` 只应用一次，`seq <= watermark` 直接丢弃。
@@ -243,7 +243,7 @@ GET /api/mobile/v2/capabilities
 
 ### 4.4 事件 → 移动端节点折叠表
 
-| DSH 事件族 | 移动端节点 | 默认呈现 |
+| DeepSeek Harness 事件族 | 移动端节点 | 默认呈现 |
 |---|---|---|
 | `user/message` | `UserText` | 全文；长文折叠 6 行 + "展开" |
 | `assistant/message` | `AssistantText` | Markdown；代码块横向滚动 |
@@ -260,17 +260,17 @@ GET /api/mobile/v2/capabilities
 | `turn/start` / `turn/end` | `TurnStatus` | 运行中/完成/失败/中断 |
 | 未知 | `UnknownCard` | 保留 `type`，默认折叠 |
 
-原则：**信息不丢，只是分层**。折叠是为了首屏可读，不是为了省事；任何被折叠的内容都必须在一次点击内可见（对应 DSH 规范第 3 节"截断内容必须可完整获取"）。
+原则：**信息不丢，只是分层**。折叠是为了首屏可读，不是为了省事；任何被折叠的内容都必须在一次点击内可见（对应 DeepSeek Harness 规范第 3 节"截断内容必须可完整获取"）。
 
 ---
 
-## 5. UI/UX 规范（把 DSH 规则落到 Compose）
+## 5. UI/UX 规范（把 DeepSeek Harness 规则落到 Compose）
 
 ### 5.1 设计令牌映射
 
-DSH 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同值，禁止在组件里写死颜色/圆角。
+DeepSeek Harness 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同值，禁止在组件里写死颜色/圆角。
 
-| DSH | 值 | Compose |
+| DeepSeek Harness | 值 | Compose |
 |---|---|---|
 | `--dsw-radius-xs` | 4px | `4.dp`（keycap、行内代码） |
 | `--dsw-radius-sm` | 8px | `8.dp`（小按钮、紧凑菜单项） |
@@ -312,10 +312,10 @@ DSH 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同�
 
 ### 5.4 键盘与输入
 
-- **不自动聚焦输入框**；只有用户点击才拉起键盘（DSH 规范第 8 条）。
+- **不自动聚焦输入框**；只有用户点击才拉起键盘（DeepSeek Harness 规范第 8 条）。
 - 输入框字号 ≥ 16sp，避免系统聚焦缩放；`imeOptions` 按场景设置，回车 = 发送（可在设置改为换行）。
 - 使用 `WindowInsets.ime` 与 `imePadding()`；输入区随键盘上移，消息列表保持底部锚定；键盘收起后回到原位置。
-- 发送后：若草稿被清空且焦点在输入框 → 焦点移到输入区容器，收起键盘但保留位置（对齐 DSH Web 的移动端行为）。
+- 发送后：若草稿被清空且焦点在输入框 → 焦点移到输入区容器，收起键盘但保留位置（对齐 DeepSeek Harness Web 的移动端行为）。
 - 草稿按会话持久化到本地；切会话/杀进程后恢复。
 - 附件选择、拍照、粘贴图片走系统 Photo Picker / `ACTION_OPEN_DOCUMENT`，不申请全盘存储权限。
 
@@ -336,16 +336,16 @@ DSH 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同�
 
 ### 5.7 文案、语言、无障碍
 
-- 术语与 DSH 字典一致（Session=会话、Workspace=工作区、Approval=审批、Turn=回合），不另造词。
-- 首期 zh/en；文案进 `strings.xml` + 复数/占位符规范，禁止拼接句子。P2 补齐 DSH 的 8 语言（de/en/es/fr/ja/pt/ru/zh）。
+- 术语与 DeepSeek Harness 字典一致（Session=会话、Workspace=工作区、Approval=审批、Turn=回合），不另造词。
+- 首期 zh/en；文案进 `strings.xml` + 复数/占位符规范，禁止拼接句子。P2 补齐 DeepSeek Harness 的 8 语言（de/en/es/fr/ja/pt/ru/zh）。
 - 所有图标有 `contentDescription`；纯装饰图标显式 `null`。
 - 支持 `fontScale` 200%：用 `sp`、禁固定高度、关键行可换行。
 - 支持 TalkBack 顺序：标题 → 内容 → 操作；审批/提问卡的选项可聚焦。
 - 支持 RTL（`supportsRtl` 已开，需逐屏检查镜像）。
 
-### 5.8 与 DSH 规范逐条对照（验收检查表）
+### 5.8 与 DeepSeek Harness 规范逐条对照（验收检查表）
 
-| DSH 规则 | 出处 | App 落地 | 验证 |
+| DeepSeek Harness 规则 | 出处 | App 落地 | 验证 |
 |---|---|---|---|
 | 390 CSS px 为首要验收最小宽度 | responsive-ui §1 | 390dp 基准；同时测 320/360/412 | Compose 预览 + 截图基线 |
 | 先调空间/换行，再截断/图标化/更多菜单 | §2 | 工具卡摘要行优先换行，不缩字号 | 设计评审 |
@@ -415,13 +415,13 @@ DSH 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同�
 │   ├── openapi.yaml          # /api/mobile/v2
 │   ├── events.schema.json    # SSE 事件联合类型
 │   └── fixtures/             # 黄金样例（请求/响应/事件序列）
-├── host-plugin/              # DSH 插件（移动网关）
+├── host-plugin/              # DeepSeek Harness 插件（移动网关）
 │   ├── src/
 │   │   ├── index.ts          # apply：注册路由、设置页、生命周期
 │   │   ├── routes/           # 按端点分组，薄
 │   │   ├── auth/             # 配对、设备凭据、作用域、审计
 │   │   ├── project/          # 会话事件 → 移动节点投影
-│   │   ├── compat/           # 唯一允许触碰 DSH 内部的地方 + 版本矩阵
+│   │   ├── compat/           # 唯一允许触碰 DeepSeek Harness 内部的地方 + 版本矩阵
 │   │   └── config.ts         # 全部可调项（cordis.yml 可改）
 │   └── test/                 # 契约测试 + 投影快照
 ├── android/
@@ -444,7 +444,7 @@ DSH 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同�
 - 引入 Navigation Compose、Room、DataStore、Paging 3、Hilt（或 Koin）、Coil；加入 ktlint/detekt、Baseline Profile。
 - 现有 `core-model` 的 DTO 改为契约生成（Kotlin 用 `kotlinx.serialization`，宿主侧用 TS 生成），手写 DTO 只保留领域模型。
 - 删除自更新 / OTA 机制：插件与 App 各自按版本发布，宿主升级由用户显式完成（pre-stable 下自我替换代码不可控）。
-- 宿主侧 `host-patches` / `host-compat` 收拢到 `compat/`，启动时做版本检查，不匹配 fail loud（对应 DSH "Misconfiguration fails loud"）。
+- 宿主侧 `host-patches` / `host-compat` 收拢到 `compat/`，启动时做版本检查，不匹配 fail loud（对应 DeepSeek Harness "Misconfiguration fails loud"）。
 
 ---
 
@@ -462,8 +462,8 @@ DSH 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同�
 | 兼容 | Android 8/11/14/15；Pixel + 三星 + 小屏 360dp + 折叠 + 平板 | 矩阵抽测 |
 
 补充：
-- 与 DSH 侧 `test:gui` 的对应关系：App 的 UI 测试等价覆盖"组件行为"，但**不能**替代 DSH 仓库的门禁；宿主插件仍需 `pnpm run test` + 相关 e2e。
-- 每次 Host 升级（DSH 版本变化）跑一次"兼容矩阵"：最低支持版本 + 最新 master，只跑契约与投影两层，30 分钟内出结果。
+- 与 DeepSeek Harness 侧 `test:gui` 的对应关系：App 的 UI 测试等价覆盖"组件行为"，但**不能**替代 DeepSeek Harness 仓库的门禁；宿主插件仍需 `pnpm run test` + 相关 e2e。
+- 每次 Host 升级（DeepSeek Harness 版本变化）跑一次"兼容矩阵"：最低支持版本 + 最新 master，只跑契约与投影两层，30 分钟内出结果。
 - 所有截图基线入库，评审时看 diff，不看描述。
 
 ---
@@ -506,7 +506,7 @@ DSH 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同�
 | 风险 | 概率/影响 | 对策 |
 |---|---|---|
 | 基线与部署不明确（二改未装、上游在跑且自动更新失败） | 高/高 | M0 第一步：卸载/停用上游自动更新，把二改装进 web profile 并冒烟 |
-| DSH pre-stable，内部 API 漂移 | 高/高 | BFF 隔离；`compat/` 单点适配；版本矩阵 + 启动 fail loud；契约测试 |
+| DeepSeek Harness pre-stable，内部 API 漂移 | 高/高 | BFF 隔离；`compat/` 单点适配；版本矩阵 + 启动 fail loud；契约测试 |
 | 220+ 条路由维护失控 | 高/中 | 收窄到 30 条正式面；其余标记 experimental 并停止扩展；半年内删除无 App 调用的路由 |
 | 分发链路未定（未发 npm、APK 手工拷） | 中/高 | 建 CI 产物仓库 + 版本号规则；插件用本地依赖或私有 registry；禁止 OTA 自更新 |
 | App 只支持 HTTP(S)，MQTT/TCP 线路不可用 | 中/中 | 所有线路在 Host 侧终结为 HTTP(S)；P2 再做 WS relay |
@@ -536,7 +536,7 @@ DSH 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同�
 
 ---
 
-## 附录 A：本方案引用的 DSH 文档
+## 附录 A：本方案引用的 DeepSeek Harness 文档
 
 | 主题 | 路径（相对 `/path/to/deepseek-harness`） |
 |---|---|
@@ -575,7 +575,7 @@ DSH 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同�
 >
 > 进展（2026-12-12）：`contract/` 与 `host-plugin/` 已完成配对、设备凭据、作用域与撤销、会话列表、消息分页、SSE（baseline + 文本增量 + 落定消息 + 回合边界 + 心跳）、prompt（auto/queue/steer）、cancel、审批/提问卡片，以及消息页的工具节点并集（历史上按 callId 合并，实时发 `tool/call`/`tool/result`），28 个单测全过；WSL 开发实例跑通（独立 profile `mobile-dev`，端口 3090，`tools/dev.sh` 管理，`link:` 挂载支持改码即重启生效）；`tools/pair.mjs` 可签发、配对、列会话、读消息、发输入、中断、解 SSE 帧。上游插件自动更新已关闭。prompt 的接受路径已由单测覆盖；真实会话的接受路径留待 App 首次联调（不在用户现有会话里写入测试消息）。
 >
-> App 进展（2026-12-12）：`android/` 四模块（`app`、`core:model`、`core:net`、`core:design`）可构建 debug APK；E2EE 与宿主向量逐字节一致，真实宿主集成测试通过（配对→会话→消息→SSE→设备→撤销）；已实现配对页（粘贴/深链）、会话列表、对话页（Markdown、推理、上下文、工具卡、审批卡、提问卡、发送/停止）、设备设置（列表/撤销/作用域调整，作用域调整需 admin 设备）、Keystore 加密凭据，前台服务/常驻通知（点通知回到会话），以及审批/提问后台高优先级通知（点开直达待办、回前台清除）；`assembleDebug` 与 `lintDebug` 通过（0 error），宿主 40 个单测、Design 5 个 Markdown 单测全过，App 设备端 3 个 instrumented test（QR 解码 + NSD 发现/URL）全过。已在 Android 16 模拟器上跑通真实 UI：配对→会话列表→历史/上下文折叠→工具卡→设置→前台服务通知点回→停宿主再启动后自动重连且提示为“网络中断，请确认宿主仍在运行”；把 `mobile-dev` 默认模型指到本地 magpie（`opencode-go/deepseek-v4.1-flash`）后，完成完整提问闭环：新建会话→手机发送→实时提问卡→退后台收到高优先级通知→点通知回会话→选 Blue→提交→agent 继续并落定回复。Markdown 覆盖标题、粗斜体、行内/围栏代码、列表与任务列表、引用、分隔线、管道表格、可点击链接与 HTML 实体；模拟器实测长文、表格、bash 代码块、任务列表与链接跳转 Chrome。扫码配对已接：CameraX 1.4.1 取景 + ML Kit 17.3.0（随 APK 打包）解码，只接受 `dshpair://`，相机权限被拒可回退粘贴；设备端 instrumented test 用 ZXing 生成二维码并断言 ML Kit 解出的 `rawValue`，模拟器实测扫码页取景/权限/关闭返回，因模拟器 `hw.camera.back=emulated` 无法呈现可拍场景（黑屏），未做摄像头对准二维码的实拍验证。前台收到 `dshpair://` 深链也会走配对（修了原先只在 `onCreate` 读一次的问题）。局域网发现也已接：宿主在绑定的非回环地址上发布 `_dsh-v2._tcp`（PTR/SRV/TXT/A，TXT 带 `proto=2`，不广播任何凭据），App 用 `NsdManager` 浏览、过滤 `proto=2` 后填入 base URL，仍需扫码/粘贴票据才能配对；宿主侧 mDNS 真实查询返回 PTR/SRV/TXT/A 已验证，App 侧设备端 NSD 自注册/发现测试通过（模拟器需先连上 `AndroidWifi`）。WSL 宿主与 Windows 模拟器之间多播不互通，跨机 mDNS 未在模拟器上端到端实测；`tools/dev.sh` 新增 `DSH_DEV_HOST=<LAN IP>` 用于绑定局域网地址。发现并修复：注入上下文被误当用户消息（新增 `kind:"context"` 节点与实时 `context` 帧）、技能/提问卡标题取到 JSON/XML 包装（改取技能名/首个问题）、断流提示暴露 OkHttp 原文、`turn/end` 的 reason 是对象导致契约枚举失配（宿主规范化并补 `error`，App 显示“回合失败”），并补上 `POST /sessions`（admin）与 `tools/pair.mjs new-session`，App 侧在 admin 设备上显示「+」并已实测新建→直接打开空白会话，operator 刷新后入口隐藏。默认 loopback 开发实例仍需 `adb reverse tcp:3090` 并用 `127.0.0.1` 配对（DSH Web 拒绝 `10.0.2.2` Host）；宿主用 `DSH_DEV_HOST=<LAN IP>` 绑定局域网地址后，模拟器可直连该地址配对（已实测 192.168.0.101:3090）；附件/图片消息未接；局域网零接触配对（宿主确认）未做。
+> App 进展（2026-12-12）：`android/` 四模块（`app`、`core:model`、`core:net`、`core:design`）可构建 debug APK；E2EE 与宿主向量逐字节一致，真实宿主集成测试通过（配对→会话→消息→SSE→设备→撤销）；已实现配对页（粘贴/深链）、会话列表、对话页（Markdown、推理、上下文、工具卡、审批卡、提问卡、发送/停止）、设备设置（列表/撤销/作用域调整，作用域调整需 admin 设备）、Keystore 加密凭据，前台服务/常驻通知（点通知回到会话），以及审批/提问后台高优先级通知（点开直达待办、回前台清除）；`assembleDebug` 与 `lintDebug` 通过（0 error），宿主 40 个单测、Design 5 个 Markdown 单测全过，App 设备端 3 个 instrumented test（QR 解码 + NSD 发现/URL）全过。已在 Android 16 模拟器上跑通真实 UI：配对→会话列表→历史/上下文折叠→工具卡→设置→前台服务通知点回→停宿主再启动后自动重连且提示为“网络中断，请确认宿主仍在运行”；把 `mobile-dev` 默认模型指到本地 magpie（`opencode-go/deepseek-v4.1-flash`）后，完成完整提问闭环：新建会话→手机发送→实时提问卡→退后台收到高优先级通知→点通知回会话→选 Blue→提交→agent 继续并落定回复。Markdown 覆盖标题、粗斜体、行内/围栏代码、列表与任务列表、引用、分隔线、管道表格、可点击链接与 HTML 实体；模拟器实测长文、表格、bash 代码块、任务列表与链接跳转 Chrome。扫码配对已接：CameraX 1.4.1 取景 + ML Kit 17.3.0（随 APK 打包）解码，只接受 `dshpair://`，相机权限被拒可回退粘贴；设备端 instrumented test 用 ZXing 生成二维码并断言 ML Kit 解出的 `rawValue`，模拟器实测扫码页取景/权限/关闭返回，因模拟器 `hw.camera.back=emulated` 无法呈现可拍场景（黑屏），未做摄像头对准二维码的实拍验证。前台收到 `dshpair://` 深链也会走配对（修了原先只在 `onCreate` 读一次的问题）。局域网发现也已接：宿主在绑定的非回环地址上发布 `_dsh-v2._tcp`（PTR/SRV/TXT/A，TXT 带 `proto=2`，不广播任何凭据），App 用 `NsdManager` 浏览、过滤 `proto=2` 后填入 base URL，仍需扫码/粘贴票据才能配对；宿主侧 mDNS 真实查询返回 PTR/SRV/TXT/A 已验证，App 侧设备端 NSD 自注册/发现测试通过（模拟器需先连上 `AndroidWifi`）。WSL 宿主与 Windows 模拟器之间多播不互通，跨机 mDNS 未在模拟器上端到端实测；`tools/dev.sh` 新增 `DSH_DEV_HOST=<LAN IP>` 用于绑定局域网地址。发现并修复：注入上下文被误当用户消息（新增 `kind:"context"` 节点与实时 `context` 帧）、技能/提问卡标题取到 JSON/XML 包装（改取技能名/首个问题）、断流提示暴露 OkHttp 原文、`turn/end` 的 reason 是对象导致契约枚举失配（宿主规范化并补 `error`，App 显示“回合失败”），并补上 `POST /sessions`（admin）与 `tools/pair.mjs new-session`，App 侧在 admin 设备上显示「+」并已实测新建→直接打开空白会话，operator 刷新后入口隐藏。默认 loopback 开发实例仍需 `adb reverse tcp:3090` 并用 `127.0.0.1` 配对（DeepSeek Harness Web 拒绝 `10.0.2.2` Host）；宿主用 `DSH_DEV_HOST=<LAN IP>` 绑定局域网地址后，模拟器可直连该地址配对（已实测 192.168.0.101:3090）；附件/图片消息未接；局域网零接触配对（宿主确认）未做。
 
 ### M0 契约与骨架（约 1 周）
 
@@ -615,4 +615,4 @@ DSH 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两者同名同�
 - 390dp 与 200% 字体下，P0 全部页面无裁切、无横滚、主操作可达。
 - 断网/切后台/换网络 3 类场景各连续 20 次，消息不丢不重。
 - 设备撤销、作用域拒绝、时钟偏移、版本过旧 4 类异常均有一句人话提示 + 下一步动作。
-- 接口契约与 DSH 版本的兼容矩阵有记录，最近两个 DSH 版本可连。
+- 接口契约与 DeepSeek Harness 版本的兼容矩阵有记录，最近两个 DeepSeek Harness 版本可连。

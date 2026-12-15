@@ -12,6 +12,7 @@ import request from './vendor/e2ee-request.cjs'
 import { authenticate, reply } from './auth.js'
 import { sendError, sendJson } from './http.js'
 import { registerInteractionRoutes } from './interactions.js'
+import { registerPanelRoutes } from './panel.js'
 import { claimPairing } from './pairing.js'
 import { registerPluginRoutes } from './plugins.js'
 import { registerSessionRoutes, dropDeviceStreams } from './sessions.js'
@@ -289,6 +290,7 @@ export function registerRoutes(ctx, config, options = {}) {
     handler: devices,
   }))
 
+  registerPanelRoutes(ctx, config, { hostLines })
   registerSessionRoutes(ctx, config)
   registerWorkspaceRoutes(ctx, config)
   registerPluginRoutes(ctx, config)

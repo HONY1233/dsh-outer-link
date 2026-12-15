@@ -1,4 +1,4 @@
-# DSH Go gateway
+# DeepSeek Harness Go gateway
 
 Host-side network layer for the mobile client. It is deliberately **not** part
 of the security boundary: the Node `host-plugin` still terminates credentials,
@@ -10,12 +10,12 @@ has one stable origin.
 | Route | Behavior |
 |---|---|
 | `GET /gateway/health` | Local health + upstream URL |
-| `/api/mobile/v2/*` | Transparent HTTP/SSE proxy to the DSH host |
+| `/api/mobile/v2/*` | Transparent HTTP/SSE proxy to the DeepSeek Harness host |
 | `GET /ws` | WebSocket control channel (`ping` → `pong`) |
 | `GET /rtc/ws` | WebRTC signaling (offer/answer/ICE) + `dsh` DataChannel: ping and framed HTTP/SSE tunneling |
 
 The proxy sets `Host` to the upstream authority, so a public ingress name does
-not need to be added to DSH's `--trusted-host`. SSE is flushed immediately and
+not need to be added to DeepSeek Harness's `--trusted-host`. SSE is flushed immediately and
 compression is disabled to avoid buffering.
 
 ## Run

@@ -274,7 +274,8 @@ class DshDrawerHostCard extends StatelessWidget {
     final running = conversation?.running ?? false;
     final credentials = state.credentials;
     final host = state.currentHost;
-    final title = host?.label ?? credentials?.hostLabel ?? 'DSH';
+    final title =
+        host?.label ?? credentials?.hostLabel ?? 'DeepSeek Harness';
     final origin = host?.origin ?? credentials?.baseUrl ?? '';
     final statusText = conversation != null
         ? (online ? (running ? '运行中' : '已连接') : '重连中')
@@ -465,7 +466,7 @@ class DshLeftDrawer extends StatelessWidget {
               children: [
                 const DshDrawerHeader(
                   icon: Icons.hub_outlined,
-                  title: 'DSH',
+                  title: 'DeepSeek Harness',
                   subtitle: '移动控制台',
                 ),
                 Padding(
@@ -582,7 +583,9 @@ class DshLeftDrawer extends StatelessWidget {
                   valueListenable: dshAppVersion,
                   builder: (context, version, _) => Expanded(
                     child: Text(
-                      version.isEmpty ? 'DSH Mobile' : 'DSH $version',
+                      version.isEmpty
+                          ? 'DeepSeek Harness'
+                          : 'DeepSeek Harness $version',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(

@@ -1,6 +1,6 @@
-# DSH 插件开发文档
+# DeepSeek Harness 插件开发文档
 
-> **⚠️ 已被 [`DSH-插件集成方案-v4.md`](DSH-插件集成方案-v4.md) 取代。**
+> **⚠️ 已被 [`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md) 取代。**
 > 本文保留为 v2 契约与端点参考；与 v4 冲突的结论（尤其"P2P 留在 Go 网关"、
 > "常驻资源在 `apply` 里建"）一律以 v4 方案为准，对照表见 v4 文档 §14。
 
@@ -220,7 +220,7 @@ APK 现在能直连宿主，也能走线路。把 v2 挂进插件之后，**每�
 前提：
 
 - 宿主 web 服务绑定到局域网地址（不是 `127.0.0.1`）；
-- DSH 的 Host 检查放行该地址（`--trusted-host` 或等价配置）；
+- DeepSeek Harness 的 Host 检查放行该地址（`--trusted-host` 或等价配置）；
 - 防火墙放行端口。
 
 开发期就是这条：`adb reverse tcp:3090 tcp:3090` + `http://127.0.0.1:3090`。

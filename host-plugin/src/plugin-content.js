@@ -11,6 +11,8 @@
 import { lstat, readFile } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 
+import { pluginDisplayTitles } from './plugins.js'
+
 /** Bound one projection read; the Host reads `signal.aborted` directly. */
 const READ_TIMEOUT_MS = 15_000
 /** History pages scanned for delivered files and plugin records. */
@@ -31,6 +33,14 @@ const MAX_FILE_BASE64_BYTES = 12 * 1024 * 1024
 const MAX_JOB_BYTES = 32 * 1024
 /** Bound for one fallback JSON value. */
 const MAX_JSON_BYTES = 8 * 1024
+/** Stable index of the built-in content groups; mirrors the official six sections. */
+const BUILTIN_SOURCES = Object.freeze([
+  Object.freeze({ id: 'builtin:plan', title: '计划与待办', kind: 'builtin' }),
+  Object.freeze({ id: 'builtin:deliverables', title: '交付物', kind: 'builtin' }),
+  Object.freeze({ id: 'builtin:subagents', title: '子智能体', kind: 'builtin' }),
+  Object.freeze({ id: 'builtin:tasks', title: '共享任务', kind: 'builtin' }),
+  Object.freeze({ id: 'builtin:jobs', title: '后台任务', kind: 'builtin' }),
+])
 /** Projections the official sections already cover. */
 const KNOWN_PROJECTIONS = new Set([
   'title', 'modelSelection', 'sessionStats', 'tokenUsage', 'contextPressure', 'contextBreakdown',
@@ -443,6 +453,36 @@ function othersOf(values, events, options) {
 }
 
 /**
+ * Add resolved display titles to fallback rows and group them by plugin id.
+ * A row is only labelled with a title the Host actually knows; unknown ids
+ * keep their raw prefix rather than being guessed.
+ * @param {object} section - `others` section body.
+ * @param {Map<string, string>} titles - plugin id/module title index.
+ * @returns {{ section: object, sources: object[] }} labelled section and plugin sources.
+ */
+function withPluginSources(section, titles) {
+  const items = Array.isArray(section.items) ? section.items : []
+  if (items.length === 0 || !Array.isArray(section.items)) return { section, sources: [] }
+  const groups = new Map()
+  const labelled = items.map((item) => {
+    if (item === null || typeof item !== 'object' || typeof item.plugin !== 'string' || item.plugin === '') {
+      return item
+    }
+    const title = titles.get(item.plugin)
+    const group = groups.get(item.plugin) ?? {
+      id: `plugin:${item.plugin}`,
+      title: title ?? item.plugin,
+      kind: 'plugin',
+      count: 0,
+    }
+    group.count += 1
+    groups.set(item.plugin, group)
+    return title === undefined ? item : { ...item, pluginTitle: title }
+  })
+  return { section: { ...section, items: labelled }, sources: [...groups.values()] }
+}
+
+/**
  * Run one section, turning a failure into an inline retryable body so one
  * missing service does not blank the whole drawer.
  * @param {() => Promise<object>|object} build - section builder.
@@ -502,8 +542,9 @@ export async function readPluginContent(ctx, sessionId, options = {}) {
   const eventsReady = foldEvents(controller, sessionId, signal)
   // Projections are independent of history; both begin immediately.
   const projectionsReady = readProjections(ctx, sessionId)
+  const titlesReady = pluginDisplayTitles(ctx).catch(() => new Map())
 
-  const [folded, values] = await Promise.all([eventsReady, projectionsReady])
+  const [folded, values, titles] = await Promise.all([eventsReady, projectionsReady, titlesReady])
   const events = folded.events
   const catalog = Array.isArray(values.subagentCatalog) ? values.subagentCatalog : []
   const team = values.agentTeam !== null && typeof values.agentTeam === 'object' ? values.agentTeam : null
@@ -520,17 +561,21 @@ export async function readPluginContent(ctx, sessionId, options = {}) {
   const listSection = (body, limit) => Array.isArray(body)
     ? { count: body.length, items: body.slice(0, limit) }
     : body
+  const { section: labelledOthers, sources: pluginSources } = withPluginSources(others, titles)
   return {
     ok: true,
     sessionId,
     ...(events.length === 0 ? {} : { asOfSeq: events[events.length - 1].seq }),
+    // Optional additive index: old clients ignore it; new ones group content
+    // by source and can bind a floating window to a stable source id.
+    sources: [...BUILTIN_SOURCES.map((source) => ({ ...source })), ...pluginSources],
     sections: {
       deliverables,
       subagents: listSection(subagents, LIMITS.subagents),
       tasks: listSection(tasks, LIMITS.tasks),
       jobs: listSection(jobs, LIMITS.jobs),
       plan,
-      others,
+      others: labelledOthers,
     },
     ...(folded.truncated ? { truncated: true } : {}),
   }

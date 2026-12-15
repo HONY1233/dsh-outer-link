@@ -13,7 +13,7 @@ void main() {
       ),
     );
 
-    expect(find.text('DSH'), findsOneWidget);
+    expect(find.text('DeepSeek Harness'), findsOneWidget);
     expect(find.text('移动控制台'), findsOneWidget);
     expect(find.text('正在连接电脑…'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);

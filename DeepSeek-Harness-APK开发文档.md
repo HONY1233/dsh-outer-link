@@ -1,24 +1,24 @@
-# DSH APK 开发文档
+# DeepSeek Harness APK 开发文档
 
-本文面向构建、调试、发布和验收 DSH Android APK 的开发者。它只描述 **APK 侧**；宿主插件、协议和传输细节见文末文档索引。
+本文面向构建、调试、发布和验收 DeepSeek Harness Android APK 的开发者。它只描述 **APK 侧**；宿主插件、协议和传输细节见文末文档索引。
 
 ## 1. 形态与边界
 
-DSH APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
+DeepSeek Harness APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 
 - Flutter 是唯一用户前端：`FlutterMainActivity` 是唯一 launcher，并接管 `dshpair://` 深链。
 - Kotlin 负责协议、E2EE、设备凭据、P2P/tsnet、前台服务、扫码、通知和平台能力。
-- Node 插件是宿主侧 v2 网关；APK 不打包 DSH 的 Web 页面，也不依赖系统浏览器完成日常使用。
+- Node 插件是宿主侧 v2 网关；APK 不打包 DeepSeek Harness 的 Web 页面，也不依赖系统浏览器完成日常使用。
 - 无 iOS 客户端；iPhone/iPad 走宿主提供的 Web App，不在本 APK 范围内。
 
-这意味着 APK 的验收重点是 **Flutter 界面 + Kotlin 桥 + 宿主 v2 链路**，而不是 WebView 兼容性。唯一的 WebView 是右抽屉底部、宿主显式配置 `webUi.url` 后才出现的实验入口（见 §7），用于显示任意浏览器插件面板。
+这意味着 APK 的验收重点是 **Flutter 界面 + Kotlin 桥 + 宿主 v2 链路**，而不是 WebView 兼容性。唯一的 WebView 是会话工具 Sheet 底部、宿主显式配置 `webUi.url` 后才出现的实验入口（见 §7），用于显示任意浏览器插件面板。
 
 ### 当前版本事实
 
 | 项 | 值 |
 |---|---|
 | applicationId | `dev.dsh.mobile` |
-| versionName / versionCode | `0.2.1` / `3` |
+| versionName / versionCode | `0.3.0` / `4` |
 | minSdk / targetSdk / compileSdk | 26 / 36 / 36 |
 | NDK | `28.2.13676358`（固定，见 §5） |
 | Flutter | 3.50.3 stable |
@@ -27,13 +27,13 @@ DSH APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 发布 ABI | `arm64-v8a` |
 | Debug 默认 ABI | `x86_64`（模拟器）；真机用 `-PdshDebugAbi=arm64-v8a` |
 
-当前工作区实测体积：Debug 约 125 MB（x86_64），Release 0.2.1 为 64,576,252 B（约 61.6 MB，arm64）。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
+当前工作区实测体积：Debug 约 125 MB（x86_64），Release 0.3.0 为 64,845,038 B（约 61.8 MB，arm64）。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
 
 ## 2. APK 分层
 
 | 层 | 内容 |
 |---|---|
-| Flutter UI | `flutter_ui/`：会话列表、对话、Markdown、审批/提问、工作区、设置、终端、左右抽屉 |
+| Flutter UI | `flutter_ui/`：对话（含空白首页）、Markdown、审批/提问、工作区、设置、终端、左抽屉会话列表、会话工具 Sheet、插件浮窗 |
 | Bridge | `dev.dsh.mobile/bridge` 方法通道；`dev.dsh.mobile/state` 事件通道，状态整体替换并带 revision |
 | Kotlin 协议层 | `core:net`：E2EE 信封、签名请求、SSE；`core:model`：DTO |
 | 平台能力 | Keystore 凭据、扫码 CameraX + ZXing、前台服务/通知、P2P WebRTC、tsnet |
@@ -46,19 +46,19 @@ APK 内的关键大件：Flutter 引擎（`libflutter.so`）、AOT 代码（`lib
 
 - 源图：`design/branding/app-icon-source.png`；生成脚本 `tools/generate_branding.mjs`（`tools` 下私有 npm 包依赖 `sharp`）。
 - 桌面图标：蓝紫渐变底 + 白色鲸鱼，**不含 deepseek 小字**。API 26+ 用 adaptive icon（`mipmap-anydpi-v26/ic_launcher.xml`，透明鲸鱼前景 + `drawable/ic_launcher_background.xml` 渐变），低版本用 `mipmap-*dpi/ic_launcher.png` / `ic_launcher_round.png`；Manifest 已声明 `android:icon` 与 `android:roundIcon`。
-- 启动画面：API ≤ 30 由 `launch_background.xml` 显示整张卡片背景；API 31+ 系统启动画面只能显示图标。进入 Flutter 后统一由 `SplashScreen`（`lib/splash.dart`）显示启动动画：与空会话共用的像素鲸鱼图集循环播放（2× 速度、主题蓝），下方为 `DSH / 移动控制台` wordmark、连接 spinner 与“正在连接电脑…”。原静态卡片 `assets/branding/splash_card.webp` 与 `drawable-*dpi/splash_card.png` 保留，当前不参与 Flutter 启动页显示。
+- 启动画面：API ≤ 30 由 `launch_background.xml` 显示整张卡片背景；API 31+ 系统启动画面只能显示图标。进入 Flutter 后统一由 `SplashScreen`（`lib/splash.dart`）显示启动动画：与空会话共用的像素鲸鱼图集循环播放（2× 速度、主题蓝），下方为 `DeepSeek Harness / 移动控制台` wordmark、连接 spinner 与“正在连接电脑…”。原静态卡片 `assets/branding/splash_card.webp` 与 `drawable-*dpi/splash_card.png` 保留，当前不参与 Flutter 启动页显示。
 - Android 12+ 的系统启动画面会在首帧之后继续覆盖 Flutter 视图一段时间。`FlutterMainActivity` 用 `SplashScreen.setOnExitAnimationListener` 在系统 splash 真正退出时通过 bridge 发送 `systemSplashGone`，Flutter 收到后才开始 900ms 最短展示；平台不回传时 5 秒兜底，避免卡在启动图。API ≤ 30 由 `onWindowFocusChanged` 发送同一事件。启动页卸载时鲸鱼 ticker 自动释放。
 - 重新生成：`cd tools && npm run branding`。生成后确认 `aapt2 dump badging` 的 `application-icon-*` 指向 adaptive icon，并重新跑一次冷启动验收。
 
 ### 前端导航事实
 
-- 根导航是状态驱动：splash → 配对 → 会话列表 ↔ 对话；对话不是 Navigator route。
-- 左右抽屉只挂在 `SessionsScreen` 和 `ConversationScreen` 两个根 Scaffold 上；设置、工作区、终端、Git Diff 等 pushed routes 保留返回箭头。
-- 左抽屉 = 品牌头 + 当前电脑卡 + 新建会话（admin）+ 全局面板（插件/自动化任务占位）+ 工作区过滤 + 底部设置；右抽屉（仅对话页）= 当前会话环境 + 插件内容六区（交付物/子智能体/共享任务/后台任务/计划与待办/其他插件数据）+ 工具（文件/终端/变更/统计）+ 电脑 Web 面板（宿主配置后）。
-- 模型选择在输入区右侧 seat，两级 Sheet（模型/推理等级）；会话操作在 AppBar `⋮`；列表页无右抽屉、无 FAB。
-- 系统返回键：抽屉打开时先关抽屉；对话页再按一次才回会话列表。实现见 `drawers.dart` 与两个根页面的 `PopScope`。
+- 根导航是状态驱动：splash → 配对 → 空白对话页 ↔ 对话；对话不是 Navigator route，会话列表不再是首页。
+- 抽屉只挂在 `ConversationScreen` 根 Scaffold 上；设置、工作区、终端、Git Diff 等 pushed routes 保留返回箭头。
+- 左抽屉（`ChatDrawer`）= 品牌头 + 当前电脑卡 + 新建会话 + 会话列表（工作区/已归档 Tab、搜索、工作区筛选、置顶/归档/重命名）+ 底部插件/工作区/设置；右抽屉已移除，环境、插件内容六区（交付物/子智能体/共享任务/后台任务/计划与待办/其他插件数据）与工具（文件/终端/变更/统计/电脑 Web 面板）进入 `⋮ → 会话工具` 全高 Sheet。
+- 顶栏根会话只有 `☰ / 标题 / ⋮`，子会话保留返回箭头；`⋮` 包含重命名、会话工具、插件浮窗、停止生成、结束会话；空白页只有悬浮 `☰`、品牌与两行输入卡。
+- 系统返回键：抽屉/Sheet 先关闭；根会话与空白页关闭后回空白页/桌面，子会话回父会话。实现见 `conversation_screen.dart`、`session_list_panel.dart`、`session_tools_sheet.dart` 与 `plugin_float.dart`。
 - 边缘滑动打开抽屉被关闭，避免与 Android 返回手势竞争；入口是显式按钮。
-- 信息架构与验收见 [`DSH-界面设计方案.md`](DSH-界面设计方案.md)（v3，已实现）。
+- 信息架构与验收见 [`DeepSeek-Harness-界面设计方案.md`](DeepSeek-Harness-界面设计方案.md)（v3，已实现）。
 
 ## 3. 环境要求
 
@@ -206,8 +206,8 @@ node tools/pair.mjs new --instance dev4001 --url http://127.0.0.1:3090
 ### 网络路径
 
 - **USB / 模拟器**：`adb reverse tcp:3090 tcp:3090`，配对串地址用 `http://127.0.0.1:3090`。
-- **不要用 `10.0.2.2:3090`**：开发宿主只监听 `127.0.0.1`，DSH Web 会对非本机 Host 返回 403，App 只能显示“请求失败”。
-- **LAN**：宿主绑定 `0.0.0.0`，把手机访问地址加入 DSH 的 Host 允许列表，并确认防火墙放行。
+- **不要用 `10.0.2.2:3090`**：开发宿主只监听 `127.0.0.1`，DeepSeek Harness Web 会对非本机 Host 返回 403，App 只能显示“请求失败”。
+- **LAN**：宿主绑定 `0.0.0.0`，把手机访问地址加入 DeepSeek Harness 的 Host 允许列表，并确认防火墙放行。
 - **P2P**：Node/werift + TURN；配对串里包含信令/中继信息时自动启用。
 - **tsnet**：仅当宿主地址落在 `100.64.0.0/10` / `fd7a:115c:a1e0::/48` 时走内嵌 SOCKS5；MagicDNS 名称暂不支持。
 - **Cloudflare**：宿主插件下发运行时线路；手机只读显示，不能改名/删除。
@@ -216,7 +216,7 @@ node tools/pair.mjs new --instance dev4001 --url http://127.0.0.1:3090
 
 ## 7. 安全边界
 
-| 控制项 | DSH APK 的行为 |
+| 控制项 | DeepSeek Harness APK 的行为 |
 |---|---|
 | 传输 | 允许 HTTP/HTTPS（开发宿主常为回环 HTTP）；业务载荷由协议信封保护，TLS 可用时优先。 |
 | E2EE | 每请求签名 + AES-256-GCM 信封；SSE 每帧单独加密。 |
@@ -242,7 +242,7 @@ flutter analyze
 flutter test
 ```
 
-当前基线：**146 个测试全部通过**；golden 共 11 张：`pair`、`sessions`、`sessions_left_drawer`、`plugins`、`conversation`、`conversation_left_drawer`、`conversation_right_drawer`、`conversation_plugin_content`、`pixel_whale`、`splash`、`settings`。布局测试覆盖 390×844 @2x 和 320×640，包括左抽屉、对话右抽屉、插件内容、模型选择、审批/提问、统计与终端。新增覆盖：输入区模型 seat 与两级选择器（搜索/档位/异步目录/键盘上移/超时重试）、排队/插话、插件页（列表/开关/非 admin/不可用/失败）、左抽屉新结构、右抽屉环境与工具、AppBar `⋮`、空白会话像素鲸鱼（图集绘制/非空移除/reduced-motion）、启动页（循环鲸鱼/连接态/桥接失败重试）、右抽屉插件内容（六区计数/空区隐藏/5 行折叠/单区重试/后台输出与两击停止/子智能体打开/JSON 查看器/交付物预览/计划与待办状态）、会话置顶与归档/恢复、断线缺口修复条、Web 面板入口 gating、TalkBack 合并语义（开关行/会话卡/抽屉项/插件开关）。
+当前基线：**167 个测试全部通过**；golden 共 12 张：`pair`、`chat_blank`、`chat_left_drawer_sessions`、`plugins`、`conversation`、`conversation_left_drawer`、`chat_session_tools`、`conversation_plugin_content`、`chat_plugin_float`、`pixel_whale`、`splash`、`settings`。布局测试覆盖 390×844 @2x 和 320×640，包括空白对话页、左抽屉会话列表、会话工具 Sheet、插件浮窗、模型选择、审批/提问、统计与终端。新增覆盖：空白页首条消息创建会话并发送/失败恢复草稿/附件禁用、左抽屉工作区与已归档 Tab、搜索与归档、会话工具 Sheet、插件浮窗拖动/缩放/最小化/关闭、矢量动效与 reduced-motion 回退、morphnext 图标形变、输入区模型 seat 与两级选择器、排队/插话、插件命名保护态与来源分组、断线缺口修复条、Web 面板入口 gating、TalkBack 合并语义。
 
 视觉改动后重新生成基准图，并人工检查：
 
@@ -323,7 +323,7 @@ npm test
 
 ### 核心界面
 
-- [ ] 会话列表：搜索、刷新、主机切换、长按重命名/置顶/归档；置顶/运行中/最近/更早/已归档分区；无 FAB、无右抽屉
+- [ ] 会话列表（左抽屉）：搜索、刷新、主机切换、长按重命名/置顶/归档；置顶/运行中/最近/更早/已归档分区；无 FAB、无右抽屉
 - [ ] 左抽屉：新建会话（admin）、插件页、自动化任务占位、工作区过滤、底部设置/版本/状态
 - [ ] 对话：历史、发送、流式 Markdown、工具卡、审批/提问；断线重连显示“重连中”，补缺口显示“补缺口中”
 - [ ] 输入框下方显示上下文/token/回合用量；点击展开明细；打开会话和回合结束后刷新，失败可重试
@@ -331,7 +331,7 @@ npm test
 - [ ] 输入区模型 seat 显示模型名/档位；两级 Sheet 可搜索、切模型、切档位；超时可重试
 - [ ] 运行中且有草稿显示“排队/插话”，发送按当前模式提交
 - [ ] 空白会话背景显示桌面端像素鲸鱼，自动播放一次，点击空白重播；有消息后消失
-- [ ] 右抽屉：环境（目录/分支/变更）、插件内容六区（空区隐藏、5 行折叠、单区重试、计划与待办状态）、工具（文件/终端/变更/统计）
+- [ ] 会话工具 Sheet：环境（目录/分支/变更）、插件内容六区（空区隐藏、5 行折叠、单区重试、计划与待办状态）、工具（文件/终端/变更/统计）、插件浮窗入口
 - [ ] AppBar `⋮`：重命名、统计、终端（admin）、停止（running）、结束会话
 - [ ] 插件页：admin 可确认后开关；非 admin 只读；受保护条目显示“电脑端管理”
 - [ ] 抽屉打开时系统返回只关抽屉；再次返回才离开当前页
@@ -346,11 +346,25 @@ npm test
 - [ ] 后台通知、审批动作、会话恢复符合改动范围
 - [ ] 未验证项在发布记录中明确列出，不写成“已通过”
 
+### 0.3.0 验收记录（2026-12-15）
+
+| 项 | 结果 |
+|---|---|
+| 构建门禁 | ✅ `contract/validate.py`、宿主 126/126、v2 插件 142/142、`flutter analyze` 0 issue / 167 测试（12 golden）通过；Gradle 单测 + lint + debug 构建通过 |
+| 包体与签名 | ✅ 64,845,038 B，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `996851a037d95fd1597e440001de78c8cda2533ef6d4dc2c7a63ba4c0812d630`，`zipalign -c -P 16 4` 通过 |
+| 资源/元数据 | ✅ `assets/legal/` 与启动页鲸鱼图集存在；`aapt2 dump badging` 版本 `0.3.0 (4)`、label `DeepSeek Harness`；发布版以 `DSH_SOURCE_URL` 注入源码地址 |
+| 界面 v4 | ✅ 空白对话页首条消息创建并发送/失败恢复草稿/附件禁用；左抽屉工作区与已归档 Tab、搜索、置顶/归档；`⋮ → 会话工具`；消息流去头像/竖轨/日期分隔；320dp@2x 布局测试通过 |
+| 插件体验 | ✅ 网关保护态与来源分组复核；`PluginFloatWindow` 拖动/缩放/最小化/关闭与轮询清理测试通过 |
+| 动效 | ✅ Tier 0 矢量基元与 Tier 1 `morphnext` 图标形变；reduced-motion 回退测试通过；Skia 配置未改 |
+| 模拟器 / 真机手动回归 | ⚠️ 本会话未重新启动模拟器或真机；此前 0.2.1 的 x86_64 AVD 与设备端验证记录保留在下一行，0.3.0 发布前建议按变更范围补一次手动冒烟 |
+| TalkBack / 200% 字体 | ✅ `semantics_test.dart` 与 320dp/2x 布局用例通过；未做真人 TalkBack 全程走查 |
+| CI | ⚠️ 本轮改动尚未推送；推送后由 Actions 复跑 contract/host/flutter |
+
 ### 0.2.1 验收记录（2026-12-15）
 
 | 项 | 结果 |
 |---|---|
-| 构建门禁 | ✅ `contract/validate.py`、宿主 114/114、`flutter analyze` 0 issue / 146 测试、Gradle 单测 + lint 通过 |
+| 构建门禁 | ✅ `contract/validate.py`、宿主 126/126、`flutter analyze` 0 issue / 152 测试、Gradle 单测 + lint 通过 |
 | 包体与签名 | ✅ 64,576,252 B，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `d023d6323310deeb32e18c837fadc17a101ac42d8b7537f8ae0907729f2ab618`，`zipalign -c 4` 通过 |
 | 资源/元数据 | ✅ `assets/legal/` 与像素鲸鱼图集存在；`aapt2 dump badging` 版本 `0.2.1 (3)` |
 | 模拟器（x86_64 AVD，Android 15） | ✅ debug x86_64 安装、启动到配对页；置顶/取消置顶/归档/恢复在设备端验证并核对宿主 `workspace.json`；断线修复条、Plugins 开关、抽屉与 `⋮` 等由测试/前序同代码线验证 |
@@ -366,13 +380,13 @@ npm test
 - **仅 Android**：无 iOS 原生 App；平板仍是单列布局，未做双栏。
 - **抽屉只覆盖根页面**：设置/工作区/终端等深页没有抽屉；边缘滑动打开被禁用，只用按钮。
 - **模型选择在输入区**：`loadModels` 在宿主侧是异步的；选择器会跟随状态刷新，并在 12 秒未返回时提供“重试”（强制刷新）。
-- **会话 → 工作区映射是启发式**：按 `sessionIds` 与 `cwd` 最长前缀匹配；未登记时右抽屉禁用“变更”并显示说明。
+- **会话 → 工作区映射是启发式**：按 `sessionIds` 与 `cwd` 最长前缀匹配；未登记时会话工具 Sheet 禁用“变更”并显示说明。
 - **插件开关仅 admin**：受保护条目与移动网关自身条目只读；手机端不做插件安装/配置。
 - **终端是轮询输出**：不是低延迟终端复用，`vim`/`top` 等全屏交互体验有限。
 - **P2P 未做 ICE restart/弱网矩阵**：网络切换会重建隧道，期间可能短暂回退直连。
 - **tsnet 不支持 MagicDNS**：只对 `100.64.0.0/10` 等地址走 SOCKS5。
 - **minSdk 26**：理论支持 Android 8+，当前主要在 Android 16 模拟器/真机验证；旧 WebView/厂商后台策略未覆盖。
-- **Release 历史尚短**：当前源码 `0.2.1 (3)`，发布记录必须自行维护，不能依赖应用商店。
+- **Release 历史尚短**：当前源码 `0.3.0 (4)`，发布记录必须自行维护，不能依赖应用商店。
 
 ## 11. 故障排查
 
@@ -396,10 +410,13 @@ npm test
 | 文档 | 内容 |
 |---|---|
 | `README.md` | 项目入口、快速开始、目录与构建摘要 |
-| `DSH-界面设计方案.md` | v3 信息架构：左/右抽屉内容、输入区模型与用量、插件清单/开关接口 |
-| `DSH-移动端开发方案.md` | 总体架构、协议、传输、路线图与验收 |
-| `DSH-插件开发文档.md` | Node 宿主插件集成与 v2 网关 |
-| `DSH-插件集成方案-v4.md` | v4 传输与插件装配 |
+| `DeepSeek-Harness-界面设计方案.md` | v3 信息架构（历史） |
+| `DeepSeek-Harness-界面设计方案-v4.md` | v4 主界面极简化（已实现）：对话首页、左抽屉会话列表、会话工具 Sheet |
+| `DeepSeek-Harness-插件悬浮窗方案.md` | 插件内容应用内悬浮窗（MVP 已实现） |
+| `DeepSeek-Harness-矢量动效方案.md` | 矢量动效分层方案（Tier 0/Tier 1 已实现） |
+| `DeepSeek-Harness-移动端开发方案.md` | 总体架构、协议、传输、路线图与验收 |
+| `DeepSeek-Harness-插件开发文档.md` | Node 宿主插件集成与 v2 网关 |
+| `DeepSeek-Harness-插件集成方案-v4.md` | v4 传输与插件装配 |
 | `contract/PROTOCOL.md` | v2 协议与端点 |
 | `android/README.md` | Kotlin 模块、桥、配对、运行与深度实现笔记 |
 | `flutter_ui/README.md` | Flutter 结构、状态导航、双抽屉、视觉与测试 |

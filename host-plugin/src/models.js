@@ -1,7 +1,7 @@
 /**
  * Model catalog reads across host generations.
  *
- * Old hosts expose `apiProxy.sessions.models`; DSH 0.2.3 removed that service
+ * Old hosts expose `apiProxy.sessions.models`; DeepSeek Harness 0.2.3 removed that service
  * and serves the catalog through `typertGateway` (`models.catalog`, with
  * `session.modelCatalog` as the older name). The per-session selection lives in
  * the `modelSelection` projection, not in the catalog. This module hides that

@@ -8,6 +8,8 @@ info:
     加密、签名、AAD、幂等与时钟规则见 `PROTOCOL.md`；事件结构见 `events.schema.json`。
 
     只定义 P0 面；P1/P2 路径见 `PROTOCOL.md` §7。实现必须满足 `PROTOCOL.md` §4 的错误模型。
+
+    桌面设置页的本地控制面 `/api/mobile-gateway/panel/*`（配对二维码与设备管理）不属于本契约，也不经手机入口暴露；见 `host-plugin/README.md`。
   contact:
     name: DSH Mobile
 x-contract-date: "2026-12-12"
@@ -1165,7 +1167,8 @@ paths:
       summary: 读取电脑端插件清单
       description: |
         需要 **operator**。宿主从 `pluginManager.listPlugins()` 读取当前 Loader 条目，
-        只返回带展示元数据的插件，并裁剪为展示字段（不含模块路径、配置、令牌）。
+        只返回带展示元数据的插件（网关自身始终置顶展示，并带 `readOnly`/`protected`），
+        裁剪为展示字段（不含模块路径、配置、令牌）。
         结果缓存 30 秒；`?refresh=1` 绕过缓存。宿主没有加载插件管理服务时返回
         `unavailable: true`，客户端显示兼容空态。
       x-stage: P2
@@ -2035,6 +2038,13 @@ components:
         sessionId: { type: string }
         asOfSeq: { type: integer, format: int64, description: 历史折叠到的最晚事件序号 }
         truncated: { type: boolean, description: 历史只折叠了最近的窗口 }
+        sources:
+          type: array
+          description: |
+            内容来源索引（增量可选字段，旧客户端忽略）。内置六区映射为 builtin:*，
+            “其他插件数据”按 `plugin` 前缀归组为 plugin:*；标题由宿主插件清单解析，
+            未匹配时回退原始插件 id，不含模块路径或配置。
+          items: { $ref: "#/components/schemas/PluginSource" }
         sections:
           type: object
           required: [deliverables, subagents, tasks, jobs, plan, others]
@@ -2045,6 +2055,17 @@ components:
             jobs: { $ref: "#/components/schemas/PluginSectionMeta" }
             plan: { $ref: "#/components/schemas/PluginPlan" }
             others: { $ref: "#/components/schemas/PluginSectionMeta" }
+
+    PluginSource:
+      type: object
+      required: [id, title, kind]
+      properties:
+        id:
+          type: string
+          description: 稳定来源 id，如 builtin:deliverables 或 plugin:<prefix>
+        title: { type: string, description: 展示标题；未知插件回退原始 id }
+        kind: { type: string, enum: [builtin, plugin] }
+        count: { type: integer, minimum: 0, description: 仅第三方来源携带，表示本次投影的行数 }
 
     PluginPlanItem:
       type: object
@@ -2245,7 +2266,10 @@ components:
           type: string
           nullable: true
           enum: [pending, loading, active, failed, unloading, null]
-        readOnly: { type: boolean, description: 只能由电脑端管理 }
+        readOnly: { type: boolean, description: 只能由电脑端管理；自身网关始终为 true }
+        protected:
+          type: boolean
+          description: 手机连接依赖此插件，不可从手机关闭；仅自身网关行携带此字段
 
     PluginsResponse:
       type: object

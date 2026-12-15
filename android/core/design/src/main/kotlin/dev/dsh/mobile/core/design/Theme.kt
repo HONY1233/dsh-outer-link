@@ -14,7 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** DSH's radius scale, mirrored from the web tokens. */
+/** DeepSeek Harness's radius scale, mirrored from the web tokens. */
 object DshRadius {
     val xs = 4.dp
     val sm = 8.dp

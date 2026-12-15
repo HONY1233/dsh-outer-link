@@ -2,7 +2,7 @@
  * DNS-SD advertisement for the mobile gateway.
  *
  * The gateway mounts under a Host HTTP server; there is no way for a phone to
- * guess that address. This module publishes `_dsh-mobile._tcp.local` so the
+ * guess that address. This module publishes the v2 DNS-SD service so the
  * native client can list nearby Hosts and pre-fill the base URL. Pairing itself
  * is unchanged: the ticket still has to come from the Host over a trusted
  * channel (QR or pasted pairing string).
@@ -29,7 +29,8 @@ const ANNOUNCE_MS = 60_000
  * @returns {string} DNS-safe label (letters, digits, hyphen, underscore).
  */
 function label(value, fallback) {
-  const cleaned = value
+  const source = value.trim() === '' ? fallback : value
+  const cleaned = source
     .trim()
     .replace(/[.\s]+/g, '-')
     .replace(/[^A-Za-z0-9_-]/g, '')
@@ -78,7 +79,7 @@ export function buildAdvertisement(input) {
   const ttl = Number.isInteger(input.ttl) && input.ttl > 0 ? input.ttl : 120
   const cleanAddress = address.split('%')[0]
   const family = isIP(cleanAddress) === 6 ? 'AAAA' : 'A'
-  const serviceLabel = label(input.instanceName ?? '', `DSH-${instanceId}`)
+  const serviceLabel = label(input.instanceName ?? '', `DeepSeek Harness-${instanceId}`)
   const instanceFqdn = `${serviceLabel} (${instanceId}).${serviceType}.local`
   const hostFqdn = `${label(hostname(), 'dsh-host').toLowerCase()}-${instanceId}.local`
   const serviceFqdn = `${serviceType}.local`

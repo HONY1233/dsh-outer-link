@@ -7,7 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-Map<String, dynamic> _state({List<Map<String, dynamic>> items = const []}) => {
+Map<String, dynamic> _state({
+  List<Map<String, dynamic>> items = const [],
+  bool blank = false,
+}) => {
   'revision': 1,
   'credentials': {
     'baseUrl': 'http://127.0.0.1:3090',
@@ -19,14 +22,15 @@ Map<String, dynamic> _state({List<Map<String, dynamic>> items = const []}) => {
   'sessions': [
     {'sessionId': 's1', 'title': 'Chat', 'updatedAt': 0},
   ],
-  'conversation': {
-    'sessionId': 's1',
-    'title': 'Chat',
-    'connected': true,
-    'items': items,
-    'outgoing': <Object>[],
-    'pending': <Object>[],
-  },
+  if (!blank)
+    'conversation': {
+      'sessionId': 's1',
+      'title': 'Chat',
+      'connected': true,
+      'items': items,
+      'outgoing': <Object>[],
+      'pending': <Object>[],
+    },
 };
 
 void main() {
@@ -55,38 +59,17 @@ void main() {
     await tester.pump();
   }
 
-  Future<bool> waitForPainter(WidgetTester tester) async {
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-      await tester.pump();
-      final painted = tester
-          .widgetList<CustomPaint>(
-            find.descendant(
-              of: find.byType(PixelWhale),
-              matching: find.byType(CustomPaint),
-            ),
-          )
-          .any((paint) => paint.painter != null);
-      if (painted) return true;
-    }
-    return false;
-  }
-
-  testWidgets('the blank conversation home hosts the pixel whale', (
+  testWidgets('the blank home is conversation-first without the whale', (
     tester,
   ) async {
-    await pump(tester, _state());
+    await pump(tester, _state(blank: true));
 
-    expect(find.byType(PixelWhale), findsOneWidget);
-    // The atlas decodes and the first frame paints.
-    expect(await waitForPainter(tester), isTrue);
-    expect(tester.takeException(), isNull);
-
-    // Tapping blank home replays it; the page forwards the tap to the layer.
-    await tester.tapAt(tester.getCenter(find.byType(PixelWhale)));
-    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(PixelWhale), findsNothing);
+    expect(find.text('DeepSeek Harness'), findsOneWidget);
+    expect(find.text('输入第一条消息，开始一段对话。'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byTooltip('导航'), findsOneWidget);
+    expect(find.byTooltip('发送第一条消息后可添加附件'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -123,7 +106,7 @@ void main() {
           ),
           child: ConversationScreen(
             bridge: DshBridge(),
-            state: DshAppState.fromMap(_state()),
+            state: DshAppState.fromMap(_state(blank: true)),
           ),
         ),
       ),
@@ -131,8 +114,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.byType(PixelWhale), findsOneWidget);
-    expect(await waitForPainter(tester), isFalse);
+    expect(find.byType(PixelWhale), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

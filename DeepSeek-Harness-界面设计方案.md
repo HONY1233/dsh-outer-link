@@ -1,9 +1,10 @@
-# DSH 移动端界面设计方案
+# DeepSeek Harness 移动端界面设计方案
 
 > 版本：v3 · 2026-12-14
 > 范围：Flutter 前端的信息架构、抽屉与输入区交互。
-> 视觉令牌（颜色、玻璃、圆角、动效）以 [`DSH-手机端美化开发文档.md`](DSH-手机端美化开发文档.md) 为准；本文只定义“什么内容放在哪里、为什么”。
+> 视觉令牌（颜色、玻璃、圆角、动效）以 [`DeepSeek-Harness-手机端美化开发文档.md`](DeepSeek-Harness-手机端美化开发文档.md) 为准；本文只定义“什么内容放在哪里、为什么”。
 > 状态：**已实现**。输入区模型选择、左右抽屉、插件清单/开关与 AppBar `⋮` 均已落地，并有 widget 测试、golden 与真机验证。
+> 后续演进：v4 主界面极简化方案见 [`DeepSeek-Harness-界面设计方案-v4.md`](DeepSeek-Harness-界面设计方案-v4.md)（主界面只保留对话页，本文部分信息架构将被其取代）。
 
 ## 1. 目标
 
@@ -71,7 +72,7 @@
 
 ```text
 ┌──────────────────────────┐
-│ [◈] DSH                  │
+│ [◈] DeepSeek Harness      │
 │     移动控制台            │
 │ ┌──────────────────────┐ │
 │ │ ▣ dev4001         ●  │ │
@@ -86,7 +87,7 @@
 │                          │
 │ 工作区                    │
 │ ✓ 全部工作区          12  │
-│   DSH                  8  │
+│   DeepSeek Harness       8  │
 │   管理工作区              │
 │                          │
 │ ⚙ 设置                   │
@@ -98,7 +99,7 @@
 
 | 区块 | 内容 | 行为 |
 |---|---|---|
-| 品牌头 | `DSH`、`移动控制台` | 静态 |
+| 品牌头 | `DeepSeek Harness`、`移动控制台` | 静态 |
 | 电脑卡 | 当前电脑名、baseUrl、连接状态、权限 | 点击打开电脑切换/添加面板 |
 | 新建会话 | 图标 + 文案，仅 admin | 先关抽屉，再打开工作区选择 |
 | 全局面板 | 插件、自动化任务 | 插件 push 插件页；自动化任务显示占位 Sheet |
@@ -248,7 +249,7 @@ Git 只在打开右抽屉时按 `workspaceId` 懒加载一次；失败显示 `�
 ### 5.6 启动动画
 
 - 启动页与空会话共用同一套像素鲸鱼（`lib/splash.dart` + `lib/pixel_whale.dart`）：上方循环播放，2× 速度、3.2× 墨量、`DshColors.primary` 蓝色，让约 0.9 秒的最短展示期内也能看清跃出水面的中段。
-- 下方固定 wordmark `DSH / 移动控制台`、连接 spinner 与“正在连接电脑…”；桥接失败时同一区域显示错误详情、重试与退出。
+- 下方固定 wordmark `DeepSeek Harness / 移动控制台`、连接 spinner 与“正在连接电脑…”；桥接失败时同一区域显示错误详情、重试与退出。
 - 底部内容限制在屏幕高度 42% 内并可滚动，320dp 与 2x 字体不溢出；鲸鱼层 `IgnorePointer`，不拦截重试按钮。
 - 系统 splash（API 31+ 图标、API ≤ 30 窗口背景）→ Flutter 启动页 → 根页面的交接沿用原有 900ms 最短展示 + 5 秒兜底。
 - `disableAnimations` 下鲸鱼不播放，wordmark 与状态仍显示；启动页卸载时 ticker 随之释放。
@@ -293,7 +294,7 @@ POST /api/mobile/v2/plugins/{id}/enabled    # admin, {"enabled": bool}
 
 ### 8.1 自动化
 
-- Flutter：`flutter analyze` 无问题；**120 个测试**通过。
+- Flutter：`flutter analyze` 无问题；**152 个测试**通过。
   - `test/model_picker_test.dart`：两级导航、>4 搜索、档位提交、默认档位、目录异步到达、键盘上移、12s 超时重试、composer 显示名。
   - `test/plugins_test.dart`：列表/状态、确认后开关、取消、非 admin 只读、不可用、失败重试。
   - `test/drawers_test.dart`：左抽屉新结构、无 FAB/右抽屉、右抽屉环境与工具、`⋮` 停止、返回键先关抽屉。
@@ -302,7 +303,7 @@ POST /api/mobile/v2/plugins/{id}/enabled    # admin, {"enabled": bool}
   - `test/splash_test.dart`：启动页循环鲸鱼、wordmark/连接态、桥接失败与重试。
 - 宿主：`npm test` **98 个测试**通过（含插件清单脱敏、权限、开关拒绝）。
 - Android：`:app:testDebugUnitTest` 与 `:app:lintDebug` 通过。
-- golden 10 张：`pair`、`sessions`、`sessions_left_drawer`、`plugins`、`conversation`、`conversation_left_drawer`、`conversation_right_drawer`、`pixel_whale`、`splash`、`settings`。
+- golden 11 张：`pair`、`sessions`、`sessions_left_drawer`、`plugins`、`conversation`、`conversation_left_drawer`、`conversation_right_drawer`、`conversation_plugin_content`、`pixel_whale`、`splash`、`settings`。
 
 ### 8.2 验收清单
 

@@ -41,12 +41,10 @@ void main() {
   testWidgets('shows context, token and turn usage', (tester) async {
     await tester.pumpWidget(_host(DshComposerUsage(stats: _stats())));
 
-    expect(find.text('9.7%'), findsOneWidget);
-    expect(find.textContaining('12.4k / 128k'), findsOneWidget);
-    expect(find.text('↑ 8.2k'), findsOneWidget);
-    expect(find.text('↓ 3.1k'), findsOneWidget);
-    expect(find.text('缓存 2k'), findsOneWidget);
-    expect(find.text('3 回合 · 12 步'), findsOneWidget);
+    expect(find.textContaining('上下文 12.4k / 128k · 9.7%'), findsOneWidget);
+    expect(find.textContaining('输出 3.1k'), findsOneWidget);
+    expect(find.textContaining('3 回合'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
   });
 
   testWidgets('loading and failure stay quiet and retryable', (tester) async {

@@ -98,7 +98,7 @@ function jobs() {
   }
 }
 
-function ctxFor({ values = {}, records = [], jobService = jobs(), list } = {}) {
+function ctxFor({ values = {}, records = [], jobService = jobs(), list, pluginManager } = {}) {
   const fakeController = controller(records)
   if (list !== undefined) fakeController.list = list
   return {
@@ -106,6 +106,7 @@ function ctxFor({ values = {}, records = [], jobService = jobs(), list } = {}) {
       if (name === 'sessionController') return fakeController
       if (name === 'typertGateway') return projections(values)
       if (name === 'jobs') return jobService
+      if (name === 'pluginManager') return pluginManager
       return undefined
     },
     fakeController,
@@ -138,6 +139,14 @@ test('projects the five sections and hides deleted or foreign work', async () =>
   const body = await readPluginContent(ctx, SESSION)
 
   assert.equal(body.ok, true)
+  assert.deepEqual(body.sources.map((source) => source.id), [
+    'builtin:plan',
+    'builtin:deliverables',
+    'builtin:subagents',
+    'builtin:tasks',
+    'builtin:jobs',
+    'plugin:projection',
+  ])
   assert.deepEqual(body.sections.deliverables.items.map((row) => row.path), ['/tmp/a.pdf'])
   assert.equal(body.sections.subagents.items[0].status, 'running')
   assert.equal(body.sections.subagents.items[0].tokens, 37)
@@ -179,6 +188,34 @@ test('plugin records require the explicit switch', async () => {
   const on = await readPluginContent(ctxFor({ records }), SESSION, { pluginRecords: true })
   assert.equal(on.sections.others.items[0].plugin, 'demo')
   assert.equal(on.sections.others.items[0].json.secret, '[已隐藏]')
+  assert.equal(on.sections.others.items[0].pluginTitle, undefined)
+})
+
+test('plugin sources group fallback rows and resolve display titles', async () => {
+  const pluginManager = {
+    async listPlugins() {
+      return [
+        {
+          entryId: 'entry-demo',
+          moduleName: 'demo',
+          meta: { title: { en: 'Demo Plugin', 'zh-CN': '演示插件' } },
+        },
+      ]
+    },
+  }
+  const records = [
+    event(3, 'plugin:demo/state', { step: 1 }),
+    event(4, 'plugin:unknown/state', { step: 2 }),
+  ]
+  const body = await readPluginContent(ctxFor({ records, pluginManager }), SESSION, { pluginRecords: true })
+  const demo = body.sections.others.items.find((row) => row.plugin === 'demo')
+  const unknown = body.sections.others.items.find((row) => row.plugin === 'unknown')
+  assert.equal(demo.pluginTitle, '演示插件')
+  assert.equal(unknown.pluginTitle, undefined)
+  assert.deepEqual(body.sources.filter((source) => source.kind === 'plugin'), [
+    { id: 'plugin:demo', title: '演示插件', kind: 'plugin', count: 1 },
+    { id: 'plugin:unknown', title: 'unknown', kind: 'plugin', count: 1 },
+  ])
 })
 
 test('job output reads without advancing the model cursor and bounds the page', () => {

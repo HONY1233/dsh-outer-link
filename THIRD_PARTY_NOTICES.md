@@ -17,8 +17,9 @@
 | 组件 | 版本 | 许可证 | 说明 |
 |---|---|---|---|
 | Flutter SDK / Engine | 3.50.x | BSD-3-Clause | Flutter 与 Dart 作者版权 |
-| `material_ui`（Flutter Material 库） | 1.13.0 | BSD-3-Clause | Flutter 作者版权 |
+| `material_ui`（Flutter Material 库） | 1.14.0 | BSD-3-Clause | Flutter 作者版权 |
 | `markdown` | 7.4.0 | BSD-3-Clause | Dart 项目作者版权 |
+| `morphnext` | 0.8.0 | MIT | KickNext；纯 Flutter 图标轮廓形变，无原生库 |
 | `cupertino_icons` | 1.0.9 | MIT | Vladimir Kharlampidi |
 | AndroidX / Jetpack Compose / CameraX | 按 `libs.versions.toml` | Apache-2.0 | Google / AndroidX |
 | Kotlin / kotlinx.serialization | 按 `libs.versions.toml` | Apache-2.0 | JetBrains |

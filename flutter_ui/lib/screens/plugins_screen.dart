@@ -47,7 +47,7 @@ class _PluginsScreenState extends State<PluginsScreen> {
   }
 
   Future<void> _toggle(DshPlugin plugin) async {
-    if (!_state.isAdmin || plugin.readOnly) return;
+    if (!_state.isAdmin || plugin.locked) return;
     final confirmed = await showDshDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -226,7 +226,16 @@ class _PluginCard extends StatelessWidget {
                           plugin.statusLabel,
                           style: TextStyle(color: color, fontSize: 11),
                         ),
-                        if (plugin.readOnly) ...[
+                        if (plugin.protected) ...[
+                          const SizedBox(width: 8),
+                          const Text(
+                            '连接依赖 · 不可关闭',
+                            style: TextStyle(
+                              color: DshColors.textMuted,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ] else if (plugin.readOnly) ...[
                           const SizedBox(width: 8),
                           const Text(
                             '电脑端管理',
@@ -254,7 +263,7 @@ class _PluginCard extends StatelessWidget {
               else
                 Switch(
                   value: plugin.enabled,
-                  onChanged: admin && !plugin.readOnly
+                  onChanged: admin && !plugin.locked
                       ? (_) => onToggle()
                       : null,
                 ),

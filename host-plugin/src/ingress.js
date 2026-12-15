@@ -1,10 +1,10 @@
 /**
  * Stable mobile entry point.
  *
- * LAN, tailnet and Cloudflare all point here instead of the DSH web origin.
+ * LAN, tailnet and Cloudflare all point here instead of the DeepSeek Harness web origin.
  * The ingress forwards only the mobile API and WebRTC signaling, rewrites
- * `Host` to the loopback origin (DSH trusts loopback by default), and keeps
- * every other DSH route off the network. This removes the need to configure
+ * `Host` to the loopback origin (DeepSeek Harness trusts loopback by default), and keeps
+ * every other DeepSeek Harness route off the network. This removes the need to configure
  * `--trusted-host` per external hostname and keeps the full web UI private.
  */
 import http from 'node:http'

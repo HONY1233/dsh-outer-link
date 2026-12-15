@@ -1,5 +1,5 @@
 /**
- * Wire the RTC host into the DSH web carrier.
+ * Wire the RTC host into the DeepSeek Harness web carrier.
  *
  * The signaling route lives at `/rtc/ws` on the same server the phone already
  * uses for v2, so no extra port or Go sidecar is needed. Upgrades must present

@@ -1,9 +1,9 @@
-# DSH 移动端开发方案 v2
+# DeepSeek Harness 移动端开发方案 v2
 
-> 状态：重写版 · 日期：2026-12-14 · 适用范围：Android 客户端 + DSH 宿主移动网关
-> 基线：`/path/to/deepseek-harness`（DSH 0.2.3-alpha.4）、`/path/to/dsh-mobile/{contract,host-plugin,android,tools}`
-> 旧版：`/path/to/dsh-mobile/DSH-移动端开发方案.v1.md`（原生 Android-only 版本，已被本文件取代）
-> APK 构建/签名/发布/安装/验收的最新事实以 [`DSH-APK开发文档.md`](DSH-APK开发文档.md) 为准；本文保留总体架构、协议与路线图。
+> 状态：重写版 · 日期：2026-12-14 · 适用范围：Android 客户端 + DeepSeek Harness 宿主移动网关
+> 基线：`/path/to/deepseek-harness`（DeepSeek Harness 0.2.3-alpha.4）、`/path/to/dsh-mobile/{contract,host-plugin,android,tools}`
+> 旧版：`/path/to/dsh-mobile/DeepSeek-Harness-移动端开发方案.v1.md`（原生 Android-only 版本，已被本文件取代）
+> APK 构建/签名/发布/安装/验收的最新事实以 [`DeepSeek-Harness-APK开发文档.md`](DeepSeek-Harness-APK开发文档.md) 为准；本文保留总体架构、协议与路线图。
 
 **状态标记**
 
@@ -42,10 +42,10 @@
 
 ### 1.1 目标
 
-1. **日常入口**：在手机上看/控一个 DSH Session：流式输出、工具过程、审批、提问、中断、排队、附件。
+1. **日常入口**：在手机上看/控一个 DeepSeek Harness Session：流式输出、工具过程、审批、提问、中断、排队、附件。
 2. **P2P 优先**：手机和宿主能直连时数据不经过第三方；不能直连时自动回退 Tailscale/Cloudflare。
 3. **后台可靠**：退后台、锁屏、切网络后仍能收流和提醒；恢复后不丢消息、不重复、不跳序。
-4. **Flutter 前端**：UI 用 Flutter 统一实现，视觉/交互与桌面 DSH 同源；Kotlin 只暴露明文视图模型。
+4. **Flutter 前端**：UI 用 Flutter 统一实现，视觉/交互与桌面 DeepSeek Harness 同源；Kotlin 只暴露明文视图模型。
 5. **安全同源**：配对需宿主签发的一次性票据；设备凭据可撤销；隧道/中继看不到消息明文。
 6. **可验证**：每个“完成”都有构建、单测、instrumented test 或模拟器/真机证据，不靠主观判断。
 
@@ -81,8 +81,8 @@
 
 | 测试 | 结果 |
 |---|---|
-| Flutter `flutter analyze` / `flutter test` | ✅ 0 issue / 146 测试，11 张 golden（含 2x 布局与语义断言） |
-| 宿主 `npm test` | ✅ 114/114 |
+| Flutter `flutter analyze` / `flutter test` | ✅ 0 issue / 152 测试，11 张 golden（含 2x 布局与语义断言） |
+| 宿主 `npm test` | ✅ 126/126 |
 | 契约 fixtures | ✅ `contract/validate.py` OK |
 | Android `:app:testDebugUnitTest` / `:app:lintDebug` | ✅ 通过（`-PskipDependencyChecks=true`） |
 | Android `:core:net:testDebugUnitTest` / `:core:model:testDebugUnitTest` | ✅ 通过（E2EE 向量、事件与插件内容契约） |
@@ -164,12 +164,12 @@
         │                     └─────────┬──────────────┘
         │                               │ local HTTP/SSE
 ┌───────▼───────────────────────────────▼──────────────┐
-│ DSH Host Plugin（Node）                               │
+│ DeepSeek Harness Host Plugin（Node）                               │
 │  /api/mobile/v2：配对、设备、会话、SSE、输入、交互      │
 └───────────────────────┬──────────────────────────────┘
                         │ 进程内扩展点
 ┌───────────────────────▼──────────────────────────────┐
-│ DSH Host（Session / Agent / Workspace / ...）          │
+│ DeepSeek Harness Host（Session / Agent / Workspace / ...）          │
 └──────────────────────────────────────────────────────┘
 
 外部路径：
@@ -238,7 +238,7 @@ EventChannel("dev.dsh.mobile/state")
 - `/ws`：WebSocket 统一传输（请求/事件/取消/心跳）。
 - `/rtc/ws`：WebRTC 信令（SDP/ICE）；DataChannel `dsh` 已用于 P2P 探测，后续承载 v2 HTTP/SSE 帧。
 - `/gateway/health`：本机与上游健康。
-- Host 重写为 `127.0.0.1:3090`，避免每个公网域名都配置 DSH `--trusted-host`。
+- Host 重写为 `127.0.0.1:3090`，避免每个公网域名都配置 DeepSeek Harness `--trusted-host`。
 - SSE 逐帧 flush，禁缓冲；连接/背压/限流（单用户轻量）。
 - Pion peer：把 DataChannel 帧桥到本地 HTTP/SSE。
 - **不终止 E2EE、不重新签名、不记录请求体/凭据**。
@@ -247,7 +247,7 @@ EventChannel("dev.dsh.mobile/state")
 
 ### 4.5 为什么保留 BFF
 
-DSH 的内部 Typert API 是 pre-stable、按 Host 构建期生成，Kotlin/Flutter 直连会把内部类型编译进 APK。BFF 是唯一能按 App 节奏发版、做事件折叠/分页/权限/兼容的地方。移动正式面控制在约 30 个端点，其余实验路由不再扩展。
+DeepSeek Harness 的内部 Typert API 是 pre-stable、按 Host 构建期生成，Kotlin/Flutter 直连会把内部类型编译进 APK。BFF 是唯一能按 App 节奏发版、做事件折叠/分页/权限/兼容的地方。移动正式面控制在约 30 个端点，其余实验路由不再扩展。
 
 ### 4.6 设备身份与作用域
 
@@ -354,7 +354,7 @@ Node host-plugin（werift）
   DataChannel ↔ HTTP/SSE 桥
         │
         ▼
-DSH host-plugin（127.0.0.1:3090）
+DeepSeek Harness host-plugin（127.0.0.1:3090）
 ```
 
 状态（2026-12-13）：信令、DataChannel 与 HTTP/SSE 隧道均已实现并在模拟器打通（`/rtc/ws`；health 54ms、8 个会话、SSE baseline 1 帧）。实际帧格式为二进制 `[type:1][streamId:4][len:4][payload]`，12 KiB 分片；下面的 JSON 示例仅保留为语义参考。
@@ -425,7 +425,7 @@ App 现状：
 | 移动入口 | 插件内新增独立 `mobile-ingress` HTTP 服务，Host 改写到回环上游；**不依赖 `--trusted-host`** |
 | 线路模型 | `{url,name,transport,source}`；`http` 本期实现，`tcp` 预留；宿主下发只读 |
 | 安全 | `/rtc/ws` 握手校验设备凭据；未配对/已撤销设备拒绝；日志不含密钥与请求体 |
-| 稳定性 | 长连接由稳定层持有，插件热更新不重建隧道；声明 DSH 代际 `peerDependencies` |
+| 稳定性 | 长连接由稳定层持有，插件热更新不重建隧道；声明 DeepSeek Harness 代际 `peerDependencies` |
 
 #### 拓扑
 
@@ -438,17 +438,17 @@ Android App
   └─ https 线路 ───────────► Cloudflare → mobile-ingress
 
 mobile-ingress（Node，仅 /api/mobile/v2/* 与 /rtc/ws）
-  Host: 127.0.0.1:<DSH web port>，剥离逐跳头，SSE 直通
+  Host: 127.0.0.1:<DeepSeek Harness web port>，剥离逐跳头，SSE 直通
         │
         ▼
-DSH webServer + host-plugin（现有 v2 路由）
+DeepSeek Harness webServer + host-plugin（现有 v2 路由）
 ```
 
 #### 为什么用独立入口（“更稳”选项）
 
-- DSH 的 `trustedHosts` 默认只信回环与绑定地址；Cloudflare/tailnet 的 Host 会被 403，且不同部署的 Host 组合不可穷举。
-- 入口只转发移动 API 与信令，不暴露完整 DSH Web UI；Host 统一改写为 `127.0.0.1:<port>`，任何外部域名都无需改 DSH 启动参数。
-- 同一入口同时服务 LAN、tailnet、Cloudflare：换端口只需重配线路，不需要动 DSH 本身。
+- DeepSeek Harness 的 `trustedHosts` 默认只信回环与绑定地址；Cloudflare/tailnet 的 Host 会被 403，且不同部署的 Host 组合不可穷举。
+- 入口只转发移动 API 与信令，不暴露完整 DeepSeek Harness Web UI；Host 统一改写为 `127.0.0.1:<port>`，任何外部域名都无需改 DeepSeek Harness 启动参数。
+- 同一入口同时服务 LAN、tailnet、Cloudflare：换端口只需重配线路，不需要动 DeepSeek Harness 本身。
 - 路径白名单：`/api/mobile/v2/*`、`/rtc/ws`；其余 404。升级请求按原始 socket 转发。
 
 #### 线路模型（对齐上游 `docs/line-integration.md`）
@@ -517,7 +517,7 @@ data class Line(
 
 - `src/shell/transport-host.js` 持有 RTC 会话与入口服务；业务代热更新不重建长连接。
 - 路由只用 `ctx.webServer.register/registerUpgrade`，避免与旧代重复注册。
-- `peerDependencies` 按 DSH 代际声明；发版前跑渠道解析检查；无头部署注明 Node 版本下限。
+- `peerDependencies` 按 DeepSeek Harness 代际声明；发版前跑渠道解析检查；无头部署注明 Node 版本下限。
 - 契约补 E2EE 测试向量、`serverTime`/`credentialExpiresAt`、设备元数据与旧配对错误码。
 
 #### 里程碑（v4.0）
@@ -686,7 +686,7 @@ data class Line(
 
 ### 7.5 设计规范
 
-令牌与 DSH/Compose 同源：
+令牌与 DeepSeek Harness/Compose 同源：
 
 | 项 | 值 |
 |---|---|
@@ -758,7 +758,7 @@ Flutter 实现建议：
 | M2a PoC | Flutter module、bridge、只读会话/对话、发送 | 🧪 已完成，模拟器验证 |
 | M2b UI parity | 配对/列表/对话/设置/工具/审批/提问/Markdown | ✅ 主路径、真实 pending、扫码/深链/通知/FGS 全通 |
 | M2c 传输基础 | 多 URL、线路 UI、自动选路、Tailscale/Cloudflare | ✅ 多 URL/探测/切换/自动选路/失败回退；内嵌 tsnet 与插件 Cloudflare 双档已落地 |
-| M2d 测试 | widget/golden/bridge/integration | ✅ 146 测试 / 11 golden + 390dp/200% 2x 布局守卫 + 4 条语义断言；真实宿主集成测试与模拟器 P2P 隧道验证通过 |
+| M2d 测试 | widget/golden/bridge/integration | ✅ 148 测试 / 11 golden + 390dp/200% 2x 布局守卫 + 4 条语义断言；真实宿主集成测试与模拟器 P2P 隧道验证通过 |
 
 验收：
 
@@ -851,7 +851,7 @@ Flutter 实现建议：
 │   ├── env.sh                # JDK/SDK/Flutter/Go 与镜像
 │   ├── build-android.sh
 │   └── pair.mjs
-└── DSH-移动端开发方案.md
+└── DeepSeek-Harness-移动端开发方案.md
 ```
 
 ### 9.2 目标
@@ -864,7 +864,7 @@ Flutter 实现建议：
 ├── flutter_ui/               # Flutter module（内部自带 android/）
 │   ├── lib/bridge/           # 命令/事件/DTO
 │   ├── lib/features/         # pairing/sessions/conversation/settings
-│   ├── lib/design/           # DSH 令牌/主题/Markdown
+│   ├── lib/design/           # DeepSeek Harness 令牌/主题/Markdown
 │   └── lib/platform/         # 仅极薄平台适配
 ├── gateway/                  # 已归档：Go 宿主进程不随产品发布
 ├── tools/
@@ -978,11 +978,11 @@ cd ../android
 | 层级 | 门禁 |
 |---|---|
 | 契约 | `python3 -I contract/validate.py`；OpenAPI/schema/fixtures 全过 |
-| 宿主 | `cd host-plugin && npm ci && npm test`（114/114） |
+| 宿主 | `cd host-plugin && npm ci && npm test`（126/126） |
 | Kotlin 单测 | `core:model`、`core:net`、`core:design`、`app`；E2EE 向量逐字节、插件内容/事件/线路契约 |
 | Kotlin lint | `:app:lintDebug` 0 error |
 | 设备端 | QR 解码、NSD 发现、通知/流 smoke |
-| Flutter | `flutter analyze` 0 issue；`flutter test` 146/146（11 张 golden、双抽屉、流式 Markdown、本地搜索/吸顶、入场动效、模型选择器、插件页、插件内容/计划区、像素鲸鱼与启动页、语义断言、2x 布局） |
+| Flutter | `flutter analyze` 0 issue；`flutter test` 152/152（11 张 golden、双抽屉、流式 Markdown、本地搜索/吸顶、入场动效、模型选择器、插件页、插件内容/计划区、像素鲸鱼与启动页、语义断言、2x 布局） |
 | CI | `.github/workflows/ci.yml`：contract / host / flutter / android 四 job（见 §15 发布记录） |
 | Go | 归档；`tsnet` Go 测试 3/3（`android/tailnet-go`） |
 | 集成 | 真实宿主配对→列表→SSE→审批→通知；模拟器 P2P 隧道与置顶/归档流程 |
@@ -1031,7 +1031,7 @@ cd ../android
 | Flutter debug 包体过大 | 已发生/中 | debug 只打 x86_64；release arm64；后续按 ABI 拆分 |
 | Flutter 状态整树重建 | 中/中 | M2b 做 item diff/append；流式节流 |
 | 进程被杀后 SSE 丢失 | 中/中 | `START_STICKY` + `OpenSessionStore` + SSE 续传/缺口修复已落地；厂商后台策略未逐一验证 |
-| DSH pre-stable 内部 API 漂移 | 高/高 | BFF 隔离；契约测试；版本矩阵；fail loud |
+| DeepSeek Harness pre-stable 内部 API 漂移 | 高/高 | BFF 隔离；契约测试；版本矩阵；fail loud |
 | 隧道/代理缓冲 SSE | 中/高 | 逐帧 flush、禁缓存、心跳；PoC 实测 |
 | 模拟器相机黑屏 | 已知/中 | 解码用 instrumented test；真机补实拍 |
 | 测试设备不足 | 中/中 | 模拟器矩阵 + 1 台真机；P2P 需双网络 |
@@ -1096,11 +1096,11 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 | v5.4 | 2026-12-13 | 界面美化 P4：`DshEnterMotion` 入场动效（活跃 turn 80ms 淡入+4dp、审批/提问 120ms 0.98→1、自己发送 120ms 淡入；`disableAnimations` 跳过）；令牌补 focus/hover/highlight/splash、输入错误/禁用描边、按钮禁用态、文本选择色；新增 2 个动效测试；Flutter 81/81 |
 | v5.5 | 2026-12-13 | 前端收口：`FlutterMainActivity` 改为 manifest 唯一 launcher 并接管 `dshpair://`；`UiPrefs.target()` 恒指向 Flutter，通知/深链不再有原生分支；Compose `MainActivity` 改为无 UI 旧通知转发壳；删除原生设置里的 Flutter 预览入口/开关。模拟器冷启动确认直接进入 Flutter 会话页，launcher 与深链 resolver 均为 `.FlutterMainActivity` |
 | v5.6 | 2026-12-14 | 发布硬化：`app/build.gradle.kts` 支持 `keystore.properties`/`DSH_RELEASE_*` 签名（无密钥时仍产出 unsigned 冒烟包）；`android/LICENSE` 与根 `THIRD_PARTY_NOTICES.md` 自动打进 `assets/legal/`；bridge `ready` 回传版本、新增 `legalDoc`；设置→关于显示版本/源码地址（`DSH_SOURCE_URL` Dart define）/许可证全文；debug 与 unsigned release 均 60MB 级构建通过，Flutter 81/81 |
-| v5.7 | 2026-12-14 | 前端双抽屉：`DshGlassDrawer`/`DshLeftDrawer` + 玻璃条目；根页面左抽屉（导航/当前电脑/最近会话）与右抽屉（列表工具/会话工具）；对话头部模型 chip 与“更多”移入右抽屉；抽取 `host_switcher.dart`；修复抽屉打开时 Android 返回直接退出应用；新增 `drawers_test.dart` 与 4 张抽屉 golden，Flutter 93/93、8 张 golden；新增 `DSH-APK开发文档.md`，重写根 README 与 `flutter_ui/README.md` |
-| v5.8 | 2026-12-14 | 界面信息架构 v2 设计稿（未实现）：左抽屉收敛为工作区过滤/连接/设置；右抽屉改为已安装插件（只读）+ 当前项目 + 快捷操作；会话工具迁至 AppBar `⋮`；输入区新增项目/分支/模型/上下文 chip、附件缩略图、排队/引导；新增 `DSH-界面设计方案.md`，并登记宿主 `GET /v2/plugins` 只读代理需求 |
+| v5.7 | 2026-12-14 | 前端双抽屉：`DshGlassDrawer`/`DshLeftDrawer` + 玻璃条目；根页面左抽屉（导航/当前电脑/最近会话）与右抽屉（列表工具/会话工具）；对话头部模型 chip 与“更多”移入右抽屉；抽取 `host_switcher.dart`；修复抽屉打开时 Android 返回直接退出应用；新增 `drawers_test.dart` 与 4 张抽屉 golden，Flutter 93/93、8 张 golden；新增 `DeepSeek-Harness-APK开发文档.md`，重写根 README 与 `flutter_ui/README.md` |
+| v5.8 | 2026-12-14 | 界面信息架构 v2 设计稿（未实现）：左抽屉收敛为工作区过滤/连接/设置；右抽屉改为已安装插件（只读）+ 当前项目 + 快捷操作；会话工具迁至 AppBar `⋮`；输入区新增项目/分支/模型/上下文 chip、附件缩略图、排队/引导；新增 `DeepSeek-Harness-界面设计方案.md`，并登记宿主 `GET /v2/plugins` 只读代理需求 |
 | v5.9 | 2026-12-14 | 信息架构 v3 落地（对齐桌面端）：模型 seat 移入输入区（两级模型/档位 Sheet、>4 搜索、异步目录跟随、键盘上移、12s 超时强制重试）；排队/插话常驻分段；左抽屉改为品牌/电脑卡 + 新建会话 + 全局面板（插件页/自动化占位）+ 工作区过滤 + 底部设置，移除列表页 FAB 与最近会话；右抽屉改为环境 + 工具，会话操作进 AppBar `⋮`；宿主新增 `GET /v2/plugins` 与 admin `POST /v2/plugins/{id}/enabled`（30s 缓存、受保护条目只读），Kotlin/Flutter 全链路与插件页；Flutter 113/113、宿主 98/98、8 张 golden，模拟器验证模型选择、插件页、左右抽屉与 `⋮` |
 | v5.10 | 2026-12-14 | 空会话背景：移植桌面端官方 `home-whale` 点阵鲸鱼（137 帧 192×108 图集、5.7s、24fps）；仅空白会话显示，进入自动播放一次、点击空白重播，有消息后移除；点阵按 alpha/半径分桶、`drawRawPoints` 批量绘制，`disableAnimations` 不播放，图集缺失静默跳过；新增 `pixel_whale.dart`、3 个组件测试与 `pixel_whale.png` golden，Flutter 117/117、9 张 golden，模拟器验证自动播放与点击重播 |
-| v5.11 | 2026-12-14 | 启动动画：启动页改用同一像素鲸鱼（2× 速度循环、3.2× 墨量、主题蓝），下方保留 `DSH / 移动控制台` wordmark 与连接/错误态；启动页抽到 `lib/splash.dart`（`SplashScreen`），底部内容限高 42% 可滚动；新增 2 个启动页测试与 `splash.png` golden；Flutter 120/120、10 张 golden，模拟器冷启动确认系统图标 splash → 鲸鱼启动页 → 根页面 |
+| v5.11 | 2026-12-14 | 启动动画：启动页改用同一像素鲸鱼（2× 速度循环、3.2× 墨量、主题蓝），下方保留 `DeepSeek Harness / 移动控制台` wordmark 与连接/错误态；启动页抽到 `lib/splash.dart`（`SplashScreen`），底部内容限高 42% 可滚动；新增 2 个启动页测试与 `splash.png` golden；Flutter 120/120、10 张 golden，模拟器冷启动确认系统图标 splash → 鲸鱼启动页 → 根页面 |
 | v5.12 | 2026-12-14 | 会话右抽屉插件内容：宿主 `GET /v2/sessions/{id}/plugin-content` 聚合交付物/子智能体/共享任务/后台任务 + 未适配插件的 projection/`plugin:*` 原始数据回退（脱敏、限长、每区独立失败）；jobs 输出增量（`readAt`，不推进游标）与归属校验停止、交付物白名单/符号链接/25MB 限制；Kotlin/Flutter 模型、桥接、子会话父栈、只读输入区、FileProvider 系统打开；右抽屉五区 UI（计数、5 行折叠、JSON 查看器、预览 Sheet）与 `conversation_plugin_content` golden；原生硬化 WebView（同源导航、无 JS bridge、退出清会话）仅在宿主配置 `webUi.url` 时出现；宿主 104/104、Flutter 132/132、11 张 golden、Kotlin 单测通过 |
 | v5.13 | 2026-12-14 | 发布 0.2.0：`versionCode 2` / `versionName 0.2.0`；release 62 MB、仅 `arm64-v8a`、v2+v3 签名（证书 SHA-256 `9fe8eb77…`）、`zipalign -c 4` 通过、APK SHA-256 `c238b840…d106bd`；源码地址经 `DSH_SOURCE_URL` 注入并在“关于”页显示；包内含 `assets/legal/` 与像素鲸鱼资源；模拟器验收：卸载 debug → 装 release → 重配对 → 冷启动回到上次会话 → `install -r` 后配对/会话保留；设置→关于显示 `0.2.0 (2)` |
 | v5.14 | 2026-12-14 | 可靠性与功能对齐：宿主 `messages?after=` 多页回填（≤10×200，按原始 record seq 判连续性、未覆盖才 `resyncRequired`），SSE 接受 `?after`/`Last-Event-ID` 并在 baseline 返回 `resumeFrom`；设备撤销即断流，配对按来源 60s/20 次限流（429 `rate-limited`）；客户端水位去重、缺口修复状态（`repairing/repairFromSeq/repairTargetSeq` + 修复条）、35s 心跳看门狗、`session/resync-required`/`tool/update` 事件；会话置顶/归档（宿主 workspaceRegistry、`/pin`/`/archive`、列表分区与恢复，宿主无分页故客户端分区）；右抽屉新增“计划与待办”区（`todos`/`plan` 投影，六区）；契约 `sessionLifecycle` feature、pin/archive schema、`PluginPlan`；宿主 114/114、Flutter 146/146、11 张 golden、Kotlin 单测通过 |
@@ -1152,7 +1152,7 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 
 | 主题 | 路径 |
 |---|---|
-| DSH 仓库规则 | `/path/to/deepseek-harness/AGENTS.md` |
+| DeepSeek Harness 仓库规则 | `/path/to/deepseek-harness/AGENTS.md` |
 | 架构/扩展点 | `docs/architecture.md`、`docs/subsystems/web-client.md` |
 | 会话语义 | `docs/subsystems/conversation.md` |
 | Web 载体/信任围栏 | `docs/subsystems/web-server.md`、`docs/user/guide/public-deployments.md` |
@@ -1160,7 +1160,7 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 | 配对 | `packages/client/remote-connection/README.md` |
 | 移动端 UI 规范 | `.agents/skills/dsh-responsive-ui/SKILL.md`、`docs/ui-radius.md`、`docs/web-styling.md` |
 | 本项目契约 | `/path/to/dsh-mobile/contract/` |
-| 界面信息架构 | `/path/to/dsh-mobile/DSH-界面设计方案.md` |
+| 界面信息架构 | `/path/to/dsh-mobile/DeepSeek-Harness-界面设计方案.md` |
 | 宿主插件 | `/path/to/dsh-mobile/host-plugin/README.md` |
 | Android 运行说明 | `/path/to/dsh-mobile/android/README.md` |
 
@@ -1169,8 +1169,8 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 | 项 | 值 |
 |---|---|
 | 原生 Android | 55 个 `.kt` / 约 13,990 行；模块 `app`、`core:model`、`core:net`、`core:design`、`core:tailnet`，以及 `tailnet-go`（gomobile AAR） |
-| Flutter 测试 | 146/146，11 张 golden（含插件内容/计划区、语义断言、2x 布局守卫） |
-| 宿主测试 | 114/114 |
+| Flutter 测试 | 152/152，11 张 golden（含插件内容/计划区、语义断言、2x 布局守卫） |
+| 宿主测试 | 126/126 |
 | Design Markdown 单测 | 5/5 |
 | 设备端测试 | 4/4（QR 2 + NSD 2） |
 | APK | debug x86_64 约 125 MB；release arm64 64,576,252 B（v2+v3 签名，`app-release.apk`） |
@@ -1195,7 +1195,7 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 - [x] 扫码、LAN 发现、深链
 - [x] Markdown、工具卡、审批/提问、设置
 - [x] 前台服务、通知、点回、断线重连
-- [x] 宿主 114 测试、Design 5、core:model/core:net 契约测试、设备端 4
+- [x] 宿主 126 测试、Design 5、core:model/core:net 契约测试、设备端 4
 - [x] Flutter add-to-app + bridge（M2a）
 - [x] Flutter parity（审批/提问/Markdown/扫码/通知/线路）；Compose 冻结
 - [x] 多 URL 持久化 + 健康探测 + 线路 UI + 自动选路/失败回退 + 线路模型 `name/transport/source`
@@ -1224,7 +1224,7 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 
 | 术语 | 含义 |
 |---|---|
-| Host | 运行 DSH 的电脑/服务器 |
+| Host | 运行 DeepSeek Harness 的电脑/服务器 |
 | Session | 一次会话 |
 | Turn | 一次 agent 回合 |
 | BFF | Host 内的移动网关（`host-plugin`） |

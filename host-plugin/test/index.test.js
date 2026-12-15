@@ -149,6 +149,7 @@ test('registers the public and device routes', () => {
     `exact:${BASE}/capabilities`,
     `exact:${BASE}/health`,
     `exact:${BASE}/pair/claim`,
+    `prefix:/api/mobile-gateway/panel`,
     `prefix:${BASE}/approvals`,
     `prefix:${BASE}/devices`,
     `prefix:${BASE}/plugins`,

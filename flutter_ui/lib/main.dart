@@ -7,7 +7,6 @@ import 'bridge.dart';
 import 'models.dart';
 import 'screens/conversation_screen.dart';
 import 'screens/pair_screen.dart';
-import 'screens/sessions_screen.dart';
 import 'splash.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -184,7 +183,7 @@ class _DshFlutterAppState extends State<DshFlutterApp>
   Widget build(BuildContext context) {
     final state = _state;
     return MaterialApp(
-      title: 'DSH',
+      title: 'DeepSeek Harness',
       debugShowCheckedModeBanner: false,
       theme: buildDshTheme(),
       home: state == null || !_splashReady
@@ -209,9 +208,7 @@ class _DshFlutterAppState extends State<DshFlutterApp>
                 onCancel: () => widget.bridge.cancelAddHost(),
               ),
             )
-          : state.conversation != null
-          ? ConversationScreen(bridge: widget.bridge, state: state)
-          : SessionsScreen(bridge: widget.bridge, state: state),
+          : ConversationScreen(bridge: widget.bridge, state: state),
     );
   }
 }

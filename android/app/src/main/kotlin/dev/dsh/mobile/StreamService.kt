@@ -71,7 +71,7 @@ class StreamService : Service() {
             if (manager.getNotificationChannel(CHANNEL_ID) != null) return
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "会话连接", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "保持与 DSH 宿主的会话连接"
+                    description = "保持与 DeepSeek Harness 宿主的会话连接"
                     setShowBadge(false)
                 },
             )

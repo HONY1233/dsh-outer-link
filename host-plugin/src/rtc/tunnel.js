@@ -8,8 +8,8 @@
  * head/body/end, 0x07 cancel, 0x08/0x09 keepalive ping/pong. Bodies split into
  * <= 12 KiB frames; the receiver reassembles by stream id.
  *
- * The tunnel forwards to the local DSH origin without touching the v2
- * envelope: signatures, E2EE headers and bodies pass through untouched.
+ * The tunnel forwards to the local DeepSeek Harness origin without touching
+ * the v2 envelope: signatures, E2EE headers and bodies pass through untouched.
  */
 import http from 'node:http'
 
@@ -228,7 +228,7 @@ export function createTunnel({ upstream, send, logger = console }) {
     entry.request = request
     request.on('error', (error) => {
       if (error.name === 'AbortError' || request.destroyed) return
-      sendError(entry.id, 502, 'DSH host is unreachable')
+      sendError(entry.id, 502, 'DeepSeek Harness host is unreachable')
       pending.delete(entry.id)
     })
     if (body) request.end(body)

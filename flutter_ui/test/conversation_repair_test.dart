@@ -43,7 +43,7 @@ void main() {
       ),
     );
     expect(find.text('补缺口中 10→42'), findsOneWidget);
-    expect(find.text('补缺口中'), findsOneWidget);
+    expect(find.textContaining('补缺口中'), findsOneWidget);
   });
 
   testWidgets('a settled conversation has no repairing bar', (tester) async {

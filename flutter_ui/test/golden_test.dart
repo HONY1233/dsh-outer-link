@@ -4,7 +4,6 @@ import 'package:dsh_flutter_ui/screens/conversation_screen.dart';
 import 'package:dsh_flutter_ui/screens/pair_screen.dart';
 import 'package:dsh_flutter_ui/pixel_whale.dart';
 import 'package:dsh_flutter_ui/screens/plugins_screen.dart';
-import 'package:dsh_flutter_ui/screens/sessions_screen.dart';
 import 'package:dsh_flutter_ui/screens/settings_screen.dart';
 import 'package:dsh_flutter_ui/splash.dart';
 import 'package:dsh_flutter_ui/theme.dart';
@@ -50,6 +49,15 @@ DshAppState _state({
         },
       },
       'plugins': [
+        {
+          'id': 'entry-gw',
+          'title': 'DeepSeek Harness 移动网关',
+          'description': '把手机接上这台电脑的 DeepSeek Harness：配对、会话、插件内容与文件。',
+          'enabled': true,
+          'phase': 'active',
+          'readOnly': true,
+          'protected': true,
+        },
         {
           'id': 'browser',
           'title': '浏览器',
@@ -334,25 +342,25 @@ void main() {
     );
   });
 
-  testWidgets('sessions golden', (tester) async {
+  testWidgets('chat blank home golden', (tester) async {
     await golden(
       tester,
-      SessionsScreen(
+      ConversationScreen(
         bridge: DshBridge(),
         state: _state(withConversation: false),
       ),
-      'sessions',
+      'chat_blank',
     );
   });
 
-  testWidgets('sessions left drawer golden', (tester) async {
+  testWidgets('chat left drawer sessions golden', (tester) async {
     await golden(
       tester,
-      SessionsScreen(
+      ConversationScreen(
         bridge: DshBridge(),
         state: _state(withConversation: false),
       ),
-      'sessions_left_drawer',
+      'chat_left_drawer_sessions',
       open: (tester) async {
         await tester.tap(find.byTooltip('导航'));
       },
@@ -386,13 +394,15 @@ void main() {
     );
   });
 
-  testWidgets('conversation right drawer golden', (tester) async {
+  testWidgets('conversation session tools golden', (tester) async {
     await golden(
       tester,
       ConversationScreen(bridge: DshBridge(), state: _state()),
-      'conversation_right_drawer',
+      'chat_session_tools',
       open: (tester) async {
-        await tester.tap(find.byTooltip('工具'));
+        await tester.tap(find.byTooltip('更多'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('会话工具…'));
       },
     );
   });
@@ -406,7 +416,25 @@ void main() {
       ),
       'conversation_plugin_content',
       open: (tester) async {
-        await tester.tap(find.byTooltip('工具'));
+        await tester.tap(find.byTooltip('更多'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('会话工具…'));
+      },
+    );
+  });
+
+  testWidgets('conversation plugin float golden', (tester) async {
+    await golden(
+      tester,
+      ConversationScreen(
+        bridge: DshBridge(),
+        state: _state(pluginContent: true),
+      ),
+      'chat_plugin_float',
+      open: (tester) async {
+        await tester.tap(find.byTooltip('更多'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('插件浮窗'));
       },
     );
   });

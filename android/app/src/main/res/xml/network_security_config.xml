@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- The host is the user's own DSH instance, often reached over LAN or a
+    <!-- The host is the user's own DeepSeek Harness instance, often reached over LAN or a
          tailnet without TLS. Pairing and every request body stay sealed by the
          protocol envelope; TLS is still preferred when the tunnel offers it. -->
     <base-config cleartextTrafficPermitted="true" />

@@ -237,7 +237,9 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byTooltip('工具'));
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('会话工具…'));
     await tester.pumpAndSettle();
 
     expect(find.text('环境'), findsOneWidget);
@@ -273,7 +275,11 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byTooltip('工具'));
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('会话工具…'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, -420));
     await tester.pumpAndSettle();
 
     expect(find.text('电脑 Web 面板'), findsOneWidget);

@@ -24,7 +24,7 @@ const MAX_SIGNAL_BYTES = 1 << 20
  * @param {object} [options]
  * @param {Array<object>} [options.iceServers] - RTCIceServer-shaped entries.
  * @param {boolean} [options.relayOnly] - Advertise and enforce relay-only ICE.
- * @param {string} [options.upstream] - Local DSH origin the tunnel forwards to.
+ * @param {string} [options.upstream] - Local DeepSeek Harness origin the tunnel forwards to.
  * @param {Pick<Console, 'info'|'warn'|'error'>} [options.logger]
  */
 export function createRtcHost({ iceServers = [], relayOnly = false, upstream = '', logger = console } = {}) {

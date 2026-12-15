@@ -88,6 +88,17 @@ test('builds PTR, SRV, TXT and A records from the bind address', () => {
   })
 })
 
+test('uses the DeepSeek Harness label when instanceName is empty', () => {
+  const unnamed = buildAdvertisement({
+    address: '192.168.1.20',
+    port: 3090,
+    instanceId: 'dev4001',
+    basePath: '/api/mobile/v2',
+  })
+  assert.equal(unnamed.instanceFqdn, 'DeepSeek-Harness-dev4001 (dev4001)._dsh-v2._tcp.local')
+  assert.equal(unnamed.txt.data.includes('name='), true)
+})
+
 test('uses AAAA for an IPv6 bind address and strips the zone', () => {
   const v6 = buildAdvertisement({
     address: 'fd00::20%eth0',

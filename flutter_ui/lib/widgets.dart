@@ -134,22 +134,9 @@ class DshTurn extends StatelessWidget {
       if (i > 0) children.add(const SizedBox(height: 8));
       children.add(parts[i]);
     }
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(
-          left: BorderSide(
-            color: active
-                ? DshColors.primary.withValues(alpha: 0.4)
-                : DshColors.outline,
-            width: 2,
-          ),
-        ),
-      ),
-      padding: const EdgeInsets.only(left: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: children,
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: children,
     );
   }
 }

@@ -51,7 +51,7 @@ enum class MdKind { TEXT, BOLD, ITALIC, CODE, LINK }
 data class MdInline(val kind: MdKind, val text: String, val url: String? = null)
 
 /**
- * Small Markdown subset for chat text: the blocks DSH models actually emit.
+ * Small Markdown subset for chat text: the blocks DeepSeek Harness models actually emit.
  * Deliberately not a CommonMark implementation; unknown syntax renders literally.
  */
 object Markdown {

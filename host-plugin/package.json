@@ -2,26 +2,48 @@
   "name": "dsh-mobile-gateway",
   "version": "0.1.0",
   "private": true,
-  "description": "DSH mobile gateway: versioned REST + SSE contract for the native Android client.",
+  "description": "DeepSeek Harness mobile gateway: versioned REST + SSE contract for the native Android client.",
   "license": "MIT",
+  "icon": "./icon.png",
   "type": "module",
   "main": "src/index.js",
   "exports": {
     ".": "./src/index.js",
-    "./package.json": "./package.json"
+    "./client": "./client/client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "engines": {
+    "dsh": ">=0.2.0-0",
     "node": ">=24.0.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
   },
   "scripts": {
     "test": "node --test test/*.test.js"
   },
   "files": [
     "src",
+    "client",
+    "cordis.patch.yml",
+    "locale",
+    "icon.png",
     "README.md"
   ],
   "dependencies": {
     "multicast-dns": "^7.2.5",
+    "qrcode": "^1.5.4",
     "werift": "^0.29.4",
     "ws": "^8.18.3"
   }

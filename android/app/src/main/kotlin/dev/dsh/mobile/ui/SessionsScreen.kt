@@ -96,8 +96,8 @@ fun SessionsScreen(state: AppState, viewModel: AppViewModel, onSettings: () -> U
                                 state.credentials?.let {
                                     it.alias?.takeIf { alias -> alias.isNotBlank() }
                                         ?: it.instanceName?.takeIf { name -> name.isNotBlank() }
-                                        ?: "DSH"
-                                } ?: "DSH",
+                                        ?: "DeepSeek Harness"
+                                } ?: "DeepSeek Harness",
                                 style = MaterialTheme.typography.titleLarge,
                             )
                             if (state.hosts.size > 1) {
@@ -229,7 +229,7 @@ fun SessionsScreen(state: AppState, viewModel: AppViewModel, onSettings: () -> U
                 ) { CircularProgressIndicator() }
 
                 state.sessions.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    EmptyState("还没有会话", "在 DSH 里新建一个会话，或在桌面端先聊一句。")
+                    EmptyState("还没有会话", "在 DeepSeek Harness 里新建一个会话，或在桌面端先聊一句。")
                 }
 
                 else -> LazyColumn(Modifier.fillMaxSize()) {

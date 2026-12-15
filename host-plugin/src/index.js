@@ -1,12 +1,12 @@
 /**
- * DSH mobile gateway plugin.
+ * DeepSeek Harness mobile gateway plugin.
  *
  * Registers the v2 contract's public endpoints, device pairing and management,
  * and the session read/stream/input routes. Interaction cards and the node
  * union land in later P0 steps.
  *
  * Registration goes through `ctx.effect()` so every route is removed with the
- * plugin fiber, per the DSH registration rule.
+ * plugin fiber, per the DeepSeek Harness registration rule.
  * @module dsh-mobile-gateway
  */
 import { randomUUID } from 'node:crypto'
@@ -20,7 +20,7 @@ import { installRtc } from './rtc/register.js'
 
 /** Contract date shipped by this build. */
 const CONTRACT = '2026-12-12'
-/** BFF version; independent of the DSH host version. */
+/** BFF version; independent of the DeepSeek Harness host version. */
 const BFF_VERSION = '0.2.0'
 
 /**

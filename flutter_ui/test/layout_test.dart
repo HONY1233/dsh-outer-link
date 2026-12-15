@@ -268,10 +268,12 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'conversation left drawer');
     tester.state<ScaffoldState>(find.byType(Scaffold)).closeDrawer();
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('工具'));
+    await tester.tap(find.byTooltip('更多'));
     await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull, reason: 'conversation right drawer');
-    tester.state<ScaffoldState>(find.byType(Scaffold)).closeEndDrawer();
+    await tester.tap(find.text('会话工具…'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'conversation tools sheet');
+    await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
 
     await tester.pumpWidget(
@@ -432,10 +434,12 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'conversation left drawer');
     tester.state<ScaffoldState>(find.byType(Scaffold)).closeDrawer();
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('工具'));
+    await tester.tap(find.byTooltip('更多'));
     await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull, reason: 'conversation right drawer');
-    tester.state<ScaffoldState>(find.byType(Scaffold)).closeEndDrawer();
+    await tester.tap(find.text('会话工具…'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'conversation tools sheet');
+    await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
 
     await tester.pumpWidget(

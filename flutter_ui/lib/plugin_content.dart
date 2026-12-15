@@ -103,7 +103,7 @@ class _PluginContentPanelState extends State<PluginContentPanel> {
     _addSubagents(children, content.subagents);
     _addTasks(children, content.tasks);
     _addJobs(children, content.jobs);
-    _addOthers(children, content.others);
+    _addOthers(children, content);
 
     if (children.isEmpty) {
       if (error != null) {
@@ -335,7 +335,8 @@ class _PluginContentPanelState extends State<PluginContentPanel> {
     });
   }
 
-  void _addOthers(List<Widget> children, DshPluginSection<DshPluginOther> section) {
+  void _addOthers(List<Widget> children, DshPluginContent content) {
+    final section = content.others;
     if (section.isEmpty) return;
     children.add(_sectionHeader('其他插件数据', section.count, section));
     if (section.error != null) {
@@ -351,26 +352,120 @@ class _PluginContentPanelState extends State<PluginContentPanel> {
         ),
       ),
     );
-    final count = section.items.length;
-    final items = _folded('others', count)
-        ? section.items.take(5)
-        : section.items;
-    for (final item in items) {
-      children.add(
-        DshDrawerItem(
-          icon: Icons.extension_outlined,
-          label: _oneLine(item.title.isNotEmpty ? item.title : item.id),
-          subtitle: _oneLine(
-            [item.plugin, item.kind, item.summary]
-                .where((part) => part.isNotEmpty)
-                .join(' · '),
-          ),
-          onTap: () => _showOther(item),
-        ),
-      );
+    // New hosts index sources by plugin. Old hosts omit it, so keep the flat
+    // legacy list when there is no index to group by.
+    if (content.sources.isEmpty) {
+      final count = section.items.length;
+      final items = _folded('others', count)
+          ? section.items.take(5)
+          : section.items;
+      for (final item in items) {
+        children.add(_otherRow(item, includePlugin: true));
+      }
+      if (count > 5) children.add(_foldButton('others', count));
+      return;
     }
-    if (count > 5) children.add(_foldButton('others', count));
+    for (final group in _otherGroups(content)) {
+      children.add(_otherGroupHeader(group.title, group.items.length));
+      final key = 'others:${group.key}';
+      final count = group.items.length;
+      final items = _folded(key, count)
+          ? group.items.take(5)
+          : group.items;
+      for (final item in items) {
+        children.add(_otherRow(item));
+      }
+      if (count > 5) children.add(_foldButton(key, count));
+    }
   }
+
+  List<_OtherGroup> _otherGroups(DshPluginContent content) {
+    final titles = <String, String>{};
+    final sourceOrder = <String>[];
+    for (final source in content.sources) {
+      if (source.kind != 'plugin' || !source.id.startsWith('plugin:')) continue;
+      final key = source.id.substring('plugin:'.length);
+      if (key.isEmpty) continue;
+      sourceOrder.add(key);
+      titles[key] = source.title.isNotEmpty ? source.title : key;
+    }
+    final byPlugin = <String, List<DshPluginOther>>{};
+    final order = <String>[];
+    for (final item in content.others.items) {
+      final key = item.plugin.isEmpty ? 'plugin' : item.plugin;
+      if (!byPlugin.containsKey(key)) {
+        order.add(key);
+        byPlugin[key] = [];
+      }
+      byPlugin[key]!.add(item);
+    }
+    final keys = <String>[
+      ...sourceOrder.where(byPlugin.containsKey),
+      ...order.where((key) => !sourceOrder.contains(key)),
+    ];
+    return [
+      for (final key in keys)
+        _OtherGroup(
+          key: key,
+          title: _groupTitle(key, byPlugin[key]!, titles[key]),
+          items: byPlugin[key]!,
+        ),
+    ];
+  }
+
+  String _groupTitle(
+    String key,
+    List<DshPluginOther> items,
+    String? sourceTitle,
+  ) {
+    for (final item in items) {
+      final title = item.pluginTitle;
+      if (title != null && title.isNotEmpty) return title;
+    }
+    if (sourceTitle != null && sourceTitle.isNotEmpty) return sourceTitle;
+    return key;
+  }
+
+  Widget _otherRow(DshPluginOther item, {bool includePlugin = false}) =>
+      DshDrawerItem(
+        icon: Icons.extension_outlined,
+        label: _oneLine(item.title.isNotEmpty ? item.title : item.id),
+        subtitle: _oneLine(
+          [
+            if (includePlugin) item.plugin,
+            item.kind,
+            item.summary,
+          ].where((part) => part.isNotEmpty).join(' · '),
+        ),
+        onTap: () => _showOther(item),
+      );
+
+  Widget _otherGroupHeader(String title, int count) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+    child: Row(
+      children: [
+        const Icon(
+          Icons.extension_outlined,
+          size: 13,
+          color: DshColors.textMuted,
+        ),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            _oneLine('$title · $count'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: DshColors.textMuted,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.4,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 
   Future<void> _showOther(DshPluginOther item) {
     final raw = item.json ?? item.summary;
@@ -436,6 +531,18 @@ class _PluginContentPanelState extends State<PluginContentPanel> {
       shape: BoxShape.circle,
     ),
   );
+}
+
+class _OtherGroup {
+  const _OtherGroup({
+    required this.key,
+    required this.title,
+    required this.items,
+  });
+
+  final String key;
+  final String title;
+  final List<DshPluginOther> items;
 }
 
 class _SectionProblem extends StatelessWidget {

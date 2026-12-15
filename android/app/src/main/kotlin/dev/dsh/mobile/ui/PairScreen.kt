@@ -98,7 +98,7 @@ fun PairScreen(
                     .height(44.dp),
             ) { Text("返回，不添加") }
         }
-        Text(if (adding) "连接另一台电脑" else "连接 DSH", style = MaterialTheme.typography.titleLarge)
+        Text(if (adding) "连接另一台电脑" else "连接 DeepSeek Harness", style = MaterialTheme.typography.titleLarge)
         Text(
             "在宿主上生成一次性配对串，粘贴到这里。串里的票据 120 秒内有效，用掉即作废。",
             style = MaterialTheme.typography.bodyMedium,

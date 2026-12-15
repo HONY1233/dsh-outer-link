@@ -146,7 +146,7 @@ class DshHost {
   );
 }
 
-/// One DSH v2 host advertised over DNS-SD (`_dsh-v2._tcp`).
+/// One DeepSeek Harness v2 host advertised over DNS-SD (`_dsh-v2._tcp`).
 class DshLanHost {
   const DshLanHost({
     required this.serviceName,
@@ -777,6 +777,7 @@ class DshPlugin {
     this.enabled = false,
     this.phase,
     this.readOnly = false,
+    this.protected = false,
   });
 
   final String id;
@@ -792,6 +793,11 @@ class DshPlugin {
 
   /// Only the desktop can change this plugin.
   final bool readOnly;
+
+  /// The phone connection depends on this plugin; it cannot be toggled here.
+  final bool protected;
+
+  bool get locked => readOnly || protected;
 
   String get statusLabel => switch (phase) {
     'active' => '运行中',
@@ -810,6 +816,7 @@ class DshPlugin {
     enabled: map['enabled'] as bool? ?? false,
     phase: map['phase'] as String?,
     readOnly: map['readOnly'] as bool? ?? false,
+    protected: map['protected'] as bool? ?? false,
   );
 }
 
@@ -887,6 +894,7 @@ class DshPluginContent {
     this.jobs = const DshPluginSection(),
     this.plan = const DshPluginPlan(),
     this.others = const DshPluginSection(),
+    this.sources = const [],
   });
 
   final String sessionId;
@@ -898,6 +906,9 @@ class DshPluginContent {
   final DshPluginSection<DshJob> jobs;
   final DshPluginPlan plan;
   final DshPluginSection<DshPluginOther> others;
+
+  /// Optional source index added by newer hosts; empty for old responses.
+  final List<DshPluginSource> sources;
 
   /// True while a subagent or background job can still change state, which is
   /// what makes the open drawer worth refreshing.
@@ -920,8 +931,33 @@ class DshPluginContent {
       jobs: _pluginSection(sections['jobs'], DshJob.fromMap),
       plan: DshPluginPlan.fromMap(sections['plan'] as Map? ?? const {}),
       others: _pluginSection(sections['others'], DshPluginOther.fromMap),
+      sources: _list(map['sources']).map(DshPluginSource.fromMap).toList(),
     );
   }
+}
+
+/// One content source advertised by newer hosts: built-in or plugin-grouped.
+class DshPluginSource {
+  const DshPluginSource({
+    required this.id,
+    required this.title,
+    this.kind = 'plugin',
+    this.count = 0,
+  });
+
+  final String id;
+  final String title;
+
+  /// builtin / plugin.
+  final String kind;
+  final int count;
+
+  factory DshPluginSource.fromMap(Map<dynamic, dynamic> map) => DshPluginSource(
+    id: map['id'] as String? ?? '',
+    title: map['title'] as String? ?? '',
+    kind: map['kind'] as String? ?? 'plugin',
+    count: _int(map['count']),
+  );
 }
 
 DshPluginSection<T> _pluginSection<T>(
@@ -1138,6 +1174,7 @@ class DshPluginOther {
   const DshPluginOther({
     required this.id,
     this.plugin = '',
+    this.pluginTitle,
     this.kind = '',
     this.title = '',
     this.summary = '',
@@ -1147,6 +1184,9 @@ class DshPluginOther {
 
   final String id;
   final String plugin;
+
+  /// Resolved plugin display name when the host matched it; null otherwise.
+  final String? pluginTitle;
   final String kind;
   final String title;
   final String summary;
@@ -1158,6 +1198,7 @@ class DshPluginOther {
   factory DshPluginOther.fromMap(Map<dynamic, dynamic> map) => DshPluginOther(
     id: map['id'] as String? ?? '',
     plugin: map['plugin'] as String? ?? '',
+    pluginTitle: map['pluginTitle'] as String?,
     kind: map['kind'] as String? ?? '',
     title: map['title'] as String? ?? '',
     summary: map['summary'] as String? ?? '',

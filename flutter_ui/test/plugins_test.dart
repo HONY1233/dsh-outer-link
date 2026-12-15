@@ -98,6 +98,37 @@ void main() {
     expect(toggle.arguments, {'id': 'browser', 'enabled': false});
   });
 
+  testWidgets('the protected connection plugin stays locked', (tester) async {
+    await pump(tester, _state(plugins: [
+      {
+        'id': 'entry-gw',
+        'title': 'DeepSeek Harness 移动网关',
+        'description': '把手机接上这台电脑的 DeepSeek Harness：配对、会话、插件内容与文件。',
+        'enabled': true,
+        'phase': 'active',
+        'readOnly': true,
+        'protected': true,
+      },
+      {
+        'id': 'browser',
+        'title': '浏览器',
+        'enabled': true,
+        'phase': 'active',
+      },
+    ]));
+
+    expect(find.text('DeepSeek Harness 移动网关'), findsOneWidget);
+    expect(find.text('连接依赖 · 不可关闭'), findsOneWidget);
+    expect(find.text('电脑端管理'), findsNothing);
+    final switches = tester.widgetList<Switch>(find.byType(Switch)).toList();
+    expect(switches.first.onChanged, isNull);
+    expect(switches.last.onChanged, isNotNull);
+    expect(
+      calls.where((call) => call.method == 'setPluginEnabled'),
+      isEmpty,
+    );
+  });
+
   testWidgets('cancelling the confirmation leaves the host alone', (
     tester,
   ) async {

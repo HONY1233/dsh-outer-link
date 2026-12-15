@@ -1,8 +1,8 @@
-# DSH 插件集成方案 v4
+# DeepSeek Harness 插件集成方案 v4
 
 > 基线：WNLUO/dsh-mobile-plugin（npm `dsh-outer-link`）**0.5.177**，MIT。
-> 本文取代 `DSH-插件开发文档.md` 里与 v4 冲突的结论（尤其是"P2P 留在 Go 网关"），
-> 被取代处见 §14。移动端 v4 传输设计见 `DSH-移动端开发方案.md` v4.x。
+> 本文取代 `DeepSeek-Harness-插件开发文档.md` 里与 v4 冲突的结论（尤其是"P2P 留在 Go 网关"），
+> 被取代处见 §14。移动端 v4 传输设计见 `DeepSeek-Harness-移动端开发方案.md` v4.x。
 >
 > 一句话：**不另造外壳，把我们的 v2 网关作为上游插件的"一代实现"里的子模块
 > `lib/mobile-v2/` 装进去；v1 原样保留，v2 的路由、存储、二维码、SSE、mDNS 全部独立；
@@ -32,7 +32,7 @@
 
 | 事实 | 位置 | 对我们的约束 |
 |---|---|---|
-| 稳定外壳 = `lib/shell/*` + `lib/http/routing.js` + 少量 `lib/shared/*`，启动冻结 | `docs/update-continuity.md` | 改外壳要重启 DSH；我们的 diff 必须留在"代"里 |
+| 稳定外壳 = `lib/shell/*` + `lib/http/routing.js` + 少量 `lib/shared/*`，启动冻结 | `docs/update-continuity.md` | 改外壳要重启 DeepSeek Harness；我们的 diff 必须留在"代"里 |
 | 代 = `lib/impl.js`，可热换；路由/线路实现/业务都在代里 | 同上 | v2 代码放代里才能热更 |
 | 蓝绿：代注册的路由进 staging，提交时原子切 live；失败回滚旧代 | `lib/shell/runtime.js` `beginActivation/registerRoute` | v2 路由不能绕过 `ctx.webServer.register` |
 | 分派器保留 `auth` 等字段 | `lib/shell/runtime.js:141` | v2 的 `auth:'anonymous'` 不会被宿主准入挡掉 |
@@ -195,7 +195,7 @@ export function mountV2Lines(ctx, config, host) {
   const registry = ctx.get?.('dshMobileTransportExtraLines')
   if (!registry) {
     // 旧外壳：没有通用登记表。降级为"代内直建"，并在 capabilities 里标
-    // restartRequiredForContinuity=true，提示重启 DSH 后恢复不断线。
+    // restartRequiredForContinuity=true，提示重启 DeepSeek Harness 后恢复不断线。
     return directMount(ctx, config, host)
   }
 
@@ -244,7 +244,7 @@ export function mountV2Lines(ctx, config, host) {
 - 同指纹沿用：**不重连、不重开端口**，只刷新 `providers`（闭包别抓旧 ctx）。
 - 指纹变化：先 `stop` 旧实例，再按新声明建。
 - `bag.effect(fn)` 登记的资源随这条线路生命周期回收（重建/卸载一起撤）。
-- v2 的配置热更（改端口、换 CF token）表现为**这一条线路短暂重连**，不是 DSH 重启。
+- v2 的配置热更（改端口、换 CF token）表现为**这一条线路短暂重连**，不是 DeepSeek Harness 重启。
 
 资源归属表：
 
@@ -301,7 +301,7 @@ if (v2.startsWith(v2BasePath) || v2 === '/rtc/ws') {
 ### 7.2 mobile-ingress
 
 - 默认只监听 `127.0.0.1:51887`，只转发 `${basePath}/*` 与 `/rtc/ws`，其余 404；
-  转发时把 `Host` 改写成回环 origin，DSH 的 `trustedHosts` 不用为每个公网域名加白。
+  转发时把 `Host` 改写成回环 origin，DeepSeek Harness 的 `trustedHosts` 不用为每个公网域名加白。
 - LAN / tailnet 线路需要发布时，把 `ingress.host` 显式改成 `0.0.0.0` 或对应接口地址；
   这是用户可见的"对外监听"开关，默认关。
 - Cloudflare 只指向 ingress，不指向 3090 全量 Web UI。
@@ -358,7 +358,7 @@ if (v2.startsWith(v2BasePath) || v2 === '/rtc/ws') {
 | 手机在 P2P 中 | Peer 不断；信令重连后恢复 | RTC door 沿用 |
 | 回滚到不认识 v2 的旧版 | v2 路由消失，v1 正常；手机回落到其他线路 | 有界降级 |
 | 旧外壳（无 `shellApiVersion`/登记表） | v2 降级直建，capabilities 标"重启后恢复不断线" | shell-compat 思路 |
-| 首次装入运行中的 DSH | 需要重启一次 | 上游同款限制 |
+| 首次装入运行中的 DeepSeek Harness | 需要重启一次 | 上游同款限制 |
 
 禁止清单（review 时逐条对照）：
 
@@ -407,7 +407,7 @@ if (v2.startsWith(v2BasePath) || v2 === '/rtc/ws') {
 - 设备私钥只在 APK/Keystore；宿主只存凭据哈希；配对票据一次性、120s、只进二维码。
 - E2EE 字节口径以 `test/vectors/e2ee-vectors.json` 为准，fork 里路径不变；
   Kotlin `E2eeVectorTest` 继续读同一份文件。
-- ingress 只暴露 v2 前缀与 `/rtc/ws`，DSH 全量 Web UI 不经隧道。
+- ingress 只暴露 v2 前缀与 `/rtc/ws`，DeepSeek Harness 全量 Web UI 不经隧道。
 - Cloudflare token 与未来的 Access Service Token 只存宿主/手机 Keystore 两端，
   不经过二维码、status、日志；日志对密封体只记长度与类型。
 - 面板路由 `localOnly`（仅本机、带 Host/来源校验），不挂到 ingress。
@@ -483,13 +483,13 @@ cd flutter_ui && flutter test
 | quick 隧道 URL 轮换 | 手机首选线路失效 | `rotates:true`；手机不设长期首选；named 用于稳定场景 |
 | ingress 绑定 0.0.0.0 被误开 | 宿主暴露到 LAN/tailnet | 默认回环；发布 LAN 线路必须显式改 host，面板显示"对外监听" |
 | 包名/与上游共装冲突 | 用户装两份，端口/服务打架 | 安装文档写死互斥；启动时检测 `dshMobilePluginRuntime` 已有提供者则拒绝启用并提示卸载 |
-| Node 版本/DSH 版本不匹配 | 装不上或运行时报错 | `engines` 与上游对齐；启动时读 `shellApiVersion`，旧外壳降级 |
+| Node 版本/DeepSeek Harness 版本不匹配 | 装不上或运行时报错 | `engines` 与上游对齐；启动时读 `shellApiVersion`，旧外壳降级 |
 
 待定（需要你拍板）：
 
 1. fork 的发布名与分发方式（npm 公开包 / 私有 registry / 本地 file 依赖）。
 2. 是否长期维护"独立共装"回退包，还是 fork 稳定后归档 `host-plugin`。
-3. v2 面板：只做 localOnly 网页 + CLI，还是进 DSH 桌面面板（后者要改客户端 bundle，
+3. v2 面板：只做 localOnly 网页 + CLI，还是进 DeepSeek Harness 桌面面板（后者要改客户端 bundle，
    收益是少开一个浏览器页，成本明显更高）。
 4. Cloudflare 默认模式与是否提供 `--protocol http2` 等参数透传。
 
@@ -497,7 +497,7 @@ cd flutter_ui && flutter test
 
 ## 14. 旧文档中被取代的结论
 
-`DSH-插件开发文档.md` 仍可作为"v2 契约与端点"的参考，但以下结论以本文为准：
+`DeepSeek-Harness-插件开发文档.md` 仍可作为"v2 契约与端点"的参考，但以下结论以本文为准：
 
 | 旧文档 | 旧结论 | v4 结论 |
 |---|---|---|

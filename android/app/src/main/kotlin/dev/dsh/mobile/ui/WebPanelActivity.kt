@@ -27,7 +27,7 @@ import java.net.URI
 /**
  * Experimental, owner-configured viewer for the desktop Web UI.
  *
- * DSH has no per-panel URL, so this shows the whole console and the owner logs
+ * DeepSeek Harness has no per-panel URL, so this shows the whole console and the owner logs
  * in inside the WebView. Device credentials never enter the page, there is no
  * JS bridge, navigation is confined to the configured origin, and leaving the
  * screen drops cookies, storage and cache.

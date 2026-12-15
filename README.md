@@ -1,21 +1,29 @@
-# DSH Mobile
+# DeepSeek Harness Mobile
 
-DSH 的 Android 客户端与宿主插件。**Flutter 是唯一用户前端**；Kotlin 负责 E2EE、凭据、传输、前台服务与平台能力；Node 插件以 v2 网关身份嵌入 DSH 宿主，也可独立作为插件分发。
+DeepSeek Harness 的 Android 客户端与宿主插件。**Flutter 是唯一用户前端**；Kotlin 负责 E2EE、凭据、传输、前台服务与平台能力；Node 插件以 v2 网关身份嵌入 DeepSeek Harness 宿主，也可独立作为插件分发。
 
 | 项 | 值 |
 |---|---|
-| 应用 | `dev.dsh.mobile`，`0.2.1 (3)`，minSdk 26 / targetSdk 36 |
+| 应用 | `dev.dsh.mobile`，`0.3.0 (4)`，minSdk 26 / targetSdk 36 |
 | 协议 | v2（`/api/mobile/v2`），契约与夹具在 [`contract/`](contract/) |
 | 前端 | Flutter 3.50.3（add-to-app，Android only） |
-| 基线 | Flutter 146 个测试 / 11 张 golden；宿主插件 114 个测试；Kotlin JVM 测试 + lint 通过 |
+| 基线 | Flutter 167 个测试 / 12 张 golden；宿主插件 126 个测试；v2 插件 142 个测试；Kotlin JVM 测试 + lint 通过 |
+
+## 命名约定
+
+- 产品显示名统一为 **DeepSeek Harness**（旧称/内部缩写 `DSH`）。
+- 为兼容既有配对、构建与协议，以下内部标识保持 `dsh` / `DSH` 不变：applicationId `dev.dsh.mobile`、深链 `dshpair://`、`DSH_*` 环境变量、v2 路由 `/api/mobile/v2`、Kotlin 包名与仓库目录名。
+- 宿主插件只改显示名（“DeepSeek Harness 移动网关”）；包名/Cordis 模块名 `dsh-mobile-gateway`、存储路径 `$DSH_HOME/storages/dsh-mobile-gateway/`、mDNS 服务类型 `_dsh-v2._tcp` 与 DataChannel `dsh` 保持，详见 [`DeepSeek-Harness-插件命名与对齐方案.md`](DeepSeek-Harness-插件命名与对齐方案.md)。
+- 文档文件名统一为 `DeepSeek-Harness-*.md`；不再使用旧的 `DSH-*.md` 名称。
 
 ## 能力
 
-- **配对与多电脑**：扫码、粘贴、`dshpair://` 深链；Keystore 加密的凭据库可同时保存多台电脑并记住当前电脑。
+- **配对与多电脑**：扫码、粘贴、`dshpair://` 深链；Keystore 加密的凭据库可同时保存多台电脑并记住当前电脑。桌面端设置 → “移动网关”提供配对二维码与设备管理面板（改名/作用域/撤销，仅本地/同源访问）。
 - **会话**：列表、正文检索、新建（admin）、改名、置顶、归档/恢复、停止；SSE 实时流（断线按水位续传并回填缺口）；消息/上下文/工具卡/审批/提问；加载更早。
 - **输入区**：模型 seat（两级选择：模型 + 推理档位，可搜索）、图片/手机文件/电脑工作区文件三种附件、运行中的「排队 / 插话」、常驻上下文与 token 用量条。
-- **双抽屉**：左抽屉为导航、当前电脑、全局面板、工作区过滤与设置；右抽屉为会话环境、**插件内容**、工具与会话操作。
-- **右抽屉插件内容**：宿主聚合的官方六区——交付物、子智能体、共享任务、后台任务、计划与待办——加上未适配插件的“其他插件数据”（脱敏 JSON）。空区隐藏、每区计数与 5 行折叠、单区失败可重试；后台任务可增量看输出并两击停止；交付物支持文本/图片内嵌预览，其他格式写入缓存后经 `FileProvider` 交给系统应用。
+- **主界面 v4**：打开即对话页（无会话为空白对话页，首条消息创建会话并发送）；左抽屉承载会话列表（工作区/已归档、搜索、置顶/归档/重命名）与全局入口；`⋮ → 会话工具` Sheet 承载环境、插件内容与工具；消息流去头像/竖轨/日期分隔，输入区两行卡片与单行用量页脚。
+- **插件内容与浮窗**：宿主聚合官方六区——交付物、子智能体、共享任务、后台任务、计划与待办——加上未适配插件的“其他插件数据”（脱敏 JSON，按插件来源分组）。空区隐藏、每区计数与 5 行折叠、单区失败可重试；后台任务可增量看输出并两击停止；交付物支持文本/图片内嵌预览。插件内容可在应用内非模态浮窗中拖动、缩放、最小化。
+- **矢量动效**：零依赖 CustomPainter 基元（勾选/进度弧/重连扫线）与 `morphnext` 图标形变；遵循 reduced-motion，启动页保留像素鲸鱼。
 - **子会话导航**：点开子智能体会话并保留父栈；一次性/外部子会话只读，返回先回父会话。
 - **工具**：只读工作区文件浏览、Git 摘要/单文件 diff/提交记录、会话统计、管理员专属宿主终端。
 - **传输**：LAN 直连、Cloudflare 隧道、内嵌 userspace Tailscale（tsnet）、WebRTC P2P；全程 v2 信封 + 每请求签名 + AES-256-GCM。
@@ -55,7 +63,7 @@ Node host plugin (host-plugin/)
 | `contract/` | v2 协议文档、OpenAPI、事件 schema 与测试夹具 |
 | `gateway/` | 早期 Go 网关（归档参考，已被 Node 插件取代） |
 | `design/`、`tools/` | 品牌源图、构建/配对/开发脚本 |
-| 根目录 `DSH-*.md` | 总体方案、界面设计、插件开发、APK 开发与发布文档 |
+| 根目录 `DeepSeek-Harness-*.md` | 总体方案、界面设计、插件开发、APK 开发与发布文档 |
 
 ## 快速开始
 
@@ -115,7 +123,7 @@ adb reverse tcp:3090 tcp:3090
 node tools/pair.mjs new --instance dev4001 --url http://127.0.0.1:3090
 ```
 
-把输出的 `dshpair://...` 扫码或粘贴到 App。**不要用 `10.0.2.2:3090`**：开发宿主只监听 `127.0.0.1`，DSH Web 会对非本机 Host 返回 403。LAN 场景需要宿主绑定局域网地址并把访问来源加入 Host 允许列表。
+把输出的 `dshpair://...` 扫码或粘贴到 App。**不要用 `10.0.2.2:3090`**：开发宿主只监听 `127.0.0.1`，DeepSeek Harness Web 会对非本机 Host 返回 403。LAN 场景需要宿主绑定局域网地址并把访问来源加入 Host 允许列表。
 
 ## 测试与门禁
 
@@ -157,7 +165,7 @@ DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-mobile' | base64
 ./tools/build-android.sh :app:assembleRelease -Pdart-defines="$DEF"
 ```
 
-产物：`android/app/build/outputs/apk/release/app-release.apk`（arm64，约 60 MB）。`LICENSE` 与 `THIRD_PARTY_NOTICES.md` 会自动打进 `assets/legal/`，设置 → 关于可阅读。签名、`apksigner`/`zipalign` 核验、ABI/体积检查与装机验收清单见 [`DSH-APK开发文档.md`](DSH-APK开发文档.md)。
+产物：`android/app/build/outputs/apk/release/app-release.apk`（arm64，约 60 MB）。`LICENSE` 与 `THIRD_PARTY_NOTICES.md` 会自动打进 `assets/legal/`，设置 → 关于可阅读。签名、`apksigner`/`zipalign` 核验、ABI/体积检查与装机验收清单见 [`DeepSeek-Harness-APK开发文档.md`](DeepSeek-Harness-APK开发文档.md)。
 
 ## 安全底线
 
@@ -167,6 +175,7 @@ DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-mobile' | base64
 - tsnet 是 userspace 节点 + 回环 SOCKS5，不建 VpnService、不接管整机流量；P2P 不使用 MQTT。
 - 插件内容只读：交付物仅限本会话 `deliverables/presented` 白名单，拒绝符号链接；后台任务停止前校验 owner；`others` 统一脱敏与限长。
 - 实验 Web 面板默认关闭，只能由主人显式配置 URL；不注入设备凭据、不放宽 ingress、不提供 JS bridge。
+- 桌面配对/设备管理面板路由位于 `/api/mobile-gateway/panel/*`，不属于手机 v2 入口；仅允许本地/私人网络同源请求，拒绝转发头、代理 cookie 与跨站请求，不返回任何 token 或设备密钥。
 - 不要把开发宿主无确认地暴露到公网/Tailnet；临时隧道用完关闭。
 - 正式签名密钥只放在仓库外，至少离线备份两份。
 
@@ -174,13 +183,20 @@ DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-mobile' | base64
 
 | 文档 | 内容 |
 |---|---|
-| [`DSH-APK开发文档.md`](DSH-APK开发文档.md) | **APK 构建、签名、发布、安装、验收、安全、排障** |
-| [`DSH-界面设计方案.md`](DSH-界面设计方案.md) | **v3 信息架构：双抽屉、输入区模型与用量、右抽屉插件内容** |
-| [`DSH-移动端开发方案.md`](DSH-移动端开发方案.md) | 总体架构、协议、传输、路线图与变更记录 |
-| [`DSH-插件开发文档.md`](DSH-插件开发文档.md) | Node 宿主插件集成、v2 网关与插件数据面 |
-| [`DSH-插件集成方案-v4.md`](DSH-插件集成方案-v4.md) | v4 传输与插件装配 |
+| [`DeepSeek-Harness-APK开发文档.md`](DeepSeek-Harness-APK开发文档.md) | **APK 构建、签名、发布、安装、验收、安全、排障** |
+| [`DeepSeek-Harness-下一阶段开发计划.md`](DeepSeek-Harness-下一阶段开发计划.md) | **0.3.0 候选计划：界面 v4、插件悬浮窗、矢量动效、回归发布** |
+| [`DeepSeek-Harness-移动端开发方案.md`](DeepSeek-Harness-移动端开发方案.md) | 总体架构、协议、传输、路线图与变更记录 |
+| [`DeepSeek-Harness-插件开发文档.md`](DeepSeek-Harness-插件开发文档.md) | Node 宿主插件集成、v2 网关与插件数据面 |
+| [`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md) | v4 传输与插件装配 |
+| [`DeepSeek-Harness-插件命名与对齐方案.md`](DeepSeek-Harness-插件命名与对齐方案.md) | 插件品牌对齐、网关保护/展示、插件内容来源分组、桌面配对/设备管理面板（已实施）；fork 发布名（P2 待定） |
+| [`DeepSeek-Harness-界面设计方案.md`](DeepSeek-Harness-界面设计方案.md) | v3 信息架构（历史） |
+| [`DeepSeek-Harness-界面设计方案-v4.md`](DeepSeek-Harness-界面设计方案-v4.md) | **v4 主界面极简化（已实现）：主界面只保留对话页** |
+| [`DeepSeek-Harness-手机端美化开发文档.md`](DeepSeek-Harness-手机端美化开发文档.md) | 手机端视觉总文档：令牌、玻璃、组件、动效与验收 |
+| [`DeepSeek-Harness-手机端美化参考项目与落地方案.md`](DeepSeek-Harness-手机端美化参考项目与落地方案.md) | 美化参考项目调研与分阶段落地方案 |
+| [`DeepSeek-Harness-矢量动效方案.md`](DeepSeek-Harness-矢量动效方案.md) | 矢量动效开源项目调研与分层方案（Tier 0/Tier 1 已实现） |
+| [`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md) | 插件内容应用内悬浮窗（MVP 已实现） |
 | [`android/README.md`](android/README.md) | Kotlin 模块、Flutter 宿主、配对、运行细节 |
-| [`flutter_ui/README.md`](flutter_ui/README.md) | Flutter 结构、状态导航、双抽屉、插件内容、视觉与测试 |
+| [`flutter_ui/README.md`](flutter_ui/README.md) | Flutter 结构、状态导航、会话工具/浮窗、视觉与测试 |
 | [`contract/PROTOCOL.md`](contract/PROTOCOL.md) | v2 协议、端点和能力协商 |
 | [`contract/openapi.yaml`](contract/openapi.yaml) | 机器可读契约 |
 | [`LICENSING.md`](LICENSING.md) | 许可证说明 |

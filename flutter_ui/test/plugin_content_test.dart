@@ -25,10 +25,12 @@ Map<String, dynamic> _content({
   List<Map<String, dynamic>> others = const [],
   Map<String, dynamic>? plan,
   String? deliverableError,
+  List<Map<String, dynamic>> sources = const [],
 }) => {
   'sessionId': 's1',
   'asOfSeq': 9,
   'truncated': false,
+  if (sources.isNotEmpty) 'sources': sources,
   'sections': {
     'deliverables': _section(deliverables, error: deliverableError),
     'subagents': _section(subagents),
@@ -382,6 +384,113 @@ void main() {
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
     expect(find.text('复制'), findsNothing);
+  });
+
+  testWidgets('other plugin data groups by source and uses resolved titles', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _panel(
+        _conversation(
+          content: _content(
+            sources: [
+              {'id': 'builtin:plan', 'title': '计划与待办', 'kind': 'builtin'},
+              {
+                'id': 'plugin:demo',
+                'title': '演示插件',
+                'kind': 'plugin',
+                'count': 2,
+              },
+              {
+                'id': 'plugin:unknown',
+                'title': 'unknown',
+                'kind': 'plugin',
+                'count': 1,
+              },
+            ],
+            others: [
+              {
+                'id': 'record:1:plugin:demo/state',
+                'plugin': 'demo',
+                'pluginTitle': '演示插件',
+                'kind': 'record',
+                'title': 'state',
+                'summary': '{"step":1}',
+                'json': '{"step":1}',
+              },
+              {
+                'id': 'record:2:plugin:demo/event',
+                'plugin': 'demo',
+                'pluginTitle': '演示插件',
+                'kind': 'record',
+                'title': 'event',
+                'summary': '{"step":2}',
+                'json': '{"step":2}',
+              },
+              {
+                'id': 'record:3:plugin:unknown/item',
+                'plugin': 'unknown',
+                'kind': 'record',
+                'title': 'item',
+                'summary': '{"ok":true}',
+                'json': '{"ok":true}',
+              },
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('其他插件数据 · 3'), findsOneWidget);
+    expect(find.text('演示插件 · 2'), findsOneWidget);
+    expect(find.text('unknown · 1'), findsOneWidget);
+    expect(find.text('state'), findsOneWidget);
+    expect(find.text('event'), findsOneWidget);
+    expect(find.text('item'), findsOneWidget);
+  });
+
+  testWidgets('plugin groups fold independently after five rows', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _panel(
+        _conversation(
+          content: _content(
+            sources: [
+              {
+                'id': 'plugin:demo',
+                'title': '演示插件',
+                'kind': 'plugin',
+                'count': 6,
+              },
+            ],
+            others: [
+              for (var index = 0; index < 6; index++)
+                {
+                  'id': 'record:$index:plugin:demo/state',
+                  'plugin': 'demo',
+                  'pluginTitle': '演示插件',
+                  'kind': 'record',
+                  'title': 'item-$index',
+                  'summary': '{}',
+                  'json': '{}',
+                },
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('演示插件 · 6'), findsOneWidget);
+    expect(find.text('item-4'), findsOneWidget);
+    expect(find.text('item-5'), findsNothing);
+    expect(find.text('展开其余 1 项'), findsOneWidget);
+
+    await tester.tap(find.text('展开其余 1 项'));
+    await tester.pump();
+    expect(find.text('item-5'), findsOneWidget);
   });
 
   testWidgets('a presented file opens the preview sheet and renders text', (

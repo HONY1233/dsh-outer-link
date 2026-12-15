@@ -337,7 +337,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
                           children: [
                             Flexible(
                               child: Text(
-                                credentials?.hostLabel ?? 'DSH',
+                                credentials?.hostLabel ?? 'DeepSeek Harness',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(

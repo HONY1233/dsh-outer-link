@@ -6,6 +6,8 @@
  * the desktop Host, so it stays admin-only and refuses protected entries.
  * @module dsh-mobile-gateway/plugins
  */
+import { readFileSync } from 'node:fs'
+
 import request from './vendor/e2ee-request.cjs'
 
 import { authenticate, reply } from './auth.js'
@@ -18,11 +20,29 @@ const { readRawBody } = request
 const MAX_TOGGLE_BODY = 8 * 1024
 /** Inventory cache lifetime; the refresh query bypasses it. */
 const CACHE_MS = 30_000
-/** The gateway's own package name, never toggleable from the phone. */
-const GATEWAY_MODULE = 'dsh-mobile-gateway'
+/** The gateway's own package name(s), never toggleable from the phone. */
+const SELF_MODULES = new Set(['dsh-mobile-gateway'])
+/** Display metadata used when the Host supplies no localized meta for ourselves. */
+const SELF_TITLE = Object.freeze({
+  en: 'DeepSeek Harness Mobile Gateway',
+  'zh-CN': 'DeepSeek Harness 移动网关',
+})
+const SELF_DESCRIPTION = Object.freeze({
+  en: "Connect a phone to this computer's DeepSeek Harness: pairing, sessions, plugin content and files.",
+  'zh-CN': '把手机接上这台电脑的 DeepSeek Harness：配对、会话、插件内容与文件。',
+})
+const SELF_ICON = (() => {
+  try {
+    return `data:image/png;base64,${readFileSync(new URL('../icon.png', import.meta.url)).toString('base64')}`
+  } catch {
+    return undefined
+  }
+})()
 
 /** @type {WeakMap<object, { at: number, body: object }>} */
 const caches = new WeakMap()
+/** @type {WeakMap<object, { at: number, titles: Map<string, string> }>} */
+const titleCaches = new WeakMap()
 
 /**
  * Resolve one localized display field to a single string.
@@ -56,6 +76,50 @@ function managerOf(ctx) {
 }
 
 /**
+ * Whether a Loader module name names the gateway package itself.
+ * Exact package segment matching avoids protecting unrelated plugins whose
+ * names merely contain "dsh-mobile-gateway".
+ * @param {unknown} moduleName - Loader entry module name or resolved path.
+ * @returns {boolean} true for the gateway package.
+ */
+export function isSelfModule(moduleName) {
+  if (typeof moduleName !== 'string' || moduleName === '') return false
+  const normalized = moduleName.replace(/\\/g, '/')
+  const segments = normalized.split('/')
+  for (const self of SELF_MODULES) {
+    if (normalized === self || segments.includes(self)) return true
+  }
+  return false
+}
+
+/**
+ * Display titles for plugin-record prefixes, keyed by module name and entry id.
+ * Best effort: a missing manager, lookup failure or stale cache yields an empty map.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @returns {Promise<Map<string, string>>} title index.
+ */
+export async function pluginDisplayTitles(ctx) {
+  const manager = managerOf(ctx)
+  if (manager === null || typeof manager.listPlugins !== 'function') return new Map()
+  const cached = titleCaches.get(ctx)
+  if (cached !== undefined && Date.now() - cached.at < CACHE_MS) return cached.titles
+  try {
+    const rows = await manager.listPlugins()
+    const titles = new Map()
+    for (const row of rows) {
+      const title = localized(row.meta?.title)
+      if (title === undefined) continue
+      if (typeof row.moduleName === 'string' && row.moduleName !== '') titles.set(row.moduleName, title)
+      if (typeof row.entryId === 'string' && row.entryId !== '') titles.set(row.entryId, title)
+    }
+    titleCaches.set(ctx, { at: Date.now(), titles })
+    return titles
+  } catch {
+    return new Map()
+  }
+}
+
+/**
  * Read the Host plugin inventory, reduced to display fields.
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
  * @param {{ refresh?: boolean }} [options] - bypass the short cache.
@@ -73,20 +137,31 @@ export async function readPlugins(ctx, options = {}) {
   const rows = await manager.listPlugins()
   const items = []
   for (const row of rows) {
-    const title = localized(row.meta?.title)
-    // Entries without display metadata are internal modules, not plugins.
+    const self = isSelfModule(row.moduleName)
+    const title = localized(row.meta?.title) ?? (self ? localized(SELF_TITLE) : undefined)
+    // Entries without display metadata are internal modules, not plugins;
+    // the gateway itself always gets display metadata so the phone can show it.
     if (title === undefined) continue
-    const icon = row.meta?.icon
+    const rowIcon = row.meta?.icon
+    const icon = typeof rowIcon === 'string' && rowIcon.startsWith('data:image/')
+      ? rowIcon
+      : self
+      ? SELF_ICON
+      : undefined
     items.push({
       id: String(row.entryId),
       title,
-      description: localized(row.meta?.description) ?? '',
-      ...(typeof icon === 'string' && icon.startsWith('data:image/') ? { icon } : {}),
+      description: localized(row.meta?.description) ?? (self ? localized(SELF_DESCRIPTION) : '') ?? '',
+      ...(typeof icon === 'string' ? { icon } : {}),
       enabled: row.enabled === true,
       phase: typeof row.fiberPhase === 'string' ? row.fiberPhase : null,
-      readOnly: row.readOnlyReason !== undefined,
+      readOnly: row.readOnlyReason !== undefined || self,
+      ...(self ? { protected: true } : {}),
     })
   }
+  // The connection component stays first so it is easy to find and cannot be
+  // buried by third-party plugins.
+  items.sort((a, b) => Number(b.protected === true) - Number(a.protected === true))
   const body = { ok: true, unavailable: false, items }
   caches.set(ctx, { at: Date.now(), body })
   return body
@@ -111,11 +186,12 @@ export async function setPluginEnabled(ctx, id, enabled) {
   if (row.readOnlyReason !== undefined) {
     throw failure(409, 'plugin-read-only', '这个插件只能由电脑端管理', false)
   }
-  if (typeof row.moduleName === 'string' && row.moduleName.includes(GATEWAY_MODULE)) {
+  if (isSelfModule(row.moduleName)) {
     throw failure(409, 'plugin-protected', '不能关闭手机连接所在的插件', false)
   }
   await manager.setPluginEnabled(row.entryId, enabled)
   caches.delete(ctx)
+  titleCaches.delete(ctx)
   return { ok: true, enabled }
 }
 

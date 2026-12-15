@@ -291,7 +291,7 @@ void main() {
     expect(sends.last.arguments['mode'], 'steer');
   });
 
-  testWidgets('tool card shows path, diff counts and exit code', (tester) async {
+  testWidgets('tool card keeps a compact status line', (tester) async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       return {'ok': true};
     });
@@ -331,10 +331,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('diff'), findsOneWidget);
-    expect(find.text('+4'), findsOneWidget);
-    expect(find.text('−2'), findsOneWidget);
+    expect(find.text('edit src/a.txt'), findsOneWidget);
+    expect(find.text('完成'), findsOneWidget);
     expect(find.text('src/a.txt'), findsOneWidget);
-    expect(find.text('exit 0'), findsOneWidget);
+    expect(find.text('+4'), findsNothing);
+    expect(find.text('exit 0'), findsNothing);
   });
 }

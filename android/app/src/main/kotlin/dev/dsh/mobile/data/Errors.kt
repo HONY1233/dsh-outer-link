@@ -22,7 +22,7 @@ fun Throwable.friendly(): String = when (this) {
     }
 
     is UnknownHostException -> "找不到宿主，请检查地址和网络"
-    is ConnectException -> "连不上宿主，请确认 DSH 正在运行"
+    is ConnectException -> "连不上宿主，请确认 DeepSeek Harness 正在运行"
     is SocketTimeoutException -> "连接超时，请检查网络后重试"
     is SSLException -> "TLS 握手失败，请检查宿主证书"
     is EOFException -> "连接被中断，正在重连"

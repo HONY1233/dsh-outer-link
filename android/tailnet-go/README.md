@@ -1,6 +1,6 @@
 # tailnet-go
 
-Userspace Tailscale for the DSH Android app, built as a gomobile AAR and loaded
+Userspace Tailscale for the DeepSeek Harness Android app, built as a gomobile AAR and loaded
 by `core/tailnet`.
 
 - `tsnet` runs a userspace WireGuard node (gVisor netstack): no root, no

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'glass.dart';
 import 'theme.dart';
 
-/// Renders the assistant Markdown subset used by DSH without a WebView.
+/// Renders the assistant Markdown subset used by DeepSeek Harness without a WebView.
 ///
 /// The block list mirrors the Compose renderer: headings, paragraphs, fenced
 /// code, lists/task lists, quotes, tables, rules, and inline emphasis/code/

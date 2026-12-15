@@ -1,8 +1,38 @@
-# dsh-mobile-gateway
+# DeepSeek Harness 移动网关（dsh-mobile-gateway）
 
-DSH Host 内的移动网关：对原生 Android 客户端提供版本化的 REST + SSE 契约。
+DeepSeek Harness Host 内的桌面插件与移动网关：对原生 Android 客户端提供版本化的 REST + SSE 契约。显示名为“DeepSeek Harness 移动网关”；包名、Cordis 模块名、存储路径与协议标识保持 `dsh-mobile-gateway` / `dsh` 不变（见根目录命名约定）。
 
-**状态：P0 宿主侧完成，会话核心 P1 已补。** 已实现配对、设备凭据、设备管理与撤销；会话列表/详情/分页、SSE 实时流、prompt、cancel、改名、正文检索、模型目录与选择；工作区列表与只读文件浏览；图片/文件附件；审批/提问卡片；消息页的消息/上下文/工具节点并集与实时 `tool/call` / `tool/result` / `context`；只读 Git 状态/差异/日志、会话统计与持久终端。`capabilities.features` 只列出已完成的能力。
+**状态：P0 宿主侧完成，会话核心 P1 已补，桌面配对/设备管理面板已补。** 已实现配对、设备凭据、设备管理与撤销；会话列表/详情/分页、SSE 实时流、prompt、cancel、改名、正文检索、模型目录与选择；工作区列表与只读文件浏览；图片/文件附件；审批/提问卡片；消息页的消息/上下文/工具节点并集与实时 `tool/call` / `tool/result` / `context`；只读 Git 状态/差异/日志、会话统计与持久终端。桌面设置页提供“移动网关”面板：生成一次性配对二维码、复制配对串、查看宿主线路与设备列表、改名/调作用域/撤销。`capabilities.features` 只列出已完成的能力。
+
+## 作为 DeepSeek Harness 桌面插件安装
+
+本目录同时是一个可被宿主插件管理器识别的桌面插件 bundle：
+
+- `package.json` 的 `dsh.bundle.patch` 指向 [`cordis.patch.yml`](cordis.patch.yml)，在 profile 里选中本包后自动挂载 `id: mobile-gateway` / `name: dsh-mobile-gateway`。
+- `locale/zh.json`、`locale/en.json` 提供标题“DeepSeek Harness 移动网关”与描述；`icon.png` 是插件图标（宿主会转成 `data:image/png;base64,...` 展示）。
+- 桌面端：在“设置 → 插件”安装/启用本包；本地开发也可把本目录以 `link:` 加入目标 profile 的 `dependencies`，并把 `dsh-mobile-gateway` 加进该 profile `package.json` 的 `dsh.profile.bundles`，然后重启宿主。
+- 配置仍写在 profile 的 `cordis.patch.yml`，按 `id: mobile-gateway` 覆盖（例如 `instanceId`/`instanceName`）；不要再额外 `insert` 同一个 id，避免重复挂载。
+- 与上游 `dsh-mobile-plugin`、`dsh-outer-link` 互斥：同一 profile 只启用一个移动插件。
+- 插件页中网关自身固定置顶，带 `readOnly: true` 与 `protected: true`；手机端因此禁用开关，服务端仍对关闭请求返回 409 `plugin-protected`。
+- 桌面客户端入口：`package.json` 的 `exports["./client"]` 指向 [`client/client.js`](client/client.js)，`dsh.client` 声明 `platform: "web"`、`immediately: true`，并注入 `@deepseek-ai/dsh-client-locale` 与 `@deepseek-ai/dsh-client-ui-renderer`；重启宿主后，在“设置 → 移动网关”打开配对/设备管理面板。该文件是无构建的普通 JS，由宿主的 client module 系统直接提供。
+
+## 桌面配对/设备管理面板
+
+设置页的“移动网关”面板读取下面这组本地控制面路由（与手机 v2 契约分开挂载，**不在 `/api/mobile/v2` 下**）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET/HEAD | `/api/mobile-gateway/panel/status` | 宿主身份、服务版本、宿主线路、聚合配对地址、通道开关；不返回任何 token/凭据 |
+| POST | `/api/mobile-gateway/panel/pairing` | 签发一次性配对票据，返回 `uri`、`qrSvg`、`expiresAt`、`ttlMs`、`urls`；票据只出现在 `dshpair://` URI 内 |
+| GET/HEAD | `/api/mobile-gateway/panel/devices` | 已配对设备列表（无密钥/凭据哈希） |
+| PATCH | `/api/mobile-gateway/panel/devices/{id}` | 改名（1–64 字符）或调整作用域（`viewer`/`operator`/`admin`），JSON 请求体 |
+| DELETE | `/api/mobile-gateway/panel/devices/{id}` | 撤销设备：凭据立即失效并断开该设备的 SSE |
+
+- 所有 `/api/mobile-gateway/panel/*` 路由注册为 `auth: 'anonymous'`（桌面浏览器会话与桌面壳不共享手机设备凭据），但 handler 内部强制只允许本地来源：peer 必须是回环或私有/链路本地/CGNAT/ULA 地址，`Host` 必须是 `localhost` 或本地地址字面量，拒绝 `Forwarded`/`Via`/`X-Forwarded-*`/`X-DSH-Via`/`X-DSH-Instance`、代理 cookie（`dsh_pair`/`dsh_lan`）与 `Sec-Fetch-Site: cross-site`，`Origin` 若存在必须与 `Host` 同源；否则 403。POST/PATCH 还必须 `Content-Type: application/json`。
+- 移动入口/隧道只放行 `{basePath}/*` 与 `/rtc/ws`，所以面板路由不会经手机入口或 Cloudflare 暴露；即使经本机反代进入也会被转发头/代理 cookie 检查拒绝。
+- 配对地址按顺序聚合：`hostLines()` 的运行时线路（如 Cloudflare）→ 启用时的 `ingress.host:ingress.port`（`0.0.0.0`/`::` 枚举非回环 IPv4）→ 未产生地址时回退到 `webServer.host:port`（默认 `127.0.0.1:3090`，供 `adb reverse` 开发用）。
+- 二维码由依赖 `qrcode` 在宿主本地生成 SVG，不请求外部服务；面板 UI 用 `<img src="data:image/svg+xml,...">` 展示，避免 `innerHTML`。
+- 开发验证：`tools/dev.sh restart` 后执行 `curl -s http://127.0.0.1:3090/api/mobile-gateway/panel/status`；改插件客户端 JS 后需要重启宿主让 client module 重新取 bundle。
 
 ## 契约
 
@@ -49,9 +79,9 @@ DSH Host 内的移动网关：对原生 Android 客户端提供版本化的 REST
 | POST | `{basePath}/sessions/{id}/upload` | 设备（≥ operator） | 暂存一个文件附件，返回一次性 `receiptId` |
 | POST | `{basePath}/sessions/{id}/attach-workspace` | 设备（≥ operator） | 暂存一个已注册工作区内的文件，返回一次性 `receiptId` |
 | POST | `{basePath}/sessions/{id}/attachment` | 设备（≥ viewer） | 按历史消息里的图片引用读回 base64 |
-| GET | `{basePath}/plugins?refresh=1` | 设备（≥ operator） | 电脑端插件清单（只返回展示字段；缓存 30 秒，`refresh=1` 绕过） |
+| GET | `{basePath}/plugins?refresh=1` | 设备（≥ operator） | 电脑端插件清单（只返回展示字段；网关自身置顶并带 `readOnly`/`protected`；缓存 30 秒，`refresh=1` 绕过） |
 | POST | `{basePath}/plugins/{id}/enabled` | 设备（= admin） | 开关电脑端插件；受保护/只读/宿主自身条目 409 |
-| GET | `{basePath}/sessions/{id}/plugin-content` | 设备（≥ operator） | 右抽屉六区：交付物/子智能体/共享任务/后台任务/计划待办 + 其他插件数据回退 |
+| GET | `{basePath}/sessions/{id}/plugin-content` | 设备（≥ operator） | 右抽屉六区：交付物/子智能体/共享任务/后台任务/计划待办 + 其他插件数据回退，附增量 `sources` 分组与 `pluginTitle` |
 | GET | `{basePath}/sessions/{id}/plugin-content/jobs/{jobId}/output?from=` | 设备（≥ operator） | 后台任务输出增量（`readAt`，≤32 KiB，不推进模型游标） |
 | POST | `{basePath}/sessions/{id}/plugin-content/jobs/{jobId}/stop` | 设备（≥ operator） | 停止本会话的后台任务（校验 owner） |
 | GET | `{basePath}/sessions/{id}/plugin-content/files?path=` | 设备（≥ operator） | 读取本会话 present 过的交付物（文本/图片/base64，≤25 MB） |
@@ -110,6 +140,7 @@ DSH Host 内的移动网关：对原生 Android 客户端提供版本化的 REST
 
 - 每区独立 try/catch，失败返回 `{error, retryable:true}`，不拖垮其他区。
 - `others` 的键名命中 `token|secret|key|password|credential|authorization|cookie` 时值替换为 `[已隐藏]`；单值 >8 KiB 丢弃；不返回模块名、配置或路径。
+- 响应附带可选 `sources` 索引（内置区 `builtin:*` + 按 `plugin` 前缀分组的 `plugin:*`）；`others` 行在宿主插件清单解析到标题时附 `pluginTitle`，未知 id 回退原始前缀。
 - jobs 输出用 `jobs.readAt`（**不是** `read`，避免推进模型读取游标）；停止前校验 owner。
 - 交付物读取只接受本会话 present 白名单内的路径，拒绝符号链接；>25 MB 回 413。
 - `webUi.url` 只是能力声明：宿主不会据此放宽 `ingress`，也不会把设备凭据交给 Web UI；手机在未配置时隐藏入口。
@@ -120,7 +151,7 @@ DSH Host 内的移动网关：对原生 Android 客户端提供版本化的 REST
 
 - 手机始终是 offerer，创建 `dsh` DataChannel；插件回 `hello{version,iceServers,relayOnly}` 与 answer。
 - DataChannel 二进制帧为 `[type:1][streamId:4][len:4][payload]`（12 KiB 分片），类型 `0x01..0x09` 与旧网关一致；文本 `{"t":"ping"}` 回 pong 只用于探测。
-- 隧道把请求转发到本机 DSH origin，Host 改写为回环；SSE 逐帧转发，手机提前关闭会取消上游请求。
+- 隧道把请求转发到本机 DeepSeek Harness origin，Host 改写为回环；SSE 逐帧转发，手机提前关闭会取消上游请求。
 - 信令升级必须携带 `X-Dsh-Device-Credential`（或 `Authorization: Bearer`）；未配对、已撤销或过期设备直接 401，不建 PeerConnection。每个被转发的请求仍带完整的 v2 签名/E2EE 信封。
 
 ```sh
@@ -131,9 +162,9 @@ node tools/rtc-poc.mjs   # 独立 3091 验证入口，转发到 127.0.0.1:3090
 
 ### 移动入口（`ingress`）
 
-LAN、tailnet、Cloudflare 都指向这个入口，而不是 DSH Web 端口：
+LAN、tailnet、Cloudflare 都指向这个入口，而不是 DeepSeek Harness Web 端口：
 
-- 只放行 `/api/mobile/v2/*` 与 `/rtc/ws`，其余 404；不暴露完整 DSH Web UI。
+- 只放行 `/api/mobile/v2/*` 与 `/rtc/ws`，其余 404；不暴露完整 DeepSeek Harness Web UI。
 - 转发时把 `Host` 改写为 `127.0.0.1:<webServer.port>`，因此不需要给每个外部域名配置 `--trusted-host`。
 - HTTP/SSE 与 WebSocket 升级都按原始流透传；手机提前关闭 SSE 会终止上游请求。
 - `cordis.patch.yml` 示例：
@@ -148,7 +179,7 @@ Cloudflare 命名隧道的 ingress 指向 `http://127.0.0.1:51887`；tailnet 场
 
 ### Cloudflare（`cloudflare`）
 
-插件自己拉起 `cloudflared`，目标固定为移动入口（`ingress.port`），不碰 DSH Web 端口：
+插件自己拉起 `cloudflared`，目标固定为移动入口（`ingress.port`），不碰 DeepSeek Harness Web 端口：
 
 - `quick`：`cloudflared tunnel --url http://127.0.0.1:51887`，从日志里取 `https://*.trycloudflare.com`。
 - `named`：`cloudflared tunnel run --token …`，公网域名由 `cloudflare.hostname` 给出；**DNS 和 tunnel ingress 需提前指向 `http://127.0.0.1:51887`**，插件不调用 Cloudflare API，token 不出宿主。
@@ -209,7 +240,7 @@ cd host-plugin
 npm ci && npm test  # 等价于 node --test test/*.test.js
 ```
 
-插件为纯 ESM、无构建步骤：DSH Loader 直接 import `src/index.js`。注册一律通过 `ctx.effect()`，随插件 fiber 卸载。
+插件为纯 ESM、无构建步骤：DeepSeek Harness Loader 直接 import `src/index.js`。注册一律通过 `ctx.effect()`，随插件 fiber 卸载。桌面端安装可用 bundle patch（见上），开发 profile 则继续通过 `cordis.patch.yml` 的 `insert` 显式挂载。
 
 ### 在 WSL 里跑开发实例
 
@@ -310,7 +341,7 @@ Host 的审批与提问都是 Cordis waterfall，没有「按 id 作答」的接
 
 1. 排队变更（`updateQueue`）、steer 队列项
 2. 作用域细化到能力、审计日志
-3. 配对二维码的设置页（client 半）与 LAN 零接触
+3. LAN 零接触配对（设置页二维码已实现）
 4. 真机弱网下的缺口修复验证
 
 ## 输入语义
@@ -324,8 +355,9 @@ Host 的审批与提问都是 Cordis waterfall，没有「按 id 作答」的接
 
 - `instanceId` 尚未持久化，重启会变；生产前必须由配置固定（开发 profile 已固定为 `dev4001`）。
 - `devices.json` 里的 `deviceKey` 是明文（0600）。验签必须用到它；若要求静态加密，需要引入宿主级密钥环。
-- 尚未接入 DSH 的 `remote-access` 主体模型；作用域在 BFF 内自行判定，Host 仍做最终授权。
-- 配对按来源地址 + 实例限流（20 次/分钟，`429 rate-limited`）；LAN 零接触与设置页二维码尚未实现，当前用 `tools/pair.mjs` 签发。
+- 尚未接入 DeepSeek Harness 的 `remote-access` 主体模型；作用域在 BFF 内自行判定，Host 仍做最终授权。
+- 配对按来源地址 + 实例限流（20 次/分钟，`429 rate-limited`）；设置页二维码已实现，LAN 零接触尚未实现；命令行仍可用 `tools/pair.mjs` 签发。
+- 桌面面板令牌/密码保护尚未接入宿主 `remote-access` 主体模型：目前靠本地来源 + 同源/转发头检查保护，仅应在受信本机/局域网使用。
 - 网关没有事件日志：流只回显 `resumeFrom`，不重放持久帧；重连缺口由 `/messages?after=` 从尾部回填（最多 10 页），无法证明连续时返回 `resyncRequired`。
 - 工具卡展示结果文本与 `meta`，但没有实时的 stdout/stderr 增量（Host 没有对应的持久事件）；终端/ diff 的专用渲染由 App 根据 `meta.kind` 与 `output` 决定。
 - 计划与待办在右抽屉通过 `plugin-content` 的 `plan` 区读取 `todos`/`plan` 投影；完整计划编辑/时间线面板未做；`assistant/attempt` 与失败重试不单独出卡。

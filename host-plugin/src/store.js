@@ -22,7 +22,7 @@ export const CREDENTIAL_TTL_MS = 365 * 24 * 60 * 60 * 1000
 export const TICKET_TTL_MS = 120_000
 
 /**
- * Resolve the Harness home the same way the rest of DSH does.
+ * Resolve the Harness home the same way the rest of DeepSeek Harness does.
  * @returns {string} absolute home path.
  */
 export function dshHome() {

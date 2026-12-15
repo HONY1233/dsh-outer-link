@@ -180,6 +180,30 @@ test('inventory keeps display fields and drops module paths', async () => {
   assert.equal(body.items[1].title, 'Plain')
 })
 
+test('gateway is listed first with display meta and a protected read-only state', async () => {
+  const device = pairedDevice('operator')
+  const signature = signed(device, { method: 'GET', path: `${BASE}/plugins` })
+  const { status, response } = await dispatch(
+    managerDouble({
+      rows: [
+        row(),
+        row({ entryId: 'entry-gw', moduleName: 'node_modules/dsh-mobile-gateway', meta: undefined }),
+      ],
+    }),
+    signature,
+  )
+  assert.equal(status, 200)
+  const body = openResponse(signature, 'GET', `${BASE}/plugins`, response)
+  assert.equal(body.items.length, 2)
+  assert.equal(body.items[0].id, 'entry-gw')
+  assert.equal(body.items[0].title, 'DeepSeek Harness 移动网关')
+  assert.equal(body.items[0].description, '把手机接上这台电脑的 DeepSeek Harness：配对、会话、插件内容与文件。')
+  assert.match(body.items[0].icon, /^data:image\/png;base64,/)
+  assert.equal(body.items[0].readOnly, true)
+  assert.equal(body.items[0].protected, true)
+  assert.equal(body.items[1].protected, undefined)
+})
+
 test('viewer cannot read the plugin inventory', async () => {
   const device = pairedDevice('viewer')
   const signature = signed(device, { method: 'GET', path: `${BASE}/plugins` })
@@ -265,4 +289,23 @@ test('protected and read-only plugins cannot be toggled', async () => {
     body: { enabled: true },
   })
   assert.equal((await dispatch(managerDouble(), unknown)).status, 404)
+})
+
+test('a third-party module merely containing the gateway name stays toggleable', async () => {
+  const device = pairedDevice('admin')
+  const seen = []
+  const signature = signed(device, {
+    method: 'POST',
+    path: `${BASE}/plugins/entry-1/enabled`,
+    body: { enabled: false },
+  })
+  const { status } = await dispatch(
+    managerDouble({
+      rows: [row({ moduleName: 'my-dsh-mobile-gateway-tools' })],
+      set: (id, enabled) => seen.push([id, enabled]),
+    }),
+    signature,
+  )
+  assert.equal(status, 200)
+  assert.deepEqual(seen, [['entry-1', false]])
 })
