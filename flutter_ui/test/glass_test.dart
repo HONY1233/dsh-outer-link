@@ -141,6 +141,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('外观'));
+    await tester.pumpAndSettle();
 
     expect(find.text('外观'), findsOneWidget);
     expect(find.text('全玻璃'), findsOneWidget);

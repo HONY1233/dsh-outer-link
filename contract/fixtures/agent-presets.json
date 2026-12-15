@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "unavailable": false,
+  "items": [
+    {
+      "id": "standard",
+      "name": "标准模式",
+      "description": "处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。",
+      "isDefault": true,
+      "available": true
+    },
+    {
+      "id": "ptc",
+      "name": "PTC 模式",
+      "description": "包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。",
+      "isDefault": false,
+      "available": true
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 DeepSeek Harness 的 Android 客户端。Flutter 是唯一前端（`FlutterMainActivity` 为 launcher），协议层仍是 Kotlin。协议是 `contract/` 里的 v2：设备凭据 + 每请求签名 + AES-256-GCM 信封，SSE 每帧单独加密。
 
-> 当前源码版本 `0.3.0 (4)`，applicationId `dev.dsh.mobile`，minSdk 26 / targetSdk 36。APK 构建、签名、发布、安装与验收见 [`../DeepSeek-Harness-APK开发文档.md`](../DeepSeek-Harness-APK开发文档.md)；Flutter 结构见 [`../flutter_ui/README.md`](../flutter_ui/README.md)。
+> 当前源码版本 `0.4.0 (6)`，applicationId `dev.dsh.mobile`，minSdk 26 / targetSdk 36。APK 构建、签名、发布、安装与验收见 [`../DeepSeek-Harness-APK开发文档.md`](../DeepSeek-Harness-APK开发文档.md)；Flutter 结构见 [`../flutter_ui/README.md`](../flutter_ui/README.md)。
 >
 > Debug 与 Release 共用同一个 applicationId 但签名不同，不能互相覆盖安装；不要用卸载来切换，否则会丢 Android Keystore 中的配对凭据。
 
@@ -25,7 +25,10 @@ DeepSeek Harness 的 Android 客户端。Flutter 是唯一前端（`FlutterMainA
 - 命令通道 `dev.dsh.mobile/bridge`，事件通道 `dev.dsh.mobile/state`；事件带 revision，状态整体替换。
 - Flutter 不接触 `credential`/`deviceKey`，只拿 `baseUrl`、`instanceId`、`deviceName` 等展示字段。
 - 已验证：会话列表、打开对话、历史/上下文/工具卡、发送并收到助手回复；Markdown（标题/强调/链接/代码块/任务列表/表格）在模拟器渲染；打开 Flutter 会话会启动 `StreamService`，回到列表会停止。
-- 会话核心（Flutter；Compose 实现冻结）：列表搜索（宿主正文检索，未开索引时显式报错）、长按/标题重命名、停止当前回合、输入区模型 seat（两级模型/推理档位选择）。模型目录在 0.2.3 宿主上经 `typertGateway` 的 `models.catalog` + `session/projections` 读取；目录异步到达时选择器跟随状态刷新，超时可强制重试。运行中发送用输入区的「排队 / 插话」分段（宿主 `queue`/`steer`；`auto` 在运行中实际也是排队）。
+- 会话核心（Flutter；Compose 实现冻结）：列表搜索（宿主正文检索，未开索引时显式报错）、长按/标题重命名、停止当前回合、输入区模型 seat（两级模型/推理档位选择）、会话模式选择（空白首页与未开始会话可切换；发送首条消息后锁定；非管理员只读）。
+- 插件页（Flutter，0.4.0）：按网关 / 官方插件 / 自己安装的插件分组，默认折叠可展开；插件包开关需管理员二次确认并调用 `setPluginBundleEnabled`；受保护/只读条目锁定；旧宿主无分组时平铺回退。
+- 设置与抽屉（Flutter，0.4.0）：设置主页面收敛为「连接与线路 / 外观 / 已配对设备 / 关于」入口，线路/P2P/Tailnet/自动选路进入连接子页；左抽屉主机卡显示信号格、连接模式与延迟（`ConnectionSummary` 由 `SessionRepository` 派生，打开抽屉触发节流探测）。
+- 会话模式与插件桥字段：`agentPresets`、`conversation.agentPreset/blank/selectingMode/modeError`、`connection`、`plugins[].protected`、`pluginGroups`；设备密钥与凭据仍不跨桥。模型目录在 0.2.3 宿主上经 `typertGateway` 的 `models.catalog` + `session/projections` 读取；目录异步到达时选择器跟随状态刷新，超时可强制重试。运行中发送用输入区的「排队 / 插话」分段（宿主 `queue`/`steer`；`auto` 在运行中实际也是排队）。
 - 对话结构（Flutter v4）：连续助手文本/工具/上下文归入 `DshTurn`（已去掉左侧竖轨）；消息流去掉助手头像与日期分隔；工具卡按 `meta.kind` 分型（terminal 命令/失败行、diff 增删底色、search `path:line`、read 路径头、web 域名摘要、image 占位），头部收敛为单行标题与紧凑状态行。
 - Flutter 视觉：`lib/glass.dart` 提供 G1 真玻璃（顶栏/输入栏/弹层/回到底部）、G2 磨砂卡（会话/工具/审批/提问/用户气泡/设置行）、G3 实心（代码/终端）；`DshBackdrop` 只铺一次静态环境光。设置→外观可切换「全玻璃 / 仅悬浮层 / 关闭」，选择存 `UiPrefs.glass_strength` 并在 `ready()` 读回；测试与 golden 用 `DshGlassPolicy.debugDisable` 走实心。
 - 工具卡：v4 头部只保留标题、状态文字与摘要/路径；展开看完整输出、格式化参数与截断标记；运行/完成状态用矢量进度弧与勾选绘制。
@@ -101,7 +104,7 @@ Flutter 自身检查和测试：
 ```sh
 cd /path/to/dsh-mobile/flutter_ui
 flutter analyze
-flutter test            # 167/167：模型两级选择器/插件页/排队插话/bridge/Markdown/待办卡/配对页/设置/线路/自动选路/会话搜索改名/置顶归档恢复/计划与待办/断线缺口修复/TalkBack 语义/工作区与附件/多电脑/统计终端 Git/玻璃三档/回合轨与工具分型/流式 Markdown 节流/本地搜索与吸顶分区/入场动效/关于与许可证/v4 空白对话页/左抽屉会话列表/会话工具 Sheet/插件浮窗/矢量动效/输入区两行卡与用量单行页脚/启动页/390dp+320dp 与 2x 布局/12 张 golden
+flutter test            # 181/181：模型两级选择器/插件页/排队插话/bridge/Markdown/待办卡/配对页/设置/线路/自动选路/会话搜索改名/置顶归档恢复/计划与待办/断线缺口修复/TalkBack 语义/工作区与附件/多电脑/统计终端 Git/玻璃三档/回合轨与工具分型/流式 Markdown 节流/本地搜索与吸顶分区/入场动效/关于与许可证/v4 空白对话页/左抽屉会话列表/会话工具 Sheet/插件浮窗/矢量动效/输入区两行卡与用量单行页脚/启动页/390dp+320dp 与 2x 布局/会话模式/插件分组/设置子页/抽屉信号/12 张 golden
 # 视觉改动后重新生成：flutter test --update-goldens test/golden_test.dart
 ```
 

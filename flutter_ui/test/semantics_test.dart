@@ -59,6 +59,8 @@ void main() {
         _app(SettingsScreen(bridge: DshBridge(), state: _state())),
       );
       await tester.pump();
+      await tester.tap(find.text('连接与线路'));
+      await tester.pumpAndSettle();
 
       final data = tester
           .getSemantics(find.text('P2P 线路（WebRTC）'))

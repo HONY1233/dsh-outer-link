@@ -30,8 +30,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    // Pushed routes are built from a snapshot; keep listening so device,
-    // probe, and transport updates land while this screen is open.
     _subscription = widget.bridge.states.listen((map) {
       if (!mounted) return;
       setState(() => _state = DshAppState.fromMap(map));
@@ -56,7 +54,551 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _revoke(DshDevice device) async {
+  void _push(Widget page) {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => page));
+  }
+
+  String _connectionSubtitle() {
+    final connection = _state.connection;
+    if (!connection.connected) return '未连接 · 管理线路与连接方式';
+    final latency = connection.latencyMs == null
+        ? ''
+        : ' · ${connection.latencyMs}ms';
+    return '${connection.label}$latency';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = _state;
+    final credentials = state.credentials;
+    final deviceCount = state.devices.length;
+    return DshBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: DshGlassAppBar(title: const Text('设置')),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          children: [
+            _HostCard(
+              hostLabel: credentials?.hostLabel ?? '—',
+              baseUrl: credentials?.baseUrl ?? '',
+              scope: state.myScope,
+            ),
+            const SizedBox(height: 18),
+            const SectionLabel('连接'),
+            const SizedBox(height: 8),
+            _SettingsEntry(
+              icon: Icons.wifi_tethering_outlined,
+              title: '连接与线路',
+              subtitle: _connectionSubtitle(),
+              onTap: () => _push(
+                ConnectionSettingsScreen(
+                  bridge: widget.bridge,
+                  state: state,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            const SectionLabel('应用'),
+            const SizedBox(height: 8),
+            ValueListenableBuilder<DshGlassStrength>(
+              valueListenable: dshGlassStrength,
+              builder: (context, strength, _) => _SettingsEntry(
+                icon: Icons.blur_on_outlined,
+                title: '外观',
+                subtitle: '玻璃强度 · ${strength.label}',
+                onTap: () => _push(
+                  AppearanceSettingsScreen(
+                    bridge: widget.bridge,
+                    state: state,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            _SettingsEntry(
+              icon: Icons.devices_outlined,
+              title: '已配对设备',
+              subtitle: deviceCount > 0
+                  ? '$deviceCount 台设备 · ${scopeLabel(state.myScope)}'
+                  : scopeLabel(state.myScope),
+              onTap: () => _push(
+                DevicesSettingsScreen(
+                  bridge: widget.bridge,
+                  state: state,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            ValueListenableBuilder<String>(
+              valueListenable: dshAppVersion,
+              builder: (context, version, _) => _SettingsEntry(
+                icon: Icons.info_outline,
+                title: '关于',
+                subtitle: version.isEmpty ? '版本与开源信息' : '版本 $version',
+                onTap: () => _push(
+                  AboutSettingsScreen(bridge: widget.bridge),
+                ),
+              ),
+            ),
+            const SizedBox(height: 28),
+            OutlinedButton(
+              onPressed: _unpair,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: DshColors.danger,
+                side: BorderSide(
+                  color: DshColors.danger.withValues(alpha: 0.5),
+                ),
+              ),
+              child: const Text('删除这台电脑的配对'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Keeps a pushed settings subpage bound to live bridge state.
+class _BridgeStateBuilder extends StatefulWidget {
+  const _BridgeStateBuilder({
+    required this.bridge,
+    required this.initial,
+    required this.builder,
+  });
+
+  final DshBridge bridge;
+  final DshAppState initial;
+  final Widget Function(BuildContext context, DshAppState state) builder;
+
+  @override
+  State<_BridgeStateBuilder> createState() => _BridgeStateBuilderState();
+}
+
+class _BridgeStateBuilderState extends State<_BridgeStateBuilder> {
+  late DshAppState _state = widget.initial;
+  StreamSubscription<Map<String, dynamic>>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = widget.bridge.states.listen((map) {
+      if (!mounted) return;
+      setState(() => _state = DshAppState.fromMap(map));
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _state);
+}
+
+class _SettingsEntry extends StatelessWidget {
+  const _SettingsEntry({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: DshGlass(
+          radius: 14,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: DshColors.primary.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(icon, size: 18, color: DshColors.primary),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: DshColors.textMuted,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.chevron_right,
+                size: 20,
+                color: DshColors.textMuted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsSubpageScaffold extends StatelessWidget {
+  const _SettingsSubpageScaffold({
+    required this.title,
+    required this.bridge,
+    required this.initial,
+    required this.body,
+  });
+
+  final String title;
+  final DshBridge bridge;
+  final DshAppState initial;
+  final Widget Function(BuildContext context, DshAppState state) body;
+
+  @override
+  Widget build(BuildContext context) {
+    return DshBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: DshGlassAppBar(
+          leading: IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            tooltip: '返回',
+            icon: const Icon(Icons.arrow_back),
+          ),
+          title: Text(title),
+        ),
+        body: _BridgeStateBuilder(
+          bridge: bridge,
+          initial: initial,
+          builder: body,
+        ),
+      ),
+    );
+  }
+}
+
+/// All connection controls live on one page so the settings root stays short.
+class ConnectionSettingsScreen extends StatelessWidget {
+  const ConnectionSettingsScreen({
+    super.key,
+    required this.bridge,
+    required this.state,
+  });
+
+  final DshBridge bridge;
+  final DshAppState state;
+
+  Future<void> _selectTransport(BuildContext context, String url) async {
+    try {
+      await bridge.selectTransport(url);
+    } catch (error) {
+      if (context.mounted) showBridgeError(context, error);
+    }
+  }
+
+  Future<void> _addTransport(BuildContext context) async {
+    final line = await showDshDialog<_NewLine>(
+      context: context,
+      builder: (_) => const _AddTransportDialog(),
+    );
+    if (line == null || line.url.isEmpty || !context.mounted) return;
+    try {
+      await bridge.addLine(line.url, name: line.name);
+    } catch (error) {
+      if (context.mounted) showBridgeError(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsSubpageScaffold(
+      title: '连接与线路',
+      bridge: bridge,
+      initial: state,
+      body: (context, state) {
+        final credentials = state.credentials;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          children: [
+            DshGlass(
+              radius: 14,
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.wifi_tethering_outlined,
+                    size: 20,
+                    color: DshColors.primary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '当前连接',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          state.connection.connected
+                              ? '${state.connection.label}${state.connection.latencyMs == null ? '' : ' · ${state.connection.latencyMs}ms'}'
+                              : '未连接',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    scopeLabel(state.myScope),
+                    style: const TextStyle(
+                      color: DshColors.textMuted,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const Expanded(child: SectionLabel('线路')),
+                TextButton.icon(
+                  onPressed: () => _addTransport(context),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('添加线路'),
+                ),
+                TextButton(
+                  onPressed: state.transportProbing
+                      ? null
+                      : bridge.probeTransports,
+                  child: state.transportProbing
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('探测'),
+                ),
+              ],
+            ),
+            if (state.transportError != null)
+              ErrorBanner(state.transportError),
+            for (final (index, transport) in state.transports.indexed)
+              _TransportTile(
+                transport: transport,
+                onSelect: transport.current
+                    ? null
+                    : () => _selectTransport(context, transport.url),
+                onMoveUp: transport.current || transport.readOnly || index <= 1
+                    ? null
+                    : () => bridge.moveTransport(transport.url, -1),
+                onMoveDown:
+                    transport.current ||
+                        transport.readOnly ||
+                        index >= state.transports.length - 1
+                    ? null
+                    : () => bridge.moveTransport(transport.url, 1),
+                onRemove: transport.current || transport.readOnly
+                    ? null
+                    : () => bridge.removeTransport(transport.url),
+              ),
+            const SizedBox(height: 12),
+            const SectionLabel('连接'),
+            const SizedBox(height: 6),
+            _SwitchRow(
+              title: 'P2P 线路（WebRTC）',
+              subtitle: 'v2 请求经 DataChannel 直达宿主；需保持通道在线。',
+              value: credentials?.tunnelEnabled ?? false,
+              onChanged: state.p2pLine.starting
+                  ? null
+                  : (enabled) => bridge.setP2pTunnel(enabled),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                _lineLabel(state.p2pLine, credentials?.tunnelEnabled ?? false),
+                style: const TextStyle(
+                  color: DshColors.textMuted,
+                  fontSize: 11,
+                ),
+              ),
+            ),
+            if (state.p2pLine.error != null)
+              ErrorBanner(state.p2pLine.error),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SectionLabel('P2P 通道'),
+                      const SizedBox(height: 3),
+                      Text(
+                        _p2pLabel(state.p2p),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: state.p2p.probing ? null : bridge.probeP2p,
+                  child: state.p2p.probing
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(state.p2p.connected ? '重测' : '测试通道'),
+                ),
+              ],
+            ),
+            if (state.p2p.error != null) ErrorBanner(state.p2p.error),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _tunnelLabel(state.p2pTunnel),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                TextButton(
+                  onPressed: state.p2pTunnel.probing
+                      ? null
+                      : bridge.testP2pTunnel,
+                  child: state.p2pTunnel.probing
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('测试隧道'),
+                ),
+              ],
+            ),
+            if (state.p2pTunnel.error != null)
+              ErrorBanner(state.p2pTunnel.error),
+            const SizedBox(height: 12),
+            _SwitchRow(
+              title: '内嵌 Tailnet',
+              subtitle: '仅 tailnet 地址走它，不接管整机 VPN。',
+              value: credentials?.tailnetEnabled ?? false,
+              onChanged: credentials == null
+                  ? null
+                  : (enabled) => bridge.setTailnetEnabled(enabled),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                _tailnetLabel(state.tailnet),
+                style: const TextStyle(
+                  color: DshColors.textMuted,
+                  fontSize: 11,
+                ),
+              ),
+            ),
+            if (state.tailnet.waitingForLogin)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: bridge.openTailnetLogin,
+                  icon: const Icon(Icons.open_in_new, size: 16),
+                  label: const Text('打开 Tailscale 登录页'),
+                ),
+              ),
+            if (state.tailnet.error.isNotEmpty)
+              ErrorBanner(state.tailnet.error),
+            _SwitchRow(
+              title: '自动选路',
+              subtitle: '启动、回前台或换网时探测并切到可用线路；手动选择会关闭。',
+              value: credentials?.autoTransport ?? true,
+              onChanged: credentials?.tunnelEnabled == true
+                  ? null
+                  : (enabled) => bridge.setAutoTransport(enabled),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class AppearanceSettingsScreen extends StatelessWidget {
+  const AppearanceSettingsScreen({
+    super.key,
+    required this.bridge,
+    required this.state,
+  });
+
+  final DshBridge bridge;
+  final DshAppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsSubpageScaffold(
+      title: '外观',
+      bridge: bridge,
+      initial: state,
+      body: (context, _) => ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        children: [
+          const SectionLabel('玻璃强度'),
+          const SizedBox(height: 8),
+          _GlassStrengthRow(bridge: bridge),
+        ],
+      ),
+    );
+  }
+}
+
+class DevicesSettingsScreen extends StatelessWidget {
+  const DevicesSettingsScreen({
+    super.key,
+    required this.bridge,
+    required this.state,
+  });
+
+  final DshBridge bridge;
+  final DshAppState state;
+
+  Future<void> _revoke(BuildContext context, DshDevice device) async {
     final confirmed = await showDshDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -77,15 +619,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !context.mounted) return;
     try {
-      await widget.bridge.revokeDevice(device.deviceId);
+      await bridge.revokeDevice(device.deviceId);
     } catch (error) {
-      if (mounted) showBridgeError(context, error);
+      if (context.mounted) showBridgeError(context, error);
     }
   }
 
-  Future<void> _pickScope(DshDevice device) async {
+  Future<void> _pickScope(BuildContext context, DshDevice device) async {
     const options = [
       ('viewer', '只读', '查看会话与消息，不能发送、中断或作答'),
       ('operator', '操作员', '可发送消息、中断回合、审批与作答'),
@@ -113,54 +655,97 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
-    if (picked == null || picked == device.scope || !mounted) return;
+    if (picked == null || picked == device.scope || !context.mounted) return;
     try {
-      await widget.bridge.setScope(device.deviceId, picked);
+      await bridge.setScope(device.deviceId, picked);
     } catch (error) {
-      if (mounted) showBridgeError(context, error);
+      if (context.mounted) showBridgeError(context, error);
     }
   }
 
-  Future<void> _selectTransport(String url) async {
-    try {
-      await widget.bridge.selectTransport(url);
-    } catch (error) {
-      if (mounted) showBridgeError(context, error);
-    }
-  }
-
-  Future<void> _rename(DshDevice device) async {
+  Future<void> _rename(BuildContext context, DshDevice device) async {
     final name = await showDshDialog<String>(
       context: context,
       builder: (_) => _RenameDeviceDialog(
         initialName: device.name.trim().isEmpty ? '未命名设备' : device.name,
       ),
     );
-    if (name == null || name.trim().isEmpty || !mounted) return;
+    if (name == null || name.trim().isEmpty || !context.mounted) return;
     try {
-      await widget.bridge.renameDevice(device.deviceId, name.trim());
+      await bridge.renameDevice(device.deviceId, name.trim());
     } catch (error) {
-      if (mounted) showBridgeError(context, error);
+      if (context.mounted) showBridgeError(context, error);
     }
   }
 
-  Future<void> _addTransport() async {
-    final line = await showDshDialog<_NewLine>(
-      context: context,
-      builder: (_) => const _AddTransportDialog(),
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsSubpageScaffold(
+      title: '已配对设备',
+      bridge: bridge,
+      initial: state,
+      body: (context, state) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (state.devices.isEmpty && !state.devicesLoading) {
+            bridge.loadDevices();
+          }
+        });
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          children: [
+            Row(
+              children: [
+                const Expanded(child: SectionLabel('设备')),
+                Text(
+                  scopeLabel(state.myScope),
+                  style: const TextStyle(
+                    color: DshColors.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ErrorBanner(state.devicesError, onRetry: bridge.loadDevices),
+            if (state.devicesLoading && state.devices.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else
+              ...state.devices.map(
+                (device) => _DeviceTile(
+                  device: device,
+                  onRename: () => _rename(context, device),
+                  onScope: state.myScope == 'admin' && !device.current
+                      ? () => _pickScope(context, device)
+                      : null,
+                  onRevoke: device.current
+                      ? null
+                      : () => _revoke(context, device),
+                ),
+              ),
+          ],
+        );
+      },
     );
-    if (line == null || line.url.isEmpty || !mounted) return;
-    try {
-      await widget.bridge.addLine(line.url, name: line.name);
-    } catch (error) {
-      if (mounted) showBridgeError(context, error);
-    }
   }
+}
 
-  Future<void> _showLegal(String title, String asset) async {
+class AboutSettingsScreen extends StatelessWidget {
+  const AboutSettingsScreen({super.key, required this.bridge});
+
+  final DshBridge bridge;
+
+  Future<void> _showLegal(
+    BuildContext context,
+    DshBridge bridge,
+    String title,
+    String asset,
+  ) async {
     try {
-      final text = await widget.bridge.legalDoc(asset);
-      if (!mounted) return;
+      final text = await bridge.legalDoc(asset);
+      if (!context.mounted) return;
       await showDshSheet<void>(
         context: context,
         isScrollControlled: true,
@@ -209,262 +794,59 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       );
     } catch (error) {
-      if (mounted) showBridgeError(context, error);
+      if (context.mounted) showBridgeError(context, error);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = _state;
-    final credentials = state.credentials;
     return DshBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: DshGlassAppBar(title: const Text('设置')),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-          children: [
-            _HostCard(
-              hostLabel: credentials?.hostLabel ?? '—',
-              baseUrl: credentials?.baseUrl ?? '',
-              scope: state.myScope,
-            ),
-            const SizedBox(height: 16),
-            const SectionLabel('外观'),
-            const SizedBox(height: 6),
-            _GlassStrengthRow(bridge: widget.bridge),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                const Expanded(child: SectionLabel('线路')),
-                TextButton.icon(
-                  onPressed: _addTransport,
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text('添加线路'),
+        appBar: DshGlassAppBar(
+          leading: IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            tooltip: '返回',
+            icon: const Icon(Icons.arrow_back),
+          ),
+          title: const Text('关于'),
+        ),
+        body: Builder(
+          builder: (context) => ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+            children: [
+              ValueListenableBuilder<String>(
+                valueListenable: dshAppVersion,
+                builder: (context, version, _) => _AboutRow(
+                  title: '版本',
+                  value: version.isEmpty ? '—' : version,
                 ),
-                TextButton(
-                  onPressed: state.transportProbing
-                      ? null
-                      : widget.bridge.probeTransports,
-                  child: state.transportProbing
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('探测'),
-                ),
-              ],
-            ),
-            if (state.transportError != null) ErrorBanner(state.transportError),
-            for (final (index, transport) in state.transports.indexed)
-              _TransportTile(
-                transport: transport,
-                onSelect: transport.current
+              ),
+              const SizedBox(height: 8),
+              _AboutRow(
+                title: '源码地址',
+                value: _sourceUrl.isEmpty
+                    ? '发布构建时通过 DSH_SOURCE_URL 配置'
+                    : _sourceUrl,
+                onTap: _sourceUrl.isEmpty
                     ? null
-                    : () => _selectTransport(transport.url),
-                onMoveUp: transport.current || transport.readOnly || index <= 1
-                    ? null
-                    : () => widget.bridge.moveTransport(transport.url, -1),
-                onMoveDown:
-                    transport.current ||
-                        transport.readOnly ||
-                        index >= state.transports.length - 1
-                    ? null
-                    : () => widget.bridge.moveTransport(transport.url, 1),
-                onRemove: transport.current || transport.readOnly
-                    ? null
-                    : () => widget.bridge.removeTransport(transport.url),
+                    : () => bridge.openUrl(_sourceUrl),
               ),
-            const SizedBox(height: 12),
-            const SectionLabel('连接'),
-            const SizedBox(height: 6),
-            _SwitchRow(
-              title: 'P2P 线路（WebRTC）',
-              subtitle: 'v2 请求经 DataChannel 直达宿主；需保持通道在线。',
-              value: credentials?.tunnelEnabled ?? false,
-              onChanged: state.p2pLine.starting
-                  ? null
-                  : (enabled) => widget.bridge.setP2pTunnel(enabled),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                _lineLabel(state.p2pLine, credentials?.tunnelEnabled ?? false),
-                style: const TextStyle(
-                  color: DshColors.textMuted,
-                  fontSize: 11,
-                ),
+              const SizedBox(height: 8),
+              _AboutRow(
+                title: '开源许可证',
+                value: 'AGPL-3.0-only',
+                onTap: () => _showLegal(context, bridge, '开源许可证', 'LICENSE'),
               ),
-            ),
-            if (state.p2pLine.error != null) ErrorBanner(state.p2pLine.error),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SectionLabel('P2P 通道'),
-                      const SizedBox(height: 3),
-                      Text(
-                        _p2pLabel(state.p2p),
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    ],
-                  ),
-                ),
-                TextButton(
-                  onPressed: state.p2p.probing ? null : widget.bridge.probeP2p,
-                  child: state.p2p.probing
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(state.p2p.connected ? '重测' : '测试通道'),
-                ),
-              ],
-            ),
-            if (state.p2p.error != null) ErrorBanner(state.p2p.error),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _tunnelLabel(state.p2pTunnel),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-                TextButton(
-                  onPressed: state.p2pTunnel.probing
-                      ? null
-                      : widget.bridge.testP2pTunnel,
-                  child: state.p2pTunnel.probing
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('测试隧道'),
-                ),
-              ],
-            ),
-            if (state.p2pTunnel.error != null)
-              ErrorBanner(state.p2pTunnel.error),
-            const SizedBox(height: 12),
-            _SwitchRow(
-              title: '内嵌 Tailnet',
-              subtitle: '仅 tailnet 地址走它，不接管整机 VPN。',
-              value: credentials?.tailnetEnabled ?? false,
-              onChanged: credentials == null
-                  ? null
-                  : (enabled) => widget.bridge.setTailnetEnabled(enabled),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                _tailnetLabel(state.tailnet),
-                style: const TextStyle(
-                  color: DshColors.textMuted,
-                  fontSize: 11,
-                ),
+              const SizedBox(height: 8),
+              _AboutRow(
+                title: '第三方声明',
+                value: '依赖、参考项目与许可证',
+                onTap: () =>
+                    _showLegal(context, bridge, '第三方声明', 'THIRD_PARTY_NOTICES.md'),
               ),
-            ),
-            if (state.tailnet.waitingForLogin)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: widget.bridge.openTailnetLogin,
-                  icon: const Icon(Icons.open_in_new, size: 16),
-                  label: const Text('打开 Tailscale 登录页'),
-                ),
-              ),
-            if (state.tailnet.error.isNotEmpty)
-              ErrorBanner(state.tailnet.error),
-            _SwitchRow(
-              title: '自动选路',
-              subtitle: '启动、回前台或换网时探测并切到可用线路；手动选择会关闭。',
-              value: credentials?.autoTransport ?? true,
-              onChanged: credentials?.tunnelEnabled == true
-                  ? null
-                  : (enabled) => widget.bridge.setAutoTransport(enabled),
-            ),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                const Expanded(child: SectionLabel('已配对设备')),
-                Text(
-                  scopeLabel(state.myScope),
-                  style: const TextStyle(
-                    color: DshColors.textMuted,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            ErrorBanner(state.devicesError, onRetry: widget.bridge.loadDevices),
-            if (state.devicesLoading && state.devices.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else
-              ...state.devices.map(
-                (device) => _DeviceTile(
-                  device: device,
-                  onRename: () => _rename(device),
-                  onScope: state.myScope == 'admin' && !device.current
-                      ? () => _pickScope(device)
-                      : null,
-                  onRevoke: device.current ? null : () => _revoke(device),
-                ),
-              ),
-            const SizedBox(height: 28),
-            const SectionLabel('关于'),
-            const SizedBox(height: 6),
-            ValueListenableBuilder<String>(
-              valueListenable: dshAppVersion,
-              builder: (context, version, _) => _AboutRow(
-                title: '版本',
-                value: version.isEmpty ? '—' : version,
-              ),
-            ),
-            const SizedBox(height: 8),
-            _AboutRow(
-              title: '源码地址',
-              value: _sourceUrl.isEmpty
-                  ? '发布构建时通过 DSH_SOURCE_URL 配置'
-                  : _sourceUrl,
-              onTap: _sourceUrl.isEmpty
-                  ? null
-                  : () => widget.bridge.openUrl(_sourceUrl),
-            ),
-            const SizedBox(height: 8),
-            _AboutRow(
-              title: '开源许可证',
-              value: 'AGPL-3.0-only',
-              onTap: () => _showLegal('开源许可证', 'LICENSE'),
-            ),
-            const SizedBox(height: 8),
-            _AboutRow(
-              title: '第三方声明',
-              value: '依赖、参考项目与许可证',
-              onTap: () => _showLegal('第三方声明', 'THIRD_PARTY_NOTICES.md'),
-            ),
-            const SizedBox(height: 28),
-            OutlinedButton(
-              onPressed: _unpair,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: DshColors.danger,
-                side: BorderSide(
-                  color: DshColors.danger.withValues(alpha: 0.5),
-                ),
-              ),
-              child: const Text('删除这台电脑的配对'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

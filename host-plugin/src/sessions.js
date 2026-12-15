@@ -17,6 +17,7 @@ import { pendingInteractions, subscribe } from './interactions.js'
 import { foldChunk, foldHistory, foldLiveEntry } from './project.js'
 import { sanitizeSearchQuery } from './model-catalog.js'
 import { readModels } from './models.js'
+import { selectAgentPreset } from './modes.js'
 import { scopeAllows } from './store.js'
 import { resolveWorkspaceFile } from './workspaces.js'
 import e2ee from './vendor/e2ee.cjs'
@@ -915,6 +916,33 @@ export function registerSessionRoutes(ctx, config) {
     const auth = authenticate(req, raw)
     if (!auth.ok) {
       sendError(res, auth.status, auth.code, auth.message)
+      return
+    }
+
+    const modeSegments = suffix.split('/')
+    if (modeSegments.length === 3 && modeSegments[1] !== '' && modeSegments[2] === 'mode') {
+      if (req.method !== 'POST') {
+        sendError(res, 405, 'invalid-argument', 'method not allowed', { headers: { Allow: 'POST' } })
+        return
+      }
+      if (!scopeAllows(auth.device, 'admin')) {
+        sendError(res, 403, 'scope-denied', '需要管理员设备才能切换会话模式')
+        return
+      }
+      try {
+        const targetSession = decodeURIComponent(modeSegments[1])
+        const body = await selectAgentPreset(ctx, controller, targetSession, auth.body?.agentPreset)
+        reply(req, res, auth, body, sendJson)
+      } catch (error) {
+        const status = Number.isInteger(error?.status) ? error.status : 503
+        sendError(
+          res,
+          status,
+          typeof error?.code === 'string' ? error.code : 'host-error',
+          error instanceof Error ? error.message : '切换会话模式失败',
+          error?.retryable === true ? { retryable: true } : {},
+        )
+      }
       return
     }
 

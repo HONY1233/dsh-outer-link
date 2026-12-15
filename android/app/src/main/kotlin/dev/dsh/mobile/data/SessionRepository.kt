@@ -1,6 +1,7 @@
 package dev.dsh.mobile.data
 
 import android.os.Build
+import dev.dsh.mobile.core.model.AgentPresetInfo
 import dev.dsh.mobile.core.model.ApprovalResolvedEvent
 import dev.dsh.mobile.core.model.ApprovalRequestedEvent
 import dev.dsh.mobile.core.model.AssistantChunkEvent
@@ -24,6 +25,7 @@ import dev.dsh.mobile.core.model.ModelSelection
 import dev.dsh.mobile.core.model.PendingInteraction
 import dev.dsh.mobile.core.model.PluginContentResponse
 import dev.dsh.mobile.core.model.PluginDeliverableFile
+import dev.dsh.mobile.core.model.PluginGroupInfo
 import dev.dsh.mobile.core.model.PluginInfo
 import dev.dsh.mobile.core.model.PromptContent
 import dev.dsh.mobile.core.model.QuestionAnswerItem
@@ -99,6 +101,12 @@ data class AppState(
     val myScope: String = "operator",
     val creatingSession: Boolean = false,
     val createSessionError: String? = null,
+    /** Host Agent preset roster ("modes") for blank sessions. */
+    val agentPresets: List<AgentPresetInfo> = emptyList(),
+    val agentPresetsLoading: Boolean = false,
+    val agentPresetsError: String? = null,
+    val agentPresetsUnavailable: Boolean = false,
+    val selectingAgentPreset: Boolean = false,
     /** Reachable origins for this host; `current` marks the active one. */
     val transports: List<TransportRow> = emptyList(),
     /** Lines the host publishes at runtime (Cloudflare); never persisted. */
@@ -126,6 +134,8 @@ data class AppState(
     val workspacesError: String? = null,
     /** Installed plugins reported by the host; loaded on demand. */
     val plugins: List<PluginInfo> = emptyList(),
+    /** Grouped plugin inventory (gateway / official / self-installed). */
+    val pluginGroups: List<PluginGroupInfo> = emptyList(),
     val pluginsLoading: Boolean = false,
     val pluginsError: String? = null,
     /** Host lacks the plugin manager service; show a compatibility state. */
@@ -142,7 +152,10 @@ data class AppState(
     val hosts: List<HostRow> = emptyList(),
     /** True while the pair screen is adding a host beside the current one. */
     val addingHost: Boolean = false,
-)
+) {
+    /** Derived signal/mode summary for the left drawer host card. */
+    val connection: ConnectionSummary get() = connectionSummary(this)
+}
 
 /** One paired host row for the switcher. */
 data class HostRow(
@@ -255,6 +268,100 @@ data class TransportRow(
     val readOnly: Boolean get() = source == "host"
 }
 
+/** Derived connection mode and signal for the drawer host card. */
+data class ConnectionSummary(
+    val mode: String = "offline",
+    val label: String = "未连接",
+    val signal: Int = 0,
+    val latencyMs: Long? = null,
+    val connected: Boolean = false,
+)
+
+/** Classify the active path and derive a 0..4 signal bar count. */
+internal fun connectionSummary(state: AppState): ConnectionSummary {
+    val credentials = state.credentials ?: return ConnectionSummary()
+    val current = state.transports.firstOrNull { it.current }
+    val session = state.session
+    val p2pActive = credentials.tunnelEnabled && state.p2pLine.active
+    val connected = when {
+        session != null -> session.connected
+        current != null && current.reachable == false -> false
+        else -> true
+    }
+    if (!connected) return ConnectionSummary()
+    val latency = when {
+        p2pActive -> state.p2p.latencyMs ?: state.p2pTunnel.healthMs ?: current?.latencyMs
+        else -> current?.latencyMs
+    }
+    val mode = when {
+        p2pActive -> "p2p"
+        credentials.tailnetEnabled && state.tailnet.running && isTailnetUrl(credentials.baseUrl) -> "tailnet"
+        isLoopbackUrl(credentials.baseUrl) -> "loopback"
+        isCloudflareLine(credentials.baseUrl, current) -> "cloudflare"
+        isLanUrl(credentials.baseUrl) -> "lan"
+        else -> "https"
+    }
+    val signal = when {
+        latency == null -> 3
+        latency <= 80 -> 4
+        latency <= 200 -> 3
+        latency <= 500 -> 2
+        else -> 1
+    }
+    val label = when (mode) {
+        "p2p" -> "P2P 直连"
+        "tailnet" -> "Tailnet"
+        "loopback" -> "本机转发"
+        "lan" -> "局域网"
+        "cloudflare" -> "Cloudflare"
+        else -> "公网 HTTPS"
+    }
+    return ConnectionSummary(
+        mode = mode,
+        label = label,
+        signal = signal,
+        latencyMs = latency,
+        connected = true,
+    )
+}
+
+internal fun isLoopbackUrl(url: String): Boolean {
+    val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase() ?: return false
+    return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
+}
+
+internal fun isTailnetUrl(url: String): Boolean {
+    val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return false
+    val bare = host.trim('[', ']')
+    if (bare.startsWith("fd7a:115c:a1e0:", ignoreCase = true)) return true
+    val parts = bare.split('.')
+    if (parts.size != 4) return false
+    val first = parts[0].toIntOrNull() ?: return false
+    val second = parts[1].toIntOrNull() ?: return false
+    return first == 100 && second in 64..127
+}
+
+private fun isCloudflareLine(url: String, current: TransportRow?): Boolean {
+    val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase().orEmpty()
+    if (host.endsWith(".trycloudflare.com")) return true
+    val name = current?.name?.lowercase().orEmpty()
+    return current?.source == "host" && (name.contains("cloudflare") || name.contains("tunnel"))
+}
+
+private fun isLanUrl(url: String): Boolean {
+    val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase() ?: return false
+    if (host.endsWith(".local")) return true
+    val bare = host.trim('[', ']')
+    if (bare.startsWith("fe80:") || bare.startsWith("fc") || bare.startsWith("fd")) return true
+    val parts = bare.split('.')
+    if (parts.size != 4) return false
+    val nums = parts.map { it.toIntOrNull() ?: return false }
+    return nums[0] == 10 ||
+        (nums[0] == 172 && nums[1] in 16..31) ||
+        (nums[0] == 192 && nums[1] == 168) ||
+        (nums[0] == 169 && nums[1] == 254)
+}
+
 data class ConversationState(
     val sessionId: String,
     val title: String,
@@ -287,6 +394,12 @@ data class ConversationState(
     val draftFiles: List<DraftFile> = emptyList(),
     val uploading: Boolean = false,
     val uploadError: String? = null,
+    /** Host Agent preset ("mode") recorded for this session, when known. */
+    val agentPreset: String? = null,
+    /** True until the first turn starts; the host only allows mode changes then. */
+    val blank: Boolean = false,
+    val selectingMode: Boolean = false,
+    val modeError: String? = null,
     /** Whole-log statistics and token usage; loaded when the sheet opens. */
     val stats: SessionStatsResponse? = null,
     val statsLoading: Boolean = false,
@@ -422,6 +535,7 @@ class SessionRepository(
     /** Root sessions to return to after opening a subagent child. */
     private val parentStack = ArrayDeque<SessionRow>()
     private val suppressTunnelClose = AtomicBoolean(false)
+    private var lastConnectionProbeAt = 0L
 
     init {
         p2p?.onTunnelClosed = {
@@ -1309,16 +1423,7 @@ class SessionRepository(
     }
 
     /** Tailscale hands out 100.64.0.0/10 and fd7a:115c:a1e0::/48 addresses. */
-    private fun isTailnetOrigin(url: String): Boolean {
-        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return false
-        val bare = host.trim('[', ']')
-        if (bare.startsWith("fd7a:115c:a1e0:", ignoreCase = true)) return true
-        val parts = bare.split('.')
-        if (parts.size != 4) return false
-        val first = parts[0].toIntOrNull() ?: return false
-        val second = parts[1].toIntOrNull() ?: return false
-        return first == 100 && second in 64..127
-    }
+    private fun isTailnetOrigin(url: String): Boolean = isTailnetUrl(url)
 
     private data class ProbeResult(
         val url: String,
@@ -1401,15 +1506,27 @@ class SessionRepository(
         }
     }
 
-    /** Admin-only on the host; creates in the host default directory and opens it. */
-    fun createSession(workspaceId: String? = null) {
+    /** Admin-only on the host; creates in the chosen workspace/mode and opens it. */
+    fun createSession(workspaceId: String? = null, agentPreset: String? = null) {
         if (_state.value.creatingSession) return
         val credentials = _state.value.credentials ?: return
+        val wantedPreset = agentPreset?.trim()?.takeIf { it.isNotEmpty() }
         scope.launch {
             _state.update { it.copy(creatingSession = true, createSessionError = null) }
             try {
-                val created = api.createSession(credentials, workspaceId = workspaceId)
-                val row = SessionRow(sessionId = created.sessionId, title = "未命名会话")
+                val created = api.createSession(
+                    credentials,
+                    workspaceId = workspaceId,
+                    agentPreset = wantedPreset,
+                )
+                val preset = created.agentPreset ?: wantedPreset
+                    ?: _state.value.agentPresets.firstOrNull { it.isDefault }?.id
+                val row = SessionRow(
+                    sessionId = created.sessionId,
+                    title = "未命名会话",
+                    blank = true,
+                    agentPreset = preset,
+                )
                 _state.update {
                     it.copy(
                         creatingSession = false,
@@ -1423,6 +1540,90 @@ class SessionRepository(
         }
     }
 
+    /** Read the host Agent preset roster; called when the mode sheet or blank home opens. */
+    fun loadAgentPresets(refresh: Boolean = false) {
+        val credentials = _state.value.credentials ?: return
+        val current = _state.value
+        if (current.agentPresetsLoading) return
+        if (!refresh && current.agentPresets.isNotEmpty()) return
+        scope.launch {
+            _state.update { it.copy(agentPresetsLoading = true, agentPresetsError = null) }
+            try {
+                val response = api.agentPresets(credentials)
+                _state.update {
+                    it.copy(
+                        agentPresets = response.items,
+                        agentPresetsUnavailable = response.unavailable,
+                        agentPresetsLoading = false,
+                        agentPresetsError = null,
+                    )
+                }
+            } catch (error: Exception) {
+                val unavailable = error is ApiException && (error.status == 404 || error.code == "not-found")
+                _state.update {
+                    it.copy(
+                        agentPresetsLoading = false,
+                        agentPresetsUnavailable = unavailable,
+                        agentPresetsError = if (unavailable) null else error.friendly(),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Switch the open blank session's mode; the host locks this after the first turn. */
+    fun selectSessionMode(agentPreset: String) {
+        val credentials = _state.value.credentials ?: return
+        val session = _state.value.session ?: return
+        val wanted = agentPreset.trim()
+        if (wanted.isEmpty() || session.selectingMode) return
+        if (!session.blank) {
+            updateSession(session.sessionId) { it.copy(modeError = "会话已开始，模式不可更改") }
+            return
+        }
+        scope.launch {
+            updateSession(session.sessionId) { it.copy(selectingMode = true, modeError = null) }
+            try {
+                val receipt = api.selectSessionMode(credentials, session.sessionId, wanted)
+                val committed = receipt.agentPreset.ifBlank { wanted }
+                _state.update { root ->
+                    root.copy(
+                        sessions = root.sessions.map { row ->
+                            if (row.sessionId == session.sessionId) row.copy(agentPreset = committed) else row
+                        },
+                        session = root.session?.let { open ->
+                            if (open.sessionId == session.sessionId) {
+                                open.copy(selectingMode = false, agentPreset = committed, modeError = null)
+                            } else {
+                                open
+                            }
+                        },
+                    )
+                }
+            } catch (error: Exception) {
+                val code = (error as? ApiException)?.code
+                val message = when (code) {
+                    "mode-locked" -> "会话已开始，模式不可更改"
+                    "mode-not-found" -> "所选模式不可用或不存在"
+                    "modes-unavailable" -> "当前宿主不支持会话模式"
+                    else -> error.friendly()
+                }
+                updateSession(session.sessionId) {
+                    it.copy(
+                        selectingMode = false,
+                        modeError = message,
+                        blank = if (code == "mode-locked") false else it.blank,
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearModeError() {
+        val session = _state.value.session ?: return
+        updateSession(session.sessionId) { it.copy(modeError = null) }
+    }
+
     fun openSession(row: SessionRow) {
         val credentials = _state.value.credentials ?: return
         parentStack.clear()
@@ -1430,7 +1631,14 @@ class SessionRepository(
         stopTerminal(_state.value.session)
         val title = row.title.ifBlank { "未命名会话" }
         _state.update {
-            it.copy(session = ConversationState(sessionId = row.sessionId, title = title))
+            it.copy(
+                session = ConversationState(
+                    sessionId = row.sessionId,
+                    title = title,
+                    agentPreset = row.agentPreset,
+                    blank = row.blank,
+                ),
+            )
         }
         openSessions?.save(credentials.deviceId, row.sessionId, title)
         streamJob = scope.launch {
@@ -1737,6 +1945,7 @@ class SessionRepository(
                 _state.update {
                     it.copy(
                         plugins = response.items,
+                        pluginGroups = response.groups,
                         pluginsUnavailable = response.unavailable,
                         pluginsLoading = false,
                     )
@@ -1764,12 +1973,57 @@ class SessionRepository(
                 _state.update {
                     it.copy(
                         plugins = response.items,
+                        pluginGroups = response.groups,
                         pluginsUnavailable = response.unavailable,
                         pluginTogglingId = null,
                     )
                 }
             } catch (error: Exception) {
                 _state.update { it.copy(pluginTogglingId = null, pluginsError = error.friendly()) }
+            }
+        }
+    }
+
+    /** Enable or disable one host plugin bundle (official optional or self-installed). */
+    fun setPluginBundleEnabled(groupId: String, enabled: Boolean) {
+        val credentials = _state.value.credentials ?: return
+        val trimmed = groupId.trim()
+        if (trimmed.isEmpty() || _state.value.pluginTogglingId != null) return
+        val lock = "bundle:$trimmed"
+        scope.launch {
+            _state.update { it.copy(pluginTogglingId = lock, pluginsError = null) }
+            try {
+                api.setPluginBundleEnabled(credentials, trimmed, enabled)
+                val response = api.plugins(credentials, refresh = true)
+                _state.update {
+                    it.copy(
+                        plugins = response.items,
+                        pluginGroups = response.groups,
+                        pluginsUnavailable = response.unavailable,
+                        pluginTogglingId = null,
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update { it.copy(pluginTogglingId = null, pluginsError = error.friendly()) }
+            }
+        }
+    }
+
+    /** Refresh the current-origin latency used by the drawer signal, throttled to 30s. */
+    fun refreshConnection() {
+        val credentials = _state.value.credentials ?: return
+        if (credentials.tunnelEnabled && _state.value.p2pLine.active) return
+        val now = System.currentTimeMillis()
+        if (now - lastConnectionProbeAt < 30_000L) return
+        lastConnectionProbeAt = now
+        val url = credentials.baseUrl
+        scope.launch {
+            val result = probe(url)
+            _state.update { current ->
+                if (current.credentials?.baseUrl != url) current
+                else current.copy(
+                    transports = applyProbes(current.transports, listOf(result)),
+                )
             }
         }
     }
@@ -2369,6 +2623,7 @@ class SessionRepository(
                 append("[文件] ").append(it.name)
             }
         }
+        val wasBlank = session.blank
         val optimistic = ChatMessage(
             id = "local-$clientMessageId",
             role = "user",
@@ -2387,6 +2642,8 @@ class SessionRepository(
                     draftFiles = emptyList(),
                     uploadError = null,
                     error = null,
+                    blank = false,
+                    modeError = null,
                 ),
                 attachmentImages = state.attachmentImages +
                     localRefs.mapIndexed { index, ref -> ref.attachmentId to images[index].data },
@@ -2409,6 +2666,7 @@ class SessionRepository(
                             draftImages = if (current.draftImages.isEmpty()) images else current.draftImages,
                             draftFiles = if (current.draftFiles.isEmpty()) files else current.draftFiles,
                             error = error.friendly(),
+                            blank = wasBlank,
                         ),
                         attachmentImages = state.attachmentImages - localRefs.map { it.attachmentId }.toSet(),
                     )
@@ -2576,6 +2834,7 @@ class SessionRepository(
                         draftReasoning = "",
                         connected = true,
                         error = null,
+                        blank = false,
                     )
                 }
             }

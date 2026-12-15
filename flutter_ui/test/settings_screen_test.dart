@@ -59,6 +59,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('已配对设备'));
+    await tester.pumpAndSettle();
 
     // Only the non-current device exposes the scope action; it may start
     // below the lazy list's build window.
@@ -108,6 +110,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('已配对设备'));
+    await tester.pumpAndSettle();
 
     expect(find.text('权限'), findsNothing);
   });
@@ -152,6 +156,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
 
     expect(find.text('当前 · 可达 · 12ms'), findsOneWidget);
     expect(find.text('不可达 · 连不上'), findsOneWidget);
@@ -194,6 +200,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('添加线路'));
     await tester.pumpAndSettle();
@@ -235,6 +243,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
 
     sink!.success({
       'type': 'state',
@@ -288,6 +298,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
 
     final autoSwitch = find.byType(Switch).last;
     await tester.ensureVisible(autoSwitch);
@@ -330,6 +342,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
 
     // The first fallback can move down; the second can move up.
     await tester.tap(find.byIcon(Icons.arrow_downward).first);
@@ -354,6 +368,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('已配对设备'));
+    await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(find.text('This phone'), 200);
     await tester.pumpAndSettle();
@@ -397,6 +413,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
 
     expect(find.text('已连接 · dsh · 9ms'), findsOneWidget);
     await tester.tap(find.text('重测'));
@@ -430,6 +448,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('测试隧道'), 200);
     await tester.pumpAndSettle();
 
@@ -464,6 +484,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
 
     expect(find.text('P2P 线路已启用 · http://127.0.0.1:40000'), findsOneWidget);
     await tester.tap(find.byType(Switch).first);
@@ -494,8 +516,8 @@ void main() {
     );
     await tester.pump();
 
-    await tester.scrollUntilVisible(find.text('关于'), 400);
-    await tester.pump();
+    await tester.tap(find.text('关于'));
+    await tester.pumpAndSettle();
     expect(find.text('0.1.0 (1)'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('开源许可证'), 300);
@@ -504,5 +526,66 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('AGPL-3.0-only test license'), findsOneWidget);
+  });
+
+  testWidgets('settings root converges routes into one connection entry', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return {'ok': true};
+    });
+
+    final map = <String, dynamic>{
+      'revision': 1,
+      'credentials': {
+        'baseUrl': 'http://127.0.0.1:3090',
+        'instanceId': 'dev4001',
+        'instanceName': 'WSL',
+        'deviceId': 'd1',
+      },
+      'myScope': 'admin',
+      'connection': {
+        'mode': 'p2p',
+        'label': 'P2P 直连',
+        'signal': 4,
+        'latencyMs': 22,
+        'connected': true,
+      },
+      'transports': [
+        {
+          'url': 'http://127.0.0.1:3090',
+          'current': true,
+          'reachable': true,
+          'latencyMs': 11,
+        },
+      ],
+    };
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDshTheme(),
+        home: SettingsScreen(
+          bridge: DshBridge(),
+          state: DshAppState.fromMap(map),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('连接与线路'), findsOneWidget);
+    expect(find.text('P2P 直连 · 22ms'), findsOneWidget);
+    expect(find.text('外观'), findsOneWidget);
+    expect(find.text('已配对设备'), findsOneWidget);
+    expect(find.text('关于'), findsOneWidget);
+    // Route cards and switches live in the subpage, keeping the root tidy.
+    expect(find.text('自动选择线路'), findsNothing);
+    expect(find.text('玻璃强度'), findsNothing);
+
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
+    expect(find.text('当前连接'), findsOneWidget);
+    expect(find.text('P2P 线路（WebRTC）'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('自动选路'), 200);
+    expect(find.text('自动选路'), findsOneWidget);
   });
 }

@@ -556,6 +556,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
           drawerEnableOpenDragGesture: false,
           drawerScrimColor: Colors.black.withValues(alpha: 0.38),
           onDrawerChanged: (open) {
+            if (open) widget.bridge.refreshConnection();
             if (open != _leftDrawerOpen) {
               setState(() => _leftDrawerOpen = open);
             }

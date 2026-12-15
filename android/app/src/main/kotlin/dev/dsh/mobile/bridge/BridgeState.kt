@@ -59,6 +59,26 @@ object BridgeState {
         "myScope" to state.myScope,
         "creatingSession" to state.creatingSession,
         "createSessionError" to state.createSessionError,
+        "agentPresets" to state.agentPresets.map { preset ->
+            linkedMapOf(
+                "id" to preset.id,
+                "name" to preset.name,
+                "description" to preset.description,
+                "isDefault" to preset.isDefault,
+                "available" to preset.available,
+            )
+        },
+        "agentPresetsLoading" to state.agentPresetsLoading,
+        "agentPresetsError" to state.agentPresetsError,
+        "agentPresetsUnavailable" to state.agentPresetsUnavailable,
+        "selectingAgentPreset" to state.selectingAgentPreset,
+        "connection" to linkedMapOf(
+            "mode" to state.connection.mode,
+            "label" to state.connection.label,
+            "signal" to state.connection.signal,
+            "latencyMs" to state.connection.latencyMs,
+            "connected" to state.connection.connected,
+        ),
         "devices" to state.devices.map { device ->
             linkedMapOf(
                 "deviceId" to device.deviceId,
@@ -202,15 +222,22 @@ object BridgeState {
         },
         "workspacesLoading" to state.workspacesLoading,
         "workspacesError" to state.workspacesError,
-        "plugins" to state.plugins.map { plugin ->
+        "plugins" to state.plugins.map(::plugin),
+        "pluginGroups" to state.pluginGroups.map { group ->
             linkedMapOf(
-                "id" to plugin.id,
-                "title" to plugin.title,
-                "description" to plugin.description,
-                "icon" to plugin.icon,
-                "enabled" to plugin.enabled,
-                "phase" to plugin.phase,
-                "readOnly" to plugin.readOnly,
+                "id" to group.id,
+                "title" to group.title,
+                "description" to group.description,
+                "kind" to group.kind,
+                "defaultExpanded" to group.defaultExpanded,
+                "bundle" to group.bundle?.let { bundle ->
+                    linkedMapOf(
+                        "enabled" to bundle.enabled,
+                        "toggleable" to bundle.toggleable,
+                        "protected" to bundle.protected,
+                    )
+                },
+                "items" to group.items.map(::plugin),
             )
         },
         "pluginsLoading" to state.pluginsLoading,
@@ -244,6 +271,17 @@ object BridgeState {
                 )
             },
         ),
+    )
+
+    private fun plugin(plugin: dev.dsh.mobile.core.model.PluginInfo): Map<String, Any?> = linkedMapOf(
+        "id" to plugin.id,
+        "title" to plugin.title,
+        "description" to plugin.description,
+        "icon" to plugin.icon,
+        "enabled" to plugin.enabled,
+        "phase" to plugin.phase,
+        "readOnly" to plugin.readOnly,
+        "protected" to plugin.protected,
     )
 
     private fun sessionRow(row: dev.dsh.mobile.core.model.SessionRow): Map<String, Any?> = linkedMapOf(
@@ -330,6 +368,10 @@ object BridgeState {
         },
         "uploading" to state.uploading,
         "uploadError" to state.uploadError,
+        "agentPreset" to state.agentPreset,
+        "blank" to state.blank,
+        "selectingMode" to state.selectingMode,
+        "modeError" to state.modeError,
         "stats" to state.stats?.let { stats ->
             linkedMapOf(
                 "sessionId" to stats.sessionId,

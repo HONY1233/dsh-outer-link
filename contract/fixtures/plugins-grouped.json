@@ -1,0 +1,104 @@
+{
+  "ok": true,
+  "unavailable": false,
+  "items": [
+    {
+      "id": "entry-gw",
+      "title": "DeepSeek Harness 移动网关",
+      "description": "把手机接上这台电脑的 DeepSeek Harness：配对、会话、插件内容与文件。",
+      "enabled": true,
+      "phase": "active",
+      "readOnly": true,
+      "protected": true
+    },
+    {
+      "id": "entry-base",
+      "title": "核心工具",
+      "description": "",
+      "enabled": true,
+      "phase": "active",
+      "readOnly": false
+    }
+  ],
+  "groups": [
+    {
+      "id": "g_gateway",
+      "title": "移动网关",
+      "description": "手机连接依赖此插件，不可关闭",
+      "kind": "gateway",
+      "defaultExpanded": true,
+      "bundle": null,
+      "items": [
+        {
+          "id": "entry-gw",
+          "title": "DeepSeek Harness 移动网关",
+          "description": "把手机接上这台电脑的 DeepSeek Harness：配对、会话、插件内容与文件。",
+          "enabled": true,
+          "phase": "active",
+          "readOnly": true,
+          "protected": true
+        }
+      ]
+    },
+    {
+      "id": "g_core",
+      "title": "内置插件",
+      "description": "DeepSeek Harness 内置的基础插件",
+      "kind": "official",
+      "defaultExpanded": false,
+      "bundle": null,
+      "items": [
+        {
+          "id": "entry-base",
+          "title": "核心工具",
+          "description": "",
+          "enabled": true,
+          "phase": "active",
+          "readOnly": false
+        }
+      ]
+    },
+    {
+      "id": "g_b_0123456789ab",
+      "title": "语音输入",
+      "description": "把语音转成文字",
+      "kind": "official",
+      "defaultExpanded": false,
+      "bundle": {
+        "enabled": false,
+        "toggleable": true
+      },
+      "items": [
+        {
+          "id": "r_0123456789ab",
+          "title": "语音输入",
+          "description": "",
+          "enabled": false,
+          "phase": null,
+          "readOnly": true
+        }
+      ]
+    },
+    {
+      "id": "g_b_ba9876543210",
+      "title": "我的插件",
+      "description": "",
+      "kind": "installed",
+      "defaultExpanded": false,
+      "bundle": {
+        "enabled": true,
+        "toggleable": true
+      },
+      "items": [
+        {
+          "id": "entry-third",
+          "title": "我的插件",
+          "description": "",
+          "enabled": true,
+          "phase": "active",
+          "readOnly": false
+        }
+      ]
+    }
+  ]
+}

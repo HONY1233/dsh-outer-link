@@ -197,8 +197,21 @@ class DshBridge {
 
   Future<void> refreshSessions() => _invoke('refreshSessions');
 
-  Future<void> createSession({String? workspaceId}) =>
-      _invoke('createSession', {'workspaceId': ?workspaceId});
+  Future<void> createSession({String? workspaceId, String? agentPreset}) =>
+      _invoke('createSession', {
+        'workspaceId': ?workspaceId,
+        'agentPreset': ?agentPreset,
+      });
+
+  /// Load the host Agent preset roster for blank-session mode selection.
+  Future<void> loadAgentPresets({bool refresh = false}) =>
+      _invoke('loadAgentPresets', {'refresh': refresh});
+
+  /// Switch the open blank session's mode (host rejects after the first turn).
+  Future<void> selectSessionMode(String agentPreset) =>
+      _invoke('selectSessionMode', {'agentPreset': agentPreset});
+
+  Future<void> clearModeError() => _invoke('clearModeError');
 
   Future<void> refreshWorkspaces() => _invoke('refreshWorkspaces');
 
@@ -325,6 +338,13 @@ class DshBridge {
   /// Toggle one plugin on the paired computer (admin only on the host).
   Future<void> setPluginEnabled(String id, bool enabled) =>
       _invoke('setPluginEnabled', {'id': id, 'enabled': enabled});
+
+  /// Toggle one plugin bundle/group on the paired computer (admin only).
+  Future<void> setPluginBundleEnabled(String id, bool enabled) =>
+      _invoke('setPluginBundleEnabled', {'id': id, 'enabled': enabled});
+
+  /// Refresh current-origin latency used by the drawer signal (throttled).
+  Future<void> refreshConnection() => _invoke('refreshConnection');
 
   /// Right-drawer plugin content for the open session.
   Future<void> loadPluginContent({bool force = false}) =>

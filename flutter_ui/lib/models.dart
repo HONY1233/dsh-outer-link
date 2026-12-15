@@ -53,6 +53,7 @@ class DshSession {
     required this.lastSeq,
     this.pinned = false,
     this.archived = false,
+    this.agentPreset,
   });
 
   final String sessionId;
@@ -65,6 +66,7 @@ class DshSession {
   final int lastSeq;
   final bool pinned;
   final bool archived;
+  final String? agentPreset;
 
   String get displayTitle => title.trim().isEmpty ? '未命名会话' : title;
 
@@ -79,6 +81,34 @@ class DshSession {
     lastSeq: _int(map['lastSeq']),
     pinned: map['pinned'] as bool? ?? false,
     archived: map['archived'] as bool? ?? false,
+    agentPreset: map['agentPreset'] as String?,
+  );
+}
+
+/// One host Agent preset ("mode") selectable on a blank session.
+class DshAgentPreset {
+  const DshAgentPreset({
+    required this.id,
+    this.name = '',
+    this.description = '',
+    this.isDefault = false,
+    this.available = true,
+  });
+
+  final String id;
+  final String name;
+  final String description;
+  final bool isDefault;
+  final bool available;
+
+  String get displayName => name.trim().isEmpty ? id : name;
+
+  factory DshAgentPreset.fromMap(Map<dynamic, dynamic> map) => DshAgentPreset(
+    id: map['id'] as String? ?? '',
+    name: map['name'] as String? ?? '',
+    description: map['description'] as String? ?? '',
+    isDefault: map['isDefault'] as bool? ?? false,
+    available: map['available'] as bool? ?? true,
   );
 }
 
@@ -215,6 +245,10 @@ class DshConversation {
     this.draftFiles = const [],
     this.uploading = false,
     this.uploadError,
+    this.agentPreset,
+    this.blank = false,
+    this.selectingMode = false,
+    this.modeError,
     this.stats,
     this.statsLoading = false,
     this.statsError,
@@ -262,6 +296,10 @@ class DshConversation {
   final List<Map<String, dynamic>> draftFiles;
   final bool uploading;
   final String? uploadError;
+  final String? agentPreset;
+  final bool blank;
+  final bool selectingMode;
+  final String? modeError;
 
   /// Whole-log statistics and token usage; loaded when the sheet opens.
   final DshStatsResponse? stats;
@@ -323,6 +361,10 @@ class DshConversation {
     draftFiles: _maps(map['draftFiles']),
     uploading: map['uploading'] as bool? ?? false,
     uploadError: map['uploadError'] as String?,
+    agentPreset: map['agentPreset'] as String?,
+    blank: map['blank'] as bool? ?? false,
+    selectingMode: map['selectingMode'] as bool? ?? false,
+    modeError: map['modeError'] as String?,
     stats: map['stats'] == null
         ? null
         : DshStatsResponse.fromMap(map['stats'] as Map),
@@ -667,6 +709,32 @@ class DshTransport {
   );
 }
 
+/// Derived connection mode and signal for the left drawer host card.
+class DshConnectionSummary {
+  const DshConnectionSummary({
+    this.mode = 'offline',
+    this.label = '未连接',
+    this.signal = 0,
+    this.latencyMs,
+    this.connected = false,
+  });
+
+  final String mode;
+  final String label;
+  final int signal;
+  final int? latencyMs;
+  final bool connected;
+
+  factory DshConnectionSummary.fromMap(Map<dynamic, dynamic> map) =>
+      DshConnectionSummary(
+        mode: map['mode'] as String? ?? 'offline',
+        label: map['label'] as String? ?? '未连接',
+        signal: _int(map['signal']),
+        latencyMs: map['latencyMs'] == null ? null : _int(map['latencyMs']),
+        connected: map['connected'] as bool? ?? false,
+      );
+}
+
 class DshP2p {
   const DshP2p({
     required this.probing,
@@ -817,6 +885,63 @@ class DshPlugin {
     phase: map['phase'] as String?,
     readOnly: map['readOnly'] as bool? ?? false,
     protected: map['protected'] as bool? ?? false,
+  );
+}
+
+class DshPluginBundleState {
+  const DshPluginBundleState({
+    this.enabled = false,
+    this.toggleable = false,
+    this.protected = false,
+  });
+
+  final bool enabled;
+  final bool toggleable;
+  final bool protected;
+
+  bool get locked => !toggleable || protected;
+
+  factory DshPluginBundleState.fromMap(Map<dynamic, dynamic> map) =>
+      DshPluginBundleState(
+        enabled: map['enabled'] as bool? ?? false,
+        toggleable: map['toggleable'] as bool? ?? false,
+        protected: map['protected'] as bool? ?? false,
+      );
+}
+
+/// One grouped plugin category/bundle from the host inventory.
+class DshPluginGroup {
+  const DshPluginGroup({
+    required this.id,
+    this.title = '',
+    this.description = '',
+    this.kind = 'official',
+    this.defaultExpanded = false,
+    this.bundle,
+    this.items = const [],
+  });
+
+  final String id;
+  final String title;
+  final String description;
+  final String kind;
+  final bool defaultExpanded;
+  final DshPluginBundleState? bundle;
+  final List<DshPlugin> items;
+
+  int get activeCount => items.where((item) => item.enabled).length;
+  int get failedCount => items.where((item) => item.phase == 'failed').length;
+
+  factory DshPluginGroup.fromMap(Map<dynamic, dynamic> map) => DshPluginGroup(
+    id: map['id'] as String? ?? '',
+    title: map['title'] as String? ?? '',
+    description: map['description'] as String? ?? '',
+    kind: map['kind'] as String? ?? 'official',
+    defaultExpanded: map['defaultExpanded'] as bool? ?? false,
+    bundle: map['bundle'] == null
+        ? null
+        : DshPluginBundleState.fromMap(map['bundle'] as Map),
+    items: _list(map['items']).map(DshPlugin.fromMap).toList(),
   );
 }
 
@@ -1550,7 +1675,14 @@ class DshAppState {
     this.workspaces = const [],
     this.workspacesLoading = false,
     this.workspacesError,
+    this.agentPresets = const [],
+    this.agentPresetsLoading = false,
+    this.agentPresetsError,
+    this.agentPresetsUnavailable = false,
+    this.selectingAgentPreset = false,
+    this.connection = const DshConnectionSummary(),
     this.plugins = const [],
+    this.pluginGroups = const [],
     this.pluginsLoading = false,
     this.pluginsError,
     this.pluginsUnavailable = false,
@@ -1592,8 +1724,19 @@ class DshAppState {
   final bool workspacesLoading;
   final String? workspacesError;
 
+  /// Agent preset roster for blank-session mode selection.
+  final List<DshAgentPreset> agentPresets;
+  final bool agentPresetsLoading;
+  final String? agentPresetsError;
+  final bool agentPresetsUnavailable;
+  final bool selectingAgentPreset;
+
+  /// Derived connection mode/signal for the drawer host card.
+  final DshConnectionSummary connection;
+
   /// Installed plugins on the paired computer, display fields only.
   final List<DshPlugin> plugins;
+  final List<DshPluginGroup> pluginGroups;
   final bool pluginsLoading;
   final String? pluginsError;
   final bool pluginsUnavailable;
@@ -1638,6 +1781,14 @@ class DshAppState {
     myScope: map['myScope'] as String? ?? 'operator',
     creatingSession: map['creatingSession'] as bool? ?? false,
     createSessionError: map['createSessionError'] as String?,
+    agentPresets: _list(map['agentPresets']).map(DshAgentPreset.fromMap).toList(),
+    agentPresetsLoading: map['agentPresetsLoading'] as bool? ?? false,
+    agentPresetsError: map['agentPresetsError'] as String?,
+    agentPresetsUnavailable: map['agentPresetsUnavailable'] as bool? ?? false,
+    selectingAgentPreset: map['selectingAgentPreset'] as bool? ?? false,
+    connection: DshConnectionSummary.fromMap(
+      map['connection'] as Map? ?? const <String, dynamic>{},
+    ),
     devices: _list(map['devices']).map(DshDevice.fromMap).toList(),
     devicesLoading: map['devicesLoading'] as bool? ?? false,
     devicesError: map['devicesError'] as String?,
@@ -1666,6 +1817,7 @@ class DshAppState {
     workspacesLoading: map['workspacesLoading'] as bool? ?? false,
     workspacesError: map['workspacesError'] as String?,
     plugins: _list(map['plugins']).map(DshPlugin.fromMap).toList(),
+    pluginGroups: _list(map['pluginGroups']).map(DshPluginGroup.fromMap).toList(),
     pluginsLoading: map['pluginsLoading'] as bool? ?? false,
     pluginsError: map['pluginsError'] as String?,
     pluginsUnavailable: map['pluginsUnavailable'] as bool? ?? false,

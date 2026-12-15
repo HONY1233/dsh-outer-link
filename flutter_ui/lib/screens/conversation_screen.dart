@@ -58,6 +58,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   /// v4 blank home: first message creates the session, then sends once the
   /// native state exposes its conversation.
   String? _blankWorkspaceId;
+  String? _blankPresetId;
   bool _creatingFirst = false;
   String? _pendingFirstSend;
   Timer? _firstSendTimer;
@@ -77,7 +78,17 @@ class _ConversationScreenState extends State<ConversationScreen> {
       if (!mounted) return;
       setState(() => _images = {..._images, ...batch});
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshStats());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _refreshStats();
+      _ensurePresets();
+    });
+  }
+
+  void _ensurePresets({bool refresh = false}) {
+    final state = widget.state;
+    if (state.agentPresetsUnavailable || state.agentPresetsLoading) return;
+    if (!refresh && state.agentPresets.isNotEmpty) return;
+    widget.bridge.loadAgentPresets(refresh: refresh);
   }
 
   @override
@@ -96,6 +107,17 @@ class _ConversationScreenState extends State<ConversationScreen> {
       _statsRefresh?.cancel();
       _refreshStats();
       _floatOpen = false;
+    }
+    if (oldWidget.state.credentials?.deviceId !=
+        widget.state.credentials?.deviceId) {
+      _blankPresetId = null;
+      _ensurePresets();
+    }
+    if (widget.state.conversation?.modeError != null &&
+        oldWidget.state.conversation?.modeError !=
+            widget.state.conversation?.modeError) {
+      // Surface the host's mode-switch failure once; the banner in the
+      // conversation body also shows it until the next action.
     }
     if (after != null && before?.running == true && after.running == false) {
       _statsRefresh?.cancel();
@@ -199,7 +221,10 @@ class _ConversationScreenState extends State<ConversationScreen> {
       );
     });
     try {
-      await widget.bridge.createSession(workspaceId: _blankWorkspaceId);
+      await widget.bridge.createSession(
+        workspaceId: _blankWorkspaceId,
+        agentPreset: _effectiveBlankPresetId,
+      );
     } catch (error) {
       _firstSendTimer?.cancel();
       if (!mounted) return;
@@ -334,6 +359,103 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (trimmed.isNotEmpty) {
       await widget.bridge.renameSession(conversation.sessionId, trimmed);
     }
+  }
+
+  DshAgentPreset? get _defaultPreset {
+    for (final preset in widget.state.agentPresets) {
+      if (preset.isDefault) return preset;
+    }
+    for (final preset in widget.state.agentPresets) {
+      if (preset.available) return preset;
+    }
+    return widget.state.agentPresets.isEmpty
+        ? null
+        : widget.state.agentPresets.first;
+  }
+
+  String? get _effectiveBlankPresetId {
+    final chosen = _blankPresetId;
+    if (chosen != null) {
+      for (final preset in widget.state.agentPresets) {
+        if (preset.id == chosen) return preset.id;
+      }
+    }
+    return _defaultPreset?.id;
+  }
+
+  String? _presetName(String? id) {
+    if (id == null || id.isEmpty) return null;
+    for (final preset in widget.state.agentPresets) {
+      if (preset.id == id) return preset.displayName;
+    }
+    return id;
+  }
+
+  String? _modeLabelFor(DshConversation conversation) {
+    final state = widget.state;
+    if (state.agentPresetsUnavailable) return null;
+    final id = conversation.agentPreset ?? _defaultPreset?.id;
+    if (id == null) return null;
+    return _presetName(id) ?? id;
+  }
+
+  Future<void> _openModeSheet({
+    required String? selectedId,
+    required bool canSelect,
+    required String title,
+  }) async {
+    if (!widget.state.isAdmin) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('需要管理员设备才能切换会话模式')),
+      );
+      return;
+    }
+    if (!canSelect) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('会话已开始，模式不可更改')),
+      );
+      return;
+    }
+    _ensurePresets();
+    final picked = await showDshSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _ModeSheet(
+        bridge: widget.bridge,
+        initialState: widget.state,
+        selectedId: selectedId,
+        title: title,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final conversation = widget.state.conversation;
+    if (conversation == null) {
+      setState(() => _blankPresetId = picked);
+      return;
+    }
+    if (picked == conversation.agentPreset) return;
+    try {
+      await widget.bridge.selectSessionMode(picked);
+    } catch (error) {
+      if (mounted) showBridgeError(context, error);
+    }
+  }
+
+  Future<void> _openSessionModeSheet(DshConversation conversation) {
+    return _openModeSheet(
+      selectedId: conversation.agentPreset ?? _defaultPreset?.id,
+      canSelect: conversation.blank && !conversation.running,
+      title: '选择会话模式',
+    );
+  }
+
+  Future<void> _openBlankModeSheet() {
+    return _openModeSheet(
+      selectedId: _effectiveBlankPresetId,
+      canSelect: true,
+      title: '选择新会话模式',
+    );
   }
 
   Future<void> _openStats() async {
@@ -530,6 +652,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
           drawerEnableOpenDragGesture: false,
           drawerScrimColor: Colors.black.withValues(alpha: 0.38),
           onDrawerChanged: (open) {
+            if (open) widget.bridge.refreshConnection();
             if (open != _leftDrawerOpen) {
               setState(() => _leftDrawerOpen = open);
             }
@@ -619,6 +742,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                       child: ErrorBanner(conversation.modelsError),
+                    )
+                  else if (conversation.modeError != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: ErrorBanner(conversation.modeError),
                     ),
                   Expanded(
                     child: conversation.loading && conversation.items.isEmpty
@@ -677,6 +805,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
                       onModelTap: _openModelPicker,
                       modelsLoading: conversation.modelsLoading,
                       selectingModel: conversation.selectingModel,
+                      modeLabel: _modeLabelFor(conversation),
+                      modeLocked:
+                          !conversation.blank ||
+                          conversation.running ||
+                          !widget.state.isAdmin,
+                      modeBusy: conversation.selectingMode,
+                      onModeTap: () => _openSessionModeSheet(conversation),
                       sendMode: _sendMode,
                       onToggleSendMode: () => setState(
                         () =>
@@ -738,6 +873,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
           drawerEnableOpenDragGesture: false,
           drawerScrimColor: Colors.black.withValues(alpha: 0.38),
           onDrawerChanged: (open) {
+            if (open) widget.bridge.refreshConnection();
             if (open != _leftDrawerOpen) {
               setState(() => _leftDrawerOpen = open);
             }
@@ -801,50 +937,107 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: InkWell(
-                        onTap: _pickBlankWorkspace,
-                        borderRadius: BorderRadius.circular(12),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 7,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.folder_outlined,
-                                size: 15,
-                                color: DshColors.textMuted,
+                      child: Wrap(
+                        spacing: 2,
+                        runSpacing: 0,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          InkWell(
+                            onTap: _pickBlankWorkspace,
+                            borderRadius: BorderRadius.circular(12),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 7,
                               ),
-                              const SizedBox(width: 6),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 220,
-                                ),
-                                child: Text(
-                                  selected == null
-                                      ? '默认工作目录'
-                                      : (selected.title.isEmpty
-                                            ? selected.path
-                                            : selected.title),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.folder_outlined,
+                                    size: 15,
                                     color: DshColors.textMuted,
-                                    fontSize: 12,
                                   ),
+                                  const SizedBox(width: 6),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: MediaQuery.sizeOf(context).width < 360
+                                          ? 150
+                                          : 200,
+                                    ),
+                                    child: Text(
+                                      selected == null
+                                          ? '默认工作目录'
+                                          : (selected.title.isEmpty
+                                                ? selected.path
+                                                : selected.title),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: DshColors.textMuted,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  const Icon(
+                                    Icons.expand_more,
+                                    size: 16,
+                                    color: DshColors.textMuted,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (!widget.state.agentPresetsUnavailable &&
+                              widget.state.agentPresets.isNotEmpty)
+                            InkWell(
+                              onTap: _openBlankModeSheet,
+                              borderRadius: BorderRadius.circular(12),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 7,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      widget.state.isAdmin
+                                          ? Icons.auto_awesome_outlined
+                                          : Icons.lock_outline,
+                                      size: 15,
+                                      color: DshColors.textMuted,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 160,
+                                      ),
+                                      child: Text(
+                                        _presetName(_effectiveBlankPresetId) ??
+                                            '默认模式',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: DshColors.textMuted,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                    if (widget.state.isAdmin) ...[
+                                      const SizedBox(width: 2),
+                                      const Icon(
+                                        Icons.expand_more,
+                                        size: 16,
+                                        color: DshColors.textMuted,
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
-                              const SizedBox(width: 2),
-                              const Icon(
-                                Icons.expand_more,
-                                size: 16,
-                                color: DshColors.textMuted,
-                              ),
-                            ],
-                          ),
-                        ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -2737,6 +2930,10 @@ class _Composer extends StatelessWidget {
     this.onModelTap,
     this.modelsLoading = false,
     this.selectingModel = false,
+    this.modeLabel,
+    this.modeLocked = false,
+    this.modeBusy = false,
+    this.onModeTap,
     this.sendMode = 'queue',
     this.onToggleSendMode,
     this.onUsageTap,
@@ -2767,6 +2964,12 @@ class _Composer extends StatelessWidget {
   final VoidCallback? onModelTap;
   final bool modelsLoading;
   final bool selectingModel;
+
+  /// Current session mode label; hidden when the host has no preset roster.
+  final String? modeLabel;
+  final bool modeLocked;
+  final bool modeBusy;
+  final VoidCallback? onModeTap;
 
   /// `queue` or `steer`; only meaningful while a turn is running.
   final String sendMode;
@@ -2861,6 +3064,20 @@ class _Composer extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (modeLabel != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 0, 6, 0),
+                          child: Row(
+                            children: [
+                              _ComposerModeChip(
+                                label: modeLabel!,
+                                locked: modeLocked,
+                                busy: modeBusy,
+                                onTap: onModeTap,
+                              ),
+                            ],
+                          ),
+                        ),
                       TextField(
                         controller: controller,
                         minLines: 1,
@@ -3451,6 +3668,267 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 ),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Compact current-mode chip in the conversation composer. Locked sessions
+/// stay tappable only to explain why the host refuses the switch.
+class _ComposerModeChip extends StatelessWidget {
+  const _ComposerModeChip({
+    required this.label,
+    required this.locked,
+    required this.busy,
+    this.onTap,
+  });
+
+  final String label;
+  final bool locked;
+  final bool busy;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = !busy && onTap != null;
+    return MergeSemantics(
+      child: Semantics(
+        button: enabled,
+        label: locked
+            ? '会话模式：$label，已锁定'
+            : '会话模式：$label，点击切换',
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  locked ? Icons.lock_outline : Icons.auto_awesome_outlined,
+                  size: 13,
+                  color: DshColors.textMuted,
+                ),
+                const SizedBox(width: 4),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 150),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: DshColors.textMuted,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ),
+                if (busy)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 6),
+                    child: SizedBox(
+                      width: 11,
+                      height: 11,
+                      child: CircularProgressIndicator(strokeWidth: 1.5),
+                    ),
+                  )
+                else if (!locked && onTap != null) ...[
+                  const SizedBox(width: 1),
+                  const Icon(
+                    Icons.expand_more,
+                    size: 14,
+                    color: DshColors.textMuted,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Mode picker bound to live bridge state so a late roster still appears.
+class _ModeSheet extends StatefulWidget {
+  const _ModeSheet({
+    required this.bridge,
+    required this.initialState,
+    required this.selectedId,
+    required this.title,
+  });
+
+  final DshBridge bridge;
+  final DshAppState initialState;
+  final String? selectedId;
+  final String title;
+
+  @override
+  State<_ModeSheet> createState() => _ModeSheetState();
+}
+
+class _ModeSheetState extends State<_ModeSheet> {
+  late DshAppState _state = widget.initialState;
+  StreamSubscription<Map<String, dynamic>>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = widget.bridge.states.listen((raw) {
+      if (!mounted) return;
+      setState(() => _state = DshAppState.fromMap(raw));
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final presets = _state.agentPresets;
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.title,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '模式决定该会话可用的工具与能力，开始对话后不可更改。',
+                    style: TextStyle(
+                      color: DshColors.textMuted,
+                      fontSize: 11.5,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_state.agentPresetsError != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: ErrorBanner(
+                  _state.agentPresetsError,
+                  onRetry: () => widget.bridge.loadAgentPresets(refresh: true),
+                ),
+              ),
+            if (_state.agentPresetsUnavailable)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text(
+                  '当前宿主不支持会话模式选择。',
+                  style: TextStyle(color: DshColors.textMuted, fontSize: 12),
+                ),
+              )
+            else if (presets.isEmpty && _state.agentPresetsLoading)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (presets.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text(
+                  '宿主没有返回可用模式。',
+                  style: TextStyle(color: DshColors.textMuted, fontSize: 12),
+                ),
+              )
+            else
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+                  children: [
+                    for (final preset in presets)
+                      ListTile(
+                        enabled: preset.available,
+                        onTap: preset.available
+                            ? () => Navigator.pop(context, preset.id)
+                            : null,
+                        leading: Icon(
+                          preset.id == widget.selectedId
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                          size: 20,
+                          color: preset.available
+                              ? (preset.id == widget.selectedId
+                                    ? DshColors.primary
+                                    : DshColors.textMuted)
+                              : DshColors.textMuted.withValues(alpha: 0.5),
+                        ),
+                        title: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                preset.displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                  color: preset.available
+                                      ? DshColors.text
+                                      : DshColors.textMuted,
+                                ),
+                              ),
+                            ),
+                            if (preset.isDefault) ...[
+                              const SizedBox(width: 6),
+                              const DshStatusPill(
+                                label: '默认',
+                                color: DshColors.primary,
+                              ),
+                            ],
+                            if (!preset.available) ...[
+                              const SizedBox(width: 6),
+                              const Text(
+                                '暂不可用',
+                                style: TextStyle(
+                                  color: DshColors.textMuted,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        subtitle: preset.description.isEmpty
+                            ? null
+                            : Text(
+                                preset.description,
+                                style: TextStyle(
+                                  color: DshColors.textMuted.withValues(
+                                    alpha: preset.available ? 1 : 0.6,
+                                  ),
+                                  fontSize: 12,
+                                  height: 1.4,
+                                ),
+                              ),
+                      ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),

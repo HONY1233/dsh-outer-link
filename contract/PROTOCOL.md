@@ -222,7 +222,7 @@ App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍�
   "proto": 2,
   "contract": "2026-12-12",
   "minApp": 1,
-  "features": ["sessions","prompt","cancel","approvals","questions","tools","stream","create","rename","search","models","workspaces","files","attachments","stats","git","terminal","plugins","pluginContent"],
+  "features": ["sessions","prompt","cancel","approvals","questions","tools","stream","create","rename","search","models","workspaces","files","attachments","stats","git","terminal","plugins","pluginContent","agentPresets"],
   "limits": {"messagePage": 50, "attachmentBytes": 26214400, "eventBatch": 200},
   "host": {"instanceId":"a1b2c3d4","name":"书房主机","version":"0.2.3-alpha.4"},
   "bff": {"version":"2.0.0"}
@@ -294,8 +294,19 @@ shell/工作目录/环境由宿主决定，客户端只能给行列与行输入�
 手机必须隐藏入口；宿主不得自动推导回环地址或放宽 ingress。
 
 已落地（P2，插件）：`plugins`（需 **operator**，只返回带展示元数据的条目，脱敏并缓存 30 秒，
-`?refresh=1` 绕过缓存）、`plugins/{id}/enabled`（需 **admin**，立即在电脑端加载/卸载插件；
-受保护、宿主自身与只读条目返回 409）。
+`?refresh=1` 绕过缓存；响应保留扁平 `items`，并新增可选 `groups`：网关置顶 `kind: gateway`、
+官方基础条目汇总 `g_core`、官方可选/实验性 bundle 与 profile 安装的自装插件各一组，
+组 id 为稳定不透明哈希，不下发包名/模块路径；不含 `groups` 时客户端按 `items` 平铺回退）、
+`plugins/{id}/enabled`（需 **admin**，立即在电脑端加载/卸载插件；受保护、宿主自身与只读条目返回 409）、
+`plugins/bundles/{groupId}/enabled`（需 **admin**，开关官方可选或自装插件包；内置基础包、受保护与只读返回 409，
+未知 id 返回 404，宿主服务不可用返回 503）。
+
+已落地（P2，会话模式）：`agent-presets`（需 **viewer**，读取 Agent 预设清单，内置模式解析中文名称与说明，
+不可用预设只标 `available: false`，不下发诊断文本；宿主无预设服务返回 `unavailable: true`）、
+`sessions/{id}/mode`（需 **admin**，请求 `{agentPreset}`，仅允许第一回合前切换；会话已开始返回
+`409 mode-locked`，未知/不可用预设返回 `404 mode-not-found`，会话不存在返回 404，服务缺失返回
+`503 modes-unavailable`）。`POST /sessions` 已支持可选 `agentPreset`，列表/摘要行携带 `agentPreset` 与 `blank`。
+`capabilities.features` 新增 `agentPresets` 供客户端协商。
 
 仍保留：`queue`、`push`。
 

@@ -15,6 +15,7 @@ import { registerInteractionRoutes } from './interactions.js'
 import { registerPanelRoutes } from './panel.js'
 import { claimPairing } from './pairing.js'
 import { registerPluginRoutes } from './plugins.js'
+import { registerModeRoutes } from './modes.js'
 import { registerSessionRoutes, dropDeviceStreams } from './sessions.js'
 import { registerWorkspaceRoutes } from './workspaces.js'
 import { DeviceStore, SCOPES, scopeAllows } from './store.js'
@@ -294,5 +295,6 @@ export function registerRoutes(ctx, config, options = {}) {
   registerSessionRoutes(ctx, config)
   registerWorkspaceRoutes(ctx, config)
   registerPluginRoutes(ctx, config)
+  registerModeRoutes(ctx, config)
   registerInteractionRoutes(ctx, config)
 }

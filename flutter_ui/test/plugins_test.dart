@@ -9,12 +9,14 @@ import 'package:material_ui/material_ui.dart';
 Map<String, dynamic> _state({
   String scope = 'admin',
   List<Map<String, dynamic>> plugins = const [],
+  List<Map<String, dynamic>> pluginGroups = const [],
   bool unavailable = false,
   String? error,
 }) => {
   'revision': 1,
   'myScope': scope,
   'plugins': plugins,
+  'pluginGroups': pluginGroups,
   'pluginsUnavailable': unavailable,
   'pluginsError': ?error,
 };
@@ -173,5 +175,169 @@ void main() {
       calls.where((call) => call.method == 'loadPlugins').length,
       greaterThan(1),
     );
+  });
+
+  _groupTests(pump, () => calls);
+}
+Map<String, dynamic> _groupedState({String scope = 'admin', bool withInstalled = true}) => _state(
+  scope: scope,
+  pluginGroups: [
+    {
+      'id': 'g_gateway',
+      'title': '移动网关',
+      'kind': 'gateway',
+      'defaultExpanded': true,
+      'items': [
+        {
+          'id': 'entry-gw',
+          'title': 'DeepSeek Harness 移动网关',
+          'enabled': true,
+          'phase': 'active',
+          'readOnly': true,
+          'protected': true,
+        },
+      ],
+    },
+    {
+      'id': 'g_core',
+      'title': '内置插件',
+      'kind': 'official',
+      'defaultExpanded': false,
+      'items': [
+        {
+          'id': 'entry-core',
+          'title': '核心工具',
+          'description': '内置基础工具',
+          'enabled': true,
+          'phase': 'active',
+        },
+      ],
+    },
+    {
+      'id': 'g_voice',
+      'title': '语音输入',
+      'kind': 'official',
+      'defaultExpanded': false,
+      'bundle': {'enabled': false, 'toggleable': true},
+      'items': [
+        {
+          'id': 'r_voice',
+          'title': '语音输入',
+          'enabled': false,
+          'phase': null,
+          'readOnly': true,
+        },
+      ],
+    },
+    if (withInstalled)
+      {
+        'id': 'g_third',
+        'title': '我的插件',
+        'description': '自己安装的第三方插件',
+        'kind': 'installed',
+        'defaultExpanded': false,
+        'bundle': {'enabled': true, 'toggleable': true},
+        'items': [
+          {
+            'id': 'entry-third',
+            'title': '我的插件',
+            'enabled': true,
+            'phase': 'active',
+          },
+        ],
+      },
+  ],
+);
+
+void _groupTests(
+  Future<void> Function(WidgetTester tester, Map<String, dynamic> map) pump,
+  List<MethodCall> Function() getCalls,
+) {
+  testWidgets('groups official and self-installed plugins with collapsed rows', (
+    tester,
+  ) async {
+    await pump(tester, _groupedState());
+
+    expect(find.text('官方插件'), findsOneWidget);
+    expect(find.text('自己安装的插件'), findsOneWidget);
+    expect(find.text('DeepSeek Harness 移动网关'), findsOneWidget);
+    expect(find.text('内置插件'), findsOneWidget);
+    expect(find.text('语音输入'), findsOneWidget);
+    expect(find.text('我的插件'), findsOneWidget);
+    // Collapsed by default: component rows are not built yet.
+    expect(find.text('核心工具'), findsNothing);
+    expect(find.text('自己安装的第三方插件'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('plugin-group-toggle:g_core')));
+    await tester.pumpAndSettle();
+    expect(find.text('核心工具'), findsOneWidget);
+    expect(find.text('内置基础工具'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('plugin-group-toggle:g_third')));
+    await tester.pumpAndSettle();
+    expect(find.text('自己安装的第三方插件'), findsOneWidget);
+    expect(find.byKey(const ValueKey('plugin-switch:entry-third')), findsOneWidget);
+  });
+
+  testWidgets('bundle switch asks before enabling through the bundle endpoint', (
+    tester,
+  ) async {
+    await pump(tester, _groupedState());
+
+    final voiceSwitch = find.byKey(
+      const ValueKey('plugin-group-switch:g_voice'),
+    );
+    expect(tester.widget<Switch>(voiceSwitch).value, isFalse);
+
+    await tester.tap(voiceSwitch);
+    await tester.pumpAndSettle();
+    expect(find.text('启用插件包？'), findsOneWidget);
+    expect(find.textContaining('语音输入'), findsWidgets);
+
+    await tester.tap(find.text('启用'));
+    await tester.pumpAndSettle();
+
+    final toggle = getCalls().lastWhere(
+      (call) => call.method == 'setPluginBundleEnabled',
+    );
+    expect(toggle.arguments, {'id': 'g_voice', 'enabled': true});
+  });
+
+  testWidgets('cancelling bundle confirmation leaves the host alone', (
+    tester,
+  ) async {
+    await pump(tester, _groupedState());
+    await tester.tap(
+      find.byKey(const ValueKey('plugin-group-switch:g_third')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('关闭插件包？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(
+      getCalls().where((call) => call.method == 'setPluginBundleEnabled'),
+      isEmpty,
+    );
+  });
+
+  testWidgets('non-admin cannot toggle bundles or components', (tester) async {
+    await pump(tester, _groupedState(scope: 'operator'));
+    final switchFinder = find.byKey(
+      const ValueKey('plugin-group-switch:g_third'),
+    );
+    expect(tester.widget<Switch>(switchFinder).onChanged, isNull);
+    await tester.tap(find.byKey(const ValueKey('plugin-group-toggle:g_core')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Switch>(find.byKey(const ValueKey('plugin-switch:entry-core')))
+          .onChanged,
+      isNull,
+    );
+  });
+
+  testWidgets('no installed plugins shows an empty state', (tester) async {
+    await pump(tester, _groupedState(withInstalled: false));
+    expect(find.text('还没有自己安装的插件'), findsOneWidget);
   });
 }

@@ -21,6 +21,8 @@ FIXTURES = ROOT / "fixtures"
 RESPONSE_KEYS = {
     "sessions-list.json": {"ok", "items", "hasMore"},
     "messages-page.json": {"ok", "items", "hasMore", "lastSeq"},
+    "agent-presets.json": {"ok", "unavailable", "items"},
+    "plugins-grouped.json": {"ok", "unavailable", "items", "groups"},
 }
 
 

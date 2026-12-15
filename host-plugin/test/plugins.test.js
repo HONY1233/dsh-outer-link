@@ -140,7 +140,7 @@ function row(overrides = {}) {
   }
 }
 
-function managerDouble({ rows = [row()], set } = {}) {
+function managerDouble({ rows = [row()], set, bundles, setBundle } = {}) {
   return {
     async listPlugins() {
       return rows
@@ -148,6 +148,16 @@ function managerDouble({ rows = [row()], set } = {}) {
     async setPluginEnabled(id, enabled) {
       set?.(id, enabled)
     },
+    ...(bundles === undefined
+      ? {}
+      : {
+          async listBundles() {
+            return bundles
+          },
+          async setBundleEnabled(name, enabled) {
+            setBundle?.(name, enabled)
+          },
+        }),
   }
 }
 
@@ -220,6 +230,7 @@ test('missing plugin manager reports unavailable instead of failing', async () =
     ok: true,
     unavailable: true,
     items: [],
+    groups: [],
   })
 })
 
@@ -308,4 +319,143 @@ test('a third-party module merely containing the gateway name stays toggleable',
   )
   assert.equal(status, 200)
   assert.deepEqual(seen, [['entry-1', false]])
+})
+
+
+test('bundles group built-in, official and self-installed plugins', async () => {
+  const device = pairedDevice('operator')
+  const signature = signed(device, { method: 'GET', path: `${BASE}/plugins` })
+  const bundles = [
+    {
+      name: '@deepseek-ai/dsh-base',
+      official: false,
+      availability: 'installation',
+      enabled: true,
+      installed: false,
+      optional: false,
+      rows: [{ rowId: 'base-tool', moduleName: '@deepseek-ai/dsh-base', entryId: 'entry-base' }],
+    },
+    {
+      name: '@deepseek-ai/dsh-experimental-voice-input-bundle',
+      official: true,
+      availability: 'installation',
+      enabled: false,
+      installed: false,
+      optional: true,
+      meta: { title: { 'zh-CN': '语音输入' }, description: { 'zh-CN': '把语音转成文字' } },
+      rows: [{ rowId: 'voice', moduleName: '@deepseek-ai/dsh-voice', meta: { title: '语音输入' } }],
+    },
+    {
+      name: 'third-plugin',
+      official: false,
+      availability: 'profile',
+      enabled: true,
+      installed: true,
+      optional: false,
+      meta: { title: '我的插件' },
+      rows: [{ rowId: 'third', moduleName: 'third-plugin', entryId: 'entry-third' }],
+    },
+  ]
+  const rows = [
+    row({ entryId: 'entry-gw', moduleName: 'dsh-mobile-gateway', meta: undefined }),
+    row({ entryId: 'entry-base', moduleName: '@deepseek-ai/dsh-base', meta: { title: '核心工具' } }),
+    row({ entryId: 'entry-third', moduleName: 'third-plugin', meta: { title: '我的插件' } }),
+  ]
+  const { status, response } = await dispatch(managerDouble({ rows, bundles }), signature)
+  assert.equal(status, 200)
+  const body = openResponse(signature, 'GET', `${BASE}/plugins`, response)
+  assert.equal(body.items.length, 3)
+  assert.deepEqual(body.groups.map((group) => [group.id, group.title, group.kind]), [
+    ['g_gateway', '移动网关', 'gateway'],
+    ['g_core', '内置插件', 'official'],
+    [body.groups[2].id, '语音输入', 'official'],
+    [body.groups[3].id, '我的插件', 'installed'],
+  ])
+  assert.match(body.groups[2].id, /^g_b_[0-9a-f]{12}$/)
+  assert.deepEqual(body.groups[1].items.map((item) => item.id), ['entry-base'])
+  assert.equal(body.groups[2].bundle.enabled, false)
+  assert.equal(body.groups[2].bundle.toggleable, true)
+  assert.equal(body.groups[2].items.length, 1)
+  assert.equal(body.groups[2].items[0].readOnly, true)
+  assert.equal(body.groups[2].items[0].enabled, false)
+  assert.equal(body.groups[3].bundle.enabled, true)
+  assert.equal(body.groups[3].bundle.toggleable, true)
+  assert.equal(body.groups[3].items[0].id, 'entry-third')
+  assert.equal(JSON.stringify(body).includes('@deepseek-ai/dsh-experimental-voice-input-bundle'), false)
+  assert.equal(JSON.stringify(body).includes('third-plugin'), false)
+})
+
+test('admin toggles a bundle by its opaque group id', async () => {
+  const device = pairedDevice('admin')
+  const bundles = [{
+    name: '@deepseek-ai/dsh-experimental-voice-input-bundle',
+    official: true,
+    availability: 'installation',
+    enabled: true,
+    installed: false,
+    optional: true,
+    meta: { title: '语音输入' },
+    rows: [{ rowId: 'voice', moduleName: '@deepseek-ai/dsh-voice', entryId: 'entry-voice' }],
+  }]
+  const rows = [row({ entryId: 'entry-voice', moduleName: '@deepseek-ai/dsh-voice', meta: { title: '语音输入' } })]
+  const listing = signed(device, { method: 'GET', path: `${BASE}/plugins` })
+  const listingResult = await dispatch(managerDouble({ rows, bundles }), listing)
+  const body = openResponse(listing, 'GET', `${BASE}/plugins`, listingResult.response)
+  const groupId = body.groups.find((group) => group.kind === 'official').id
+
+  const seen = []
+  const toggle = signed(device, {
+    method: 'POST',
+    path: `${BASE}/plugins/bundles/${groupId}/enabled`,
+    body: { enabled: false },
+  })
+  const result = await dispatch(
+    managerDouble({ rows, bundles, setBundle: (name, enabled) => seen.push([name, enabled]) }),
+    toggle,
+  )
+  assert.equal(result.status, 200)
+  assert.deepEqual(openResponse(toggle, 'POST', `${BASE}/plugins/bundles/${groupId}/enabled`, result.response), {
+    ok: true,
+    enabled: false,
+  })
+  assert.deepEqual(seen, [['@deepseek-ai/dsh-experimental-voice-input-bundle', false]])
+})
+
+test('bundle toggle requires admin and rejects unknown or read-only bundles', async () => {
+  const bundles = [{
+    name: 'locked-plugin',
+    official: false,
+    availability: 'profile',
+    enabled: true,
+    installed: true,
+    readOnlyReason: 'management-required',
+    meta: { title: '受保护插件' },
+    rows: [{ rowId: 'one', moduleName: 'locked-plugin', entryId: 'entry-1' }],
+  }]
+  const rows = [row({ entryId: 'entry-1', moduleName: 'locked-plugin', meta: { title: '受保护插件' } })]
+  const listing = signed(pairedDevice('admin'), { method: 'GET', path: `${BASE}/plugins` })
+  const listingResult = await dispatch(managerDouble({ rows, bundles }), listing)
+  const body = openResponse(listing, 'GET', `${BASE}/plugins`, listingResult.response)
+  const groupId = body.groups.find((group) => group.kind === 'installed').id
+
+  const operator = signed(pairedDevice('operator'), {
+    method: 'POST',
+    path: `${BASE}/plugins/bundles/${groupId}/enabled`,
+    body: { enabled: false },
+  })
+  assert.equal((await dispatch(managerDouble({ rows, bundles }), operator)).status, 403)
+
+  const readOnly = signed(pairedDevice('admin'), {
+    method: 'POST',
+    path: `${BASE}/plugins/bundles/${groupId}/enabled`,
+    body: { enabled: false },
+  })
+  assert.equal((await dispatch(managerDouble({ rows, bundles }), readOnly)).status, 409)
+
+  const missing = signed(pairedDevice('admin'), {
+    method: 'POST',
+    path: `${BASE}/plugins/bundles/g_b_000000000000/enabled`,
+    body: { enabled: false },
+  })
+  assert.equal((await dispatch(managerDouble({ rows, bundles }), missing)).status, 404)
 })

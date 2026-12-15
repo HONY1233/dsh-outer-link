@@ -178,6 +178,48 @@ class DshStatusPill extends StatelessWidget {
   }
 }
 
+/// Four-bar signal indicator for the left drawer host card.
+class DshSignalBars extends StatelessWidget {
+  const DshSignalBars({super.key, required this.signal, this.size = 18});
+
+  /// 0..4 bars; values outside the range are clamped.
+  final int signal;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final level = signal.clamp(0, 4);
+    final tone = switch (level) {
+      0 => DshColors.textMuted.withValues(alpha: 0.45),
+      1 => DshColors.danger,
+      2 => DshColors.warning,
+      _ => DshColors.success,
+    };
+    final barWidth = (size - 3 * 2) / 4;
+    return SizedBox(
+      width: size,
+      height: size * 0.78,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          for (var i = 1; i <= 4; i++)
+            Container(
+              width: barWidth,
+              height: size * 0.78 * (0.32 + 0.68 * (i / 4)),
+              decoration: BoxDecoration(
+                color: i <= level
+                    ? tone
+                    : DshColors.outline.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(1.5),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class StatusDot extends StatelessWidget {
   const StatusDot({super.key, required this.online, this.label, this.color});
 

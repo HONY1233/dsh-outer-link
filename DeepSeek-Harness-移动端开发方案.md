@@ -1107,6 +1107,7 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 | v5.15 | 2026-12-14 | 工程质量：新增 `.github/workflows/ci.yml`（契约夹具、宿主 `npm test`、`flutter analyze/test`、Android 单测/lint，JDK 21 + `-PskipDependencyChecks=true`，release 签名不进 CI）；无障碍合并语义（设置开关行、插件开关卡、会话卡、抽屉项/主机卡、底部动作行），补 workspace 返回按钮 tooltip；200% 字体把发送模式 chip、配对按钮改为最小高度，分区头随字体缩放，统计值列可换行；新增 `semantics_test.dart`（4 例）并扩展 `layout_test.dart` 到插件内容/模型选择/审批提问/统计/终端；Flutter 146/146、宿主 114/114、11 张 golden |
 | v5.16 | 2026-12-14 | 发布 0.2.1：`versionCode 3` / `versionName 0.2.1`；release 61.6 MB（64,576,252 B）、仅 `arm64-v8a`、v2+v3 签名（证书 SHA-256 `9fe8eb77…`）、`zipalign -c 4` 通过、APK SHA-256 `d023d632…`；源码地址经 `DSH_SOURCE_URL` 注入；本机 AVD 只有 x86_64 镜像（arm64 release 报 `INSTALL_FAILED_NO_MATCHING_ABIS`），改用 debug x86_64 验证 0.2.1 安装/启动/配对页；置顶/归档/缺口修复沿用 0.2.0 同代码线的模拟器验收；Flutter 146/146、宿主 114/114 |
 | v5.17 | 2026-12-15 | 0.2.1 发布收尾：文档与代码/基线对齐（方案状态、端点表、里程碑、Backlog）；GitHub Release v0.2.1 创建并上传 `dsh-mobile-0.2.1-arm64-v8a.apk`，下载校验 SHA-256 一致；CI 首跑定位 android job 的 setup-android `tools` 包失败并在本地提交修复（预装 SDK + 显式安装 platform/build-tools/NDK/CMake、补 core:design 测试与 pub 镜像；待 `workflow` scope 授权推送复验）；arm64 真机验收如实标注未验证；仓库 gc/unreachable 清理；新增 §15 发布收尾记录与下一轮路线图 |
+| v5.18 | 2026-12-15 | 0.4.0 优化：会话模式（宿主 `/agent-presets`、`/sessions/{id}/mode`，`agentPresets` 能力与契约夹具；客户端空白页/未开始会话选择、锁定与只读）；插件页分组（网关/官方/自装，折叠展开、bundle 开关与受保护锁定、旧宿主平铺回退）；设置页收敛为入口 + 连接与线路/外观/设备/关于子页；左抽屉主机卡信号格与连接模式（`ConnectionSummary` 派生、节流刷新）；版本 `0.4.0 (6)`；宿主 139 测试、Flutter 181 测试 / 12 golden、Gradle 单测与 lint 通过 |
 
 ## 15. 0.2.1 发布收尾记录与下一轮路线图（2026-12-15）
 

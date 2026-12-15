@@ -1,5 +1,6 @@
 package dev.dsh.mobile.core.net
 
+import dev.dsh.mobile.core.model.AgentPresetsResponse
 import dev.dsh.mobile.core.model.ApiErrorEnvelope
 import dev.dsh.mobile.core.model.AttachmentRequest
 import dev.dsh.mobile.core.model.AttachmentResponse
@@ -34,6 +35,8 @@ import dev.dsh.mobile.core.model.SelectModelRequest
 import dev.dsh.mobile.core.model.SelectModelResponse
 import dev.dsh.mobile.core.model.SessionArchiveRequest
 import dev.dsh.mobile.core.model.SessionLifecycleResponse
+import dev.dsh.mobile.core.model.SessionModeRequest
+import dev.dsh.mobile.core.model.SessionModeResponse
 import dev.dsh.mobile.core.model.SessionPinRequest
 import dev.dsh.mobile.core.model.SessionSearchResponse
 import dev.dsh.mobile.core.model.SessionStatsResponse
@@ -198,13 +201,37 @@ class DshApi(
         credentials: Credentials,
         cwd: String? = null,
         workspaceId: String? = null,
+        agentPreset: String? = null,
     ): CreateSessionResponse {
         val payload = json.encodeToString(
             CreateSessionRequest.serializer(),
-            CreateSessionRequest(cwd = cwd, workspaceId = workspaceId),
+            CreateSessionRequest(cwd = cwd, workspaceId = workspaceId, agentPreset = agentPreset),
         )
         val body = authed(credentials, "POST", "/api/mobile/v2/sessions", payload)
         return json.decodeFromString(CreateSessionResponse.serializer(), body)
+    }
+
+    suspend fun agentPresets(credentials: Credentials): AgentPresetsResponse {
+        val body = authed(credentials, "GET", "/api/mobile/v2/agent-presets")
+        return json.decodeFromString(AgentPresetsResponse.serializer(), body)
+    }
+
+    suspend fun selectSessionMode(
+        credentials: Credentials,
+        sessionId: String,
+        agentPreset: String,
+    ): SessionModeResponse {
+        val payload = json.encodeToString(
+            SessionModeRequest.serializer(),
+            SessionModeRequest(agentPreset = agentPreset),
+        )
+        val body = authed(
+            credentials,
+            "POST",
+            "/api/mobile/v2/sessions/${encodePath(sessionId)}/mode",
+            payload,
+        )
+        return json.decodeFromString(SessionModeResponse.serializer(), body)
     }
 
     suspend fun messages(
@@ -323,6 +350,24 @@ class DshApi(
             credentials,
             "POST",
             "/api/mobile/v2/plugins/${encodePath(id)}/enabled",
+            payload,
+        )
+        return json.decodeFromString(PluginToggleResponse.serializer(), body)
+    }
+
+    suspend fun setPluginBundleEnabled(
+        credentials: Credentials,
+        groupId: String,
+        enabled: Boolean,
+    ): PluginToggleResponse {
+        val payload = json.encodeToString(
+            PluginToggleRequest.serializer(),
+            PluginToggleRequest(enabled = enabled),
+        )
+        val body = authed(
+            credentials,
+            "POST",
+            "/api/mobile/v2/plugins/bundles/${encodePath(groupId)}/enabled",
             payload,
         )
         return json.decodeFromString(PluginToggleResponse.serializer(), body)

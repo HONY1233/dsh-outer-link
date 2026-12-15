@@ -18,7 +18,7 @@ DeepSeek Harness APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 项 | 值 |
 |---|---|
 | applicationId | `dev.dsh.mobile` |
-| versionName / versionCode | `0.3.1` / `5` |
+| versionName / versionCode | `0.4.0` / `6` |
 | minSdk / targetSdk / compileSdk | 26 / 36 / 36 |
 | NDK | `28.2.13676358`（固定，见 §5） |
 | Flutter | 3.50.3 stable |
@@ -27,7 +27,7 @@ DeepSeek Harness APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 发布 ABI | `arm64-v8a` |
 | Debug 默认 ABI | `x86_64`（模拟器）；真机用 `-PdshDebugAbi=arm64-v8a` |
 
-当前工作区实测体积：Debug 约 125 MB（x86_64），Release 0.3.0 为 64,845,038 B（约 61.8 MB，arm64）。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
+当前工作区实测体积：Debug 约 125 MB（x86_64），Release 0.3.1 为 64,845,038 B（约 61.8 MB，arm64）；0.4.0 待发布构建后回填。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
 
 ## 2. APK 分层
 
@@ -242,7 +242,7 @@ flutter analyze
 flutter test
 ```
 
-当前基线：**167 个测试全部通过**；golden 共 12 张：`pair`、`chat_blank`、`chat_left_drawer_sessions`、`plugins`、`conversation`、`conversation_left_drawer`、`chat_session_tools`、`conversation_plugin_content`、`chat_plugin_float`、`pixel_whale`、`splash`、`settings`。布局测试覆盖 390×844 @2x 和 320×640，包括空白对话页、左抽屉会话列表、会话工具 Sheet、插件浮窗、模型选择、审批/提问、统计与终端。新增覆盖：空白页首条消息创建会话并发送/失败恢复草稿/附件禁用、左抽屉工作区与已归档 Tab、搜索与归档、会话工具 Sheet、插件浮窗拖动/缩放/最小化/关闭、矢量动效与 reduced-motion 回退、morphnext 图标形变、输入区模型 seat 与两级选择器、排队/插话、插件命名保护态与来源分组、断线缺口修复条、Web 面板入口 gating、TalkBack 合并语义。
+当前基线：**181 个测试全部通过**；golden 共 12 张：`pair`、`chat_blank`、`chat_left_drawer_sessions`、`plugins`、`conversation`、`conversation_left_drawer`、`chat_session_tools`、`conversation_plugin_content`、`chat_plugin_float`、`pixel_whale`、`splash`、`settings`。布局测试覆盖 390×844 @2x 和 320×640，包括空白对话页、左抽屉会话列表、会话工具 Sheet、插件浮窗、模型选择、审批/提问、统计与终端。新增覆盖：空白页首条消息创建会话并发送/失败恢复草稿/附件禁用、左抽屉工作区与已归档 Tab、搜索与归档、会话工具 Sheet、插件浮窗拖动/缩放/最小化/关闭、矢量动效与 reduced-motion 回退、morphnext 图标形变、输入区模型 seat 与两级选择器、排队/插话、插件命名保护态与来源分组、断线缺口修复条、Web 面板入口 gating、TalkBack 合并语义；0.4.0 增加会话模式（空白页选择/未开始切换/锁定/非管理员/不可用隐藏/错误条）、插件分组折叠与插件包开关、设置入口与连接子页、左抽屉信号与连接模式。
 
 视觉改动后重新生成基准图，并人工检查：
 
@@ -346,6 +346,16 @@ npm test
 - [ ] 后台通知、审批动作、会话恢复符合改动范围
 - [ ] 未验证项在发布记录中明确列出，不写成“已通过”
 
+### 0.4.0 验收记录（2026-12-15）
+
+| 项 | 结果 |
+|---|---|
+| 构建门禁 | ✅ `contract/validate.py` 通过；宿主 139/139；`flutter analyze` 0 issue / 181 测试（12 golden）通过；Android `:app:testDebugUnitTest`、`:core:net:testDebugUnitTest`、`:core:model:testDebugUnitTest`、`:app:lintDebug` 通过（含新增 `ConnectionSummaryTest` 与桥字段测试） |
+| 0.4.0 功能 | ✅ 会话模式端到端（`/agent-presets`、`/sessions/{id}/mode`、Kotlin/Flutter 模型与选择器/锁定）；插件 `groups`/`protected`/bundle 开关与折叠分组 UI、旧宿主平铺回退；设置主页面入口化与四个子页；左抽屉信号格/连接模式/延迟（`ConnectionSummary` 派生 + 节流刷新） |
+| 手动回归 / 模拟器 | ⚠️ 本会话未启动模拟器或真机；需按 `test/goldens` 与验收清单补一次实机/模拟器冒烟（模式创建/锁定、插件包开关、设置子页、抽屉离线/在线切换、320dp@2x） |
+| 包体与签名 | ✅ 64,861,422 B，`0.4.0 (6)`，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `bd2e1bcf08c457b0814cd33de01d4c44e2f357a762d624869b3b4a807c46ea95`，`zipalign -c -P 16 4` 通过；构建时注入 `DSH_SOURCE_URL` |
+| GitHub Release 资产 | ⏳ 待发布 |
+
 ### 0.3.1 热点修复（2026-12-15）
 
 | 项 | 结果 |
@@ -398,7 +408,7 @@ npm test
 - **P2P 未做 ICE restart/弱网矩阵**：网络切换会重建隧道，期间可能短暂回退直连。
 - **tsnet 不支持 MagicDNS**：只对 `100.64.0.0/10` 等地址走 SOCKS5。
 - **minSdk 26**：理论支持 Android 8+，当前主要在 Android 16 模拟器/真机验证；旧 WebView/厂商后台策略未覆盖。
-- **Release 历史尚短**：当前源码 `0.3.0 (4)`，发布记录必须自行维护，不能依赖应用商店。
+- **Release 历史尚短**：当前源码 `0.4.0 (6)`，发布记录必须自行维护，不能依赖应用商店。
 
 ## 11. 故障排查
 

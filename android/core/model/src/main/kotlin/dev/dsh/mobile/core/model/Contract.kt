@@ -157,6 +157,32 @@ data class CreateSessionRequest(
     val agentPreset: String? = null,
 )
 
+/** One host Agent preset ("mode") the phone may select on a blank session. */
+@Serializable
+data class AgentPresetInfo(
+    val id: String,
+    val name: String = "",
+    val description: String = "",
+    val isDefault: Boolean = false,
+    val available: Boolean = true,
+)
+
+@Serializable
+data class AgentPresetsResponse(
+    val ok: Boolean = true,
+    val items: List<AgentPresetInfo> = emptyList(),
+    val unavailable: Boolean = false,
+)
+
+@Serializable
+data class SessionModeRequest(val agentPreset: String)
+
+@Serializable
+data class SessionModeResponse(
+    val ok: Boolean = true,
+    val agentPreset: String = "",
+)
+
 @Serializable
 data class CreateSessionResponse(
     val ok: Boolean = true,
@@ -732,12 +758,32 @@ data class PluginInfo(
     val enabled: Boolean = false,
     val phase: String? = null,
     val readOnly: Boolean = false,
+    val protected: Boolean = false,
+)
+
+@Serializable
+data class PluginBundleState(
+    val enabled: Boolean = false,
+    val toggleable: Boolean = false,
+    val protected: Boolean = false,
+)
+
+@Serializable
+data class PluginGroupInfo(
+    val id: String,
+    val title: String = "",
+    val description: String = "",
+    val kind: String = "official",
+    val defaultExpanded: Boolean = false,
+    val bundle: PluginBundleState? = null,
+    val items: List<PluginInfo> = emptyList(),
 )
 
 @Serializable
 data class PluginsResponse(
     val ok: Boolean = true,
     val items: List<PluginInfo> = emptyList(),
+    val groups: List<PluginGroupInfo> = emptyList(),
     val unavailable: Boolean = false,
 )
 

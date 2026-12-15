@@ -267,32 +267,48 @@ class DshDrawerHostCard extends StatelessWidget {
   final DshAppState state;
   final VoidCallback? onTap;
 
+  String _signalWord(int signal) => switch (signal) {
+    0 => '无信号',
+    1 => '弱',
+    2 => '中',
+    _ => '强',
+  };
+
   @override
   Widget build(BuildContext context) {
     final conversation = state.conversation;
-    final online = conversation?.connected ?? !state.sessionsLoading;
-    final running = conversation?.running ?? false;
+    final connection = state.connection;
     final credentials = state.credentials;
+    final online = conversation != null
+        ? conversation.connected
+        : credentials != null && connection.connected;
+    final running = conversation?.running ?? false;
     final host = state.currentHost;
     final title =
         host?.label ?? credentials?.hostLabel ?? 'DeepSeek Harness';
     final origin = host?.origin ?? credentials?.baseUrl ?? '';
-    final statusText = conversation != null
-        ? (online ? (running ? '运行中' : '已连接') : '重连中')
-        : (state.sessionsLoading ? '同步中' : '已连接');
-    final statusColor = !online
-        ? DshColors.warning
-        : running
-        ? DshColors.success
-        : DshColors.primary;
+    final signal = online ? connection.signal : 0;
+    final modeText = !online && conversation != null
+        ? '重连中'
+        : (connection.connected ? connection.label : '未连接');
+    final latency = online ? connection.latencyMs : null;
+    final meta = [
+      modeText,
+      if (latency != null) '${latency}ms',
+      if (running) '运行中',
+      scopeLabel(state.myScope),
+    ].join(' · ');
+    final semanticLabel =
+        '$title，信号${_signalWord(signal)}，$meta${onTap != null ? '，双击切换电脑' : ''}';
 
     return DshGlass(
       level: DshGlassLevel.g2,
       radius: 16,
       padding: const EdgeInsets.all(12),
-      child: MergeSemantics(
-        child: Semantics(
-          button: onTap != null,
+      child: Semantics(
+        button: onTap != null,
+        label: semanticLabel,
+        child: ExcludeSemantics(
           child: InkWell(
             onTap: onTap,
             borderRadius: BorderRadius.circular(14),
@@ -319,10 +335,22 @@ class DshDrawerHostCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    StatusDot(online: online, color: statusColor),
+                    DshSignalBars(signal: signal),
                   ],
                 ),
                 const SizedBox(height: 7),
+                Text(
+                  meta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: connection.connected
+                        ? DshColors.text
+                        : DshColors.textMuted,
+                    fontSize: 11.5,
+                  ),
+                ),
+                const SizedBox(height: 4),
                 Text(
                   origin,
                   maxLines: 1,
@@ -331,22 +359,6 @@ class DshDrawerHostCard extends StatelessWidget {
                     color: DshColors.textMuted,
                     fontSize: 11,
                   ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    DshStatusPill(
-                      label: statusText,
-                      color: statusColor,
-                      icon: running ? Icons.bolt : null,
-                    ),
-                    DshStatusPill(
-                      label: scopeLabel(state.myScope),
-                      color: DshColors.primary,
-                    ),
-                  ],
                 ),
               ],
             ),

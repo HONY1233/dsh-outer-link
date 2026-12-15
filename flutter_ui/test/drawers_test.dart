@@ -323,4 +323,59 @@ void main() {
 
     expect(calls, contains('cancel'));
   });
+
+  testWidgets('left drawer host card shows connection mode, signal and latency', (
+    tester,
+  ) async {
+    final map = _state(withConversation: true);
+    map['connection'] = {
+      'mode': 'p2p',
+      'label': 'P2P 直连',
+      'signal': 4,
+      'latencyMs': 22,
+      'connected': true,
+    };
+    await tester.pumpWidget(
+      _phone(ConversationScreen(bridge: DshBridge(), state: _app(map))),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('导航'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('P2P 直连 · 22ms · 管理员'), findsOneWidget);
+    final semantics = tester.getSemantics(
+      find.bySemanticsLabel('WSL，信号强，P2P 直连 · 22ms · 管理员，双击切换电脑'),
+    );
+    expect(semantics.label, contains('信号强'));
+    expect(calls, contains('refreshConnection'));
+  });
+
+  testWidgets('offline left drawer card drops the signal bars to none', (
+    tester,
+  ) async {
+    final map = _state(withConversation: true);
+    map['connection'] = {
+      'mode': 'offline',
+      'label': '未连接',
+      'signal': 0,
+      'connected': false,
+    };
+    final conversation = map['conversation'] as Map<String, dynamic>;
+    conversation['connected'] = false;
+    await tester.pumpWidget(
+      _phone(ConversationScreen(bridge: DshBridge(), state: _app(map))),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('导航'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('重连中 · 管理员'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('WSL，信号无信号，重连中 · 管理员，双击切换电脑'),
+      findsOneWidget,
+    );
+  });
 }

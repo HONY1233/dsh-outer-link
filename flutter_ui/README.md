@@ -15,13 +15,13 @@ DeepSeek Harness Android 客户端的 Flutter 前端。它是 `android/` 的 add
 | `lib/session_tools_sheet.dart` | `⋮ → 会话工具` 全高 Sheet：环境、插件内容六区、工具与 Web 面板 |
 | `lib/plugin_float.dart` | 应用内插件内容浮窗（拖动/缩放/最小化/关闭/轮询清理） |
 | `lib/vector_motion.dart` | Tier 0 矢量基元与 `morphnext` 图标形变（reduced-motion 回退） |
-| `lib/screens/plugins_screen.dart` | 电脑端插件清单与 admin 开关 |
+| `lib/screens/plugins_screen.dart` | 电脑端插件分组（官方/自装，折叠、包开关、受保护锁定）与旧宿主平铺回退 |
 | `lib/model_picker.dart` | 输入区模型 seat 的两级模型/推理档位 Sheet |
 | `lib/pixel_whale.dart` | 桌面端像素鲸鱼图集、点阵绘制；用于启动动画（v4 空白首页不再显示） |
 | `lib/splash.dart` | 启动页：循环播放像素鲸鱼 + wordmark + 连接状态/桥接错误 |
 | `lib/new_session.dart` / `lib/workspace_filter.dart` | 全局新建会话请求与工作区过滤 |
 | `lib/composer_usage.dart` | 输入框下方的单行上下文/token/回合用量摘要（点击展开明细） |
-| `lib/screens/settings_screen.dart` | 设置、线路、设备、外观、关于/许可证 |
+| `lib/screens/settings_screen.dart` | 设置主入口（连接与线路/外观/已配对设备/关于）与四个子页 |
 | `lib/screens/workspace_screen.dart` | 工作区浏览、文件、Git、diff |
 | `lib/plugin_content.dart` | 插件内容面板：六区行（含计划与待办）、来源分组、折叠、JSON 查看器、交付物预览 |
 | `lib/screens/pair_screen.dart` | 扫码/粘贴配对、添加电脑 |
@@ -53,10 +53,11 @@ addingHost             -> PairScreen(adding: true)
 ### 单抽屉、会话工具 Sheet 与浮窗（v4）
 
 - **顶栏**：根会话为 `☰ / 标题 / ⋮`；子会话保留返回箭头；空白页只有悬浮 `☰`、品牌与输入卡。
-- **左抽屉**：品牌头 + 当前电脑卡 + 新建会话 + 会话列表（工作区/已归档 Tab、搜索、工作区筛选、置顶/归档/重命名）+ 底部插件/工作区/设置/版本；整抽屉可滚动以适配 2x 字体。
+- **左抽屉**：品牌头 + 当前电脑卡（信号格、连接模式、延迟、来源）+ 新建会话 + 会话列表（工作区/已归档 Tab、搜索、工作区筛选、置顶/归档/重命名）+ 底部插件/工作区/设置/版本；整抽屉可滚动以适配 2x 字体。打开抽屉时触发节流的连接刷新。
 - **会话工具 Sheet**：`⋮ → 会话工具…` 打开，包含环境（目录/分支/变更）、插件内容六区、文件/终端/变更/统计/电脑 Web 面板；打开期间负责插件轮询，关闭即停。
 - **插件浮窗**：`⋮ → 插件浮窗` 或会话工具内按钮打开；应用内非模态浮层，支持拖动、缩放、最小化/恢复、关闭；切会话或关闭会话时自动清理。
-- **空白首页**：首条消息触发 `createSession` 并在会话出现后只发送一次；失败/超时恢复草稿；`+` 附件在创建会话前禁用并给出原因；可选工作目录。
+- **空白首页**：首条消息触发 `createSession` 并在会话出现后只发送一次；失败/超时恢复草稿；`+` 附件在创建会话前禁用并给出原因；可选工作目录与模式（宿主预设清单，默认选 `isDefault`；切换后按所选模式创建）。
+- **会话模式**：空白会话输入区上方显示模式 chip 可切换；会话开始后 chip 锁定只读并提示“会话已开始，模式不可更改”；非管理员只读提示；宿主无预设服务时隐藏。
 - 会话操作在列表长按菜单（重命名/置顶/归档/恢复）与 `⋮`（重命名、会话工具、插件浮窗、停止、结束会话）。
 - 返回键：抽屉先关；根会话/空白页再按返回回到空白页/桌面，子会话回父会话。
 
@@ -101,13 +102,13 @@ flutter analyze
 flutter test
 ```
 
-当前基线：**167 个测试**，12 张 golden：
+当前基线：**181 个测试**，12 张 golden：
 
 - `pair.png`、`chat_blank.png`、`chat_left_drawer_sessions.png`、`plugins.png`
 - `conversation.png`、`conversation_left_drawer.png`、`chat_session_tools.png`、`conversation_plugin_content.png`、`chat_plugin_float.png`
 - `pixel_whale.png`、`splash.png`、`settings.png`
 
-布局测试覆盖 390×844 @2x 与 320×640，包括空白对话页、左抽屉会话列表、会话工具 Sheet、插件浮窗、矢量动效、模型选择、审批/提问、统计与终端；抽屉行为测试在 `test/drawers_test.dart`，模型选择在 `test/model_picker_test.dart`，插件页在 `test/plugins_test.dart`，排队/插话在 `test/session_extras_test.dart`，像素鲸鱼在 `test/pixel_whale_test.dart`，启动页在 `test/splash_test.dart`，插件内容在 `test/plugin_content_test.dart`，Web 面板入口在 `test/drawers_test.dart`，无障碍语义在 `test/semantics_test.dart`。
+布局测试覆盖 390×844 @2x 与 320×640，包括空白对话页、左抽屉会话列表、会话工具 Sheet、插件浮窗、矢量动效、模型选择、审批/提问、统计与终端；抽屉行为测试在 `test/drawers_test.dart`，模型选择在 `test/model_picker_test.dart`，插件页与分组开关在 `test/plugins_test.dart`，会话模式在 `test/session_mode_test.dart`，排队/插话在 `test/session_extras_test.dart`，像素鲸鱼在 `test/pixel_whale_test.dart`，启动页在 `test/splash_test.dart`，插件内容在 `test/plugin_content_test.dart`，Web 面板入口在 `test/drawers_test.dart`，无障碍语义在 `test/semantics_test.dart`。
 
 视觉改动后：
 

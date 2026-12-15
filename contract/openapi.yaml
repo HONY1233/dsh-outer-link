@@ -379,6 +379,22 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
+  /agent-presets:
+    get:
+      summary: 读取会话模式（Agent 预设）清单
+      description: |
+        需要 **viewer** 及以上。宿主从 `agentPresets` 服务读取预设清单，只返回展示字段
+        （内置模式解析为中文名称与说明）；不可用的预设以 `available: false` 表示，
+        不下发内部诊断文本。宿主没有预设服务时返回 `unavailable: true`。
+      x-stage: P2
+      responses:
+        "200":
+          description: 预设清单
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentPresetsResponse" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /sessions:
     get:
       summary: 列出会话
@@ -997,6 +1013,47 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /sessions/{sessionId}/mode:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: 切换空白会话的模式
+      description: |
+        需要 **admin**。仅允许在会话开始第一回合前切换；会话已开始时宿主返回
+        `409 mode-locked`。成功时返回宿主实际提交的预设 id。
+      x-stage: P2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionModeRequest" }
+      responses:
+        "200":
+          description: 已切换
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionModeResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: 会话或预设不存在
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: 会话已开始（mode-locked）或暂时无法切换（host-busy）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: 宿主没有提供模式服务或宿主失败
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /sessions/{sessionId}/plugin-content:
     parameters:
       - name: sessionId
@@ -1229,6 +1286,45 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+  /plugins/bundles/{groupId}/enabled:
+    parameters:
+      - name: groupId
+        in: path
+        required: true
+        description: 插件清单 groups 里的稳定不透明 id，不是包名或模块路径
+        schema: { type: string }
+    post:
+      summary: 开关电脑端插件包
+      description: |
+        需要 **admin**。用于官方可选插件包或自己安装的插件包，宿主调用
+        `pluginManager.setBundleEnabled()`。受保护、只读或内置基础插件包返回 409；
+        未知 groupId 返回 404；插件管理服务不可用时返回 503。
+      x-stage: P2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PluginToggleRequest" }
+      responses:
+        "200":
+          description: 已切换
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginToggleResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 受保护、只读或内置插件包
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: 插件管理服务暂不可用
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
 components:
   securitySchemes:
     deviceCredential:
@@ -1338,6 +1434,7 @@ components:
               - plugins
               - pluginContent
               - sessionLifecycle
+              - agentPresets
         limits:
           type: object
           properties:
@@ -2253,6 +2350,41 @@ components:
         attachment: { $ref: "#/components/schemas/ImageAttachmentRef" }
         data: { type: string, description: 图片字节的标准 base64 }
 
+    AgentPresetInfo:
+      type: object
+      required: [id, name, description, isDefault, available]
+      properties:
+        id: { type: string, description: 稳定预设 id }
+        name: { type: string }
+        description: { type: string }
+        isDefault: { type: boolean, description: 新会话默认使用的预设 }
+        available: { type: boolean, description: false 表示该预设当前无法激活 }
+
+    AgentPresetsResponse:
+      type: object
+      required: [ok, items, unavailable]
+      properties:
+        ok: { type: boolean, const: true }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AgentPresetInfo" }
+        unavailable:
+          type: boolean
+          description: 宿主没有提供 agentPresets 服务；客户端隐藏模式选择器
+
+    SessionModeRequest:
+      type: object
+      required: [agentPreset]
+      properties:
+        agentPreset: { type: string, minLength: 1, maxLength: 128 }
+
+    SessionModeResponse:
+      type: object
+      required: [ok, agentPreset]
+      properties:
+        ok: { type: boolean, const: true }
+        agentPreset: { type: string }
+
     PluginInfo:
       type: object
       required: [id, title, description, enabled, phase, readOnly]
@@ -2279,9 +2411,41 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/PluginInfo" }
+        groups:
+          type: array
+          description: 可选增量字段；旧宿主或旧客户端可忽略。客户端缺少时按 items 平铺回退。
+          items: { $ref: "#/components/schemas/PluginGroup" }
         unavailable:
           type: boolean
           description: 宿主没有加载插件管理服务；客户端显示兼容空态
+
+    PluginBundleState:
+      type: object
+      required: [enabled, toggleable]
+      properties:
+        enabled: { type: boolean }
+        toggleable: { type: boolean, description: 当前设备在宿主权限允许时能否开关该插件包 }
+        protected: { type: boolean, description: 手机连接依赖此插件包时为 true }
+
+    PluginGroup:
+      type: object
+      required: [id, title, kind, defaultExpanded, items]
+      properties:
+        id: { type: string, description: 稳定不透明 id；不暴露包名或模块路径 }
+        title: { type: string }
+        description: { type: string }
+        kind:
+          type: string
+          enum: [gateway, official, installed]
+        defaultExpanded: { type: boolean }
+        bundle:
+          oneOf:
+            - $ref: "#/components/schemas/PluginBundleState"
+            - type: "null"
+          description: 非 bundle 分组（网关/内置汇总/旧宿主回退）为 null
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PluginInfo" }
 
     PluginToggleRequest:
       type: object

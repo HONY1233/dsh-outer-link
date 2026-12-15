@@ -146,6 +146,7 @@ function signedRequest({ deviceKey, keyId, token, method, path, body }) {
 
 test('registers the public and device routes', () => {
   assert.deepEqual(routes.map((item) => `${item.kind}:${item.path}`).sort(), [
+    `exact:${BASE}/agent-presets`,
     `exact:${BASE}/capabilities`,
     `exact:${BASE}/health`,
     `exact:${BASE}/pair/claim`,
@@ -171,7 +172,7 @@ test('capabilities match the frozen contract shape', async () => {
   const { status, body } = await call(route('/capabilities'))
   assert.equal(status, 200)
   assert.equal(body.proto, 2)
-  assert.deepEqual(body.features, ['sessions', 'stream', 'prompt', 'cancel', 'approvals', 'questions', 'tools', 'create', 'rename', 'search', 'models', 'workspaces', 'files', 'attachments', 'stats', 'git', 'terminal', 'plugins', 'pluginContent', 'sessionLifecycle'])
+  assert.deepEqual(body.features, ['sessions', 'stream', 'prompt', 'cancel', 'approvals', 'questions', 'tools', 'create', 'rename', 'search', 'models', 'workspaces', 'files', 'attachments', 'stats', 'git', 'terminal', 'plugins', 'pluginContent', 'sessionLifecycle', 'agentPresets'])
   assert.deepEqual(body.host, { instanceId: INSTANCE, name: 'WSL Dev' })
   assert.deepEqual(body.limits, { messagePage: 50, attachmentBytes: 26_214_400, eventBatch: 200 })
   assert.deepEqual(body.lines, [])

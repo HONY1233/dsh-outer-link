@@ -2,7 +2,7 @@
 
 DeepSeek Harness Host 内的桌面插件与移动网关：对原生 Android 客户端提供版本化的 REST + SSE 契约。显示名为“DeepSeek Harness 移动网关”；包名、Cordis 模块名、存储路径与协议标识保持 `dsh-mobile-gateway` / `dsh` 不变（见根目录命名约定）。
 
-**状态：P0 宿主侧完成，会话核心 P1 已补，桌面配对/设备管理面板已补。** 已实现配对、设备凭据、设备管理与撤销；会话列表/详情/分页、SSE 实时流、prompt、cancel、改名、正文检索、模型目录与选择；工作区列表与只读文件浏览；图片/文件附件；审批/提问卡片；消息页的消息/上下文/工具节点并集与实时 `tool/call` / `tool/result` / `context`；只读 Git 状态/差异/日志、会话统计与持久终端。桌面设置页提供“移动网关”面板：生成一次性配对二维码、复制配对串、查看宿主线路与设备列表、改名/调作用域/撤销。`capabilities.features` 只列出已完成的能力。
+**状态：P0 宿主侧完成，会话核心 P1 已补，桌面配对/设备管理面板已补，0.4.0 会话模式与插件分组已补。** 已实现配对、设备凭据、设备管理与撤销；会话列表/详情/分页、SSE 实时流、prompt、cancel、改名、正文检索、模型目录与选择、会话模式清单与空白会话模式切换；插件分组清单与插件包开关；工作区列表与只读文件浏览；图片/文件附件；审批/提问卡片；消息页的消息/上下文/工具节点并集与实时 `tool/call` / `tool/result` / `context`；只读 Git 状态/差异/日志、会话统计与持久终端。桌面设置页提供“移动网关”面板：生成一次性配对二维码、复制配对串、查看宿主线路与设备列表、改名/调作用域/撤销。`capabilities.features` 只列出已完成的能力。
 
 ## 作为 DeepSeek Harness 桌面插件安装
 
@@ -52,9 +52,11 @@ DeepSeek Harness Host 内的桌面插件与移动网关：对原生 Android 客�
 | PATCH | `{basePath}/devices/{id}` | 设备（自己改名 ≥ operator；改作用域/改他人 ≥ admin） | 改名或调整作用域 |
 | DELETE | `{basePath}/devices/{id}` | 设备（自己 ≥ operator；他人 ≥ admin） | 撤销设备，凭据立即失效并断开该设备的 SSE |
 | GET | `{basePath}/sessions` | 设备（≥ viewer） | 会话列表（行带 `pinned`/`archived`）；`?archived=true` 只列已归档；标题取自 Host 投影 |
-| POST | `{basePath}/sessions` | 设备（= admin） | 新建会话；`workspaceId` / `cwd` 二选一，缺省用 Host 默认目录 |
+| POST | `{basePath}/sessions` | 设备（= admin） | 新建会话；`workspaceId` / `cwd` 二选一，缺省用 Host 默认目录；可选 `agentPreset` |
 | GET | `{basePath}/sessions/search?q=` | 设备（≥ viewer） | 消息正文检索；宿主未开启索引时回 503，不伪造空结果 |
-| GET | `{basePath}/sessions/{id}` | 设备（≥ viewer） | 会话摘要与当前水位 |
+| GET | `{basePath}/agent-presets` | 设备（≥ viewer） | Agent 预设/模式清单；宿主无 `agentPresets` 服务时返回 `unavailable:true`；隐藏内部诊断 |
+| GET | `{basePath}/sessions/{id}` | 设备（≥ viewer） | 会话摘要与当前水位；行带 `blank` / `agentPreset` |
+| POST | `{basePath}/sessions/{id}/mode` | 设备（= admin） | 在首条消息前切换会话模式（`{agentPreset}`）；已开始 409 `mode-locked`，未知模式 404 `mode-not-found` |
 | GET | `{basePath}/sessions/{id}/messages` | 设备（≥ viewer） | 消息分页；`before` / `after` / `limit`；`after` 从尾部向前多页回填并带 `resyncRequired` |
 | GET | `{basePath}/sessions/{id}/stream` | 设备（≥ viewer） | SSE：baseline（含 `resumeFrom`）+ 文本增量 + 落定消息 + 回合边界 + 心跳；接受 `?after=` / `Last-Event-ID` |
 | POST | `{basePath}/sessions/{id}/rename` | 设备（≥ operator） | 改名；回传宿主导航化后的标题与 `seq` |
@@ -79,8 +81,9 @@ DeepSeek Harness Host 内的桌面插件与移动网关：对原生 Android 客�
 | POST | `{basePath}/sessions/{id}/upload` | 设备（≥ operator） | 暂存一个文件附件，返回一次性 `receiptId` |
 | POST | `{basePath}/sessions/{id}/attach-workspace` | 设备（≥ operator） | 暂存一个已注册工作区内的文件，返回一次性 `receiptId` |
 | POST | `{basePath}/sessions/{id}/attachment` | 设备（≥ viewer） | 按历史消息里的图片引用读回 base64 |
-| GET | `{basePath}/plugins?refresh=1` | 设备（≥ operator） | 电脑端插件清单（只返回展示字段；网关自身置顶并带 `readOnly`/`protected`；缓存 30 秒，`refresh=1` 绕过） |
-| POST | `{basePath}/plugins/{id}/enabled` | 设备（= admin） | 开关电脑端插件；受保护/只读/宿主自身条目 409 |
+| GET | `{basePath}/plugins?refresh=1` | 设备（≥ operator） | 电脑端插件清单（只返回展示字段；`items` 兼容平铺，`groups` 按网关/官方/自装分组并带 `bundle{enabled,toggleable,protected}`；网关自身置顶并带 `readOnly`/`protected`；缓存 30 秒，`refresh=1` 绕过） |
+| POST | `{basePath}/plugins/{id}/enabled` | 设备（= admin） | 开关单个电脑端插件；受保护/只读/宿主自身条目 409 |
+| POST | `{basePath}/plugins/bundles/{groupId}/enabled` | 设备（= admin） | 开关一个插件包（`groupId` 使用 `groups[].id` 不透明 ID）；受保护/只读/核心包 409 |
 | GET | `{basePath}/sessions/{id}/plugin-content` | 设备（≥ operator） | 右抽屉六区：交付物/子智能体/共享任务/后台任务/计划待办 + 其他插件数据回退，附增量 `sources` 分组与 `pluginTitle` |
 | GET | `{basePath}/sessions/{id}/plugin-content/jobs/{jobId}/output?from=` | 设备（≥ operator） | 后台任务输出增量（`readAt`，≤32 KiB，不推进模型游标） |
 | POST | `{basePath}/sessions/{id}/plugin-content/jobs/{jobId}/stop` | 设备（≥ operator） | 停止本会话的后台任务（校验 owner） |
@@ -103,7 +106,7 @@ DeepSeek Harness Host 内的桌面插件与移动网关：对原生 Android 客�
 | `basePath` | `/api/mobile/v2` | 挂载点，必须 `/` 开头且无尾斜杠 |
 | `instanceId` | 每进程随机 8 位 | 宿主实例号；**生产必须配置**，否则重启即变 |
 | `instanceName` | 空 | 展示给手机的宿主名；空则不出现 |
-| `features` | `sessions, stream, prompt, cancel, approvals, questions, tools, create, rename, search, models, workspaces, files, attachments, stats, git, terminal, plugins, pluginContent, sessionLifecycle` | 实际实现的能力名，必须是契约枚举内的字符串 |
+| `features` | `sessions, stream, prompt, cancel, approvals, questions, tools, create, rename, search, models, workspaces, files, attachments, stats, git, terminal, plugins, pluginContent, sessionLifecycle, agentPresets` | 实际实现的能力名，必须是契约枚举内的字符串 |
 | `limits.messagePage` | 50 | 单页消息上限 |
 | `limits.attachmentBytes` | 26214400 | 附件上限 |
 | `limits.eventBatch` | 200 | 单批事件上限 |

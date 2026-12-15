@@ -238,4 +238,101 @@ class BridgeStateTest {
         assertEquals("first", commit["subject"])
     }
 
+
+    @Test
+    fun `connection and session mode state cross the bridge`() {
+        val conversation = ConversationState(
+            sessionId = "s1",
+            title = "blank",
+            connected = true,
+            agentPreset = "ptc",
+            blank = true,
+            selectingMode = true,
+            modeError = "会话已开始，模式不可更改",
+        )
+        val map = BridgeState.app(
+            AppState(
+                credentials = credentials.copy(tunnelEnabled = true),
+                p2pLine = dev.dsh.mobile.data.P2pLineStatus(active = true),
+                p2p = P2pStatus(connected = true, latencyMs = 22),
+                agentPresets = listOf(
+                    dev.dsh.mobile.core.model.AgentPresetInfo(
+                        id = "ptc",
+                        name = "PTC 模式",
+                        description = "batch tools",
+                        isDefault = false,
+                        available = true,
+                    ),
+                ),
+                agentPresetsUnavailable = false,
+                selectingAgentPreset = true,
+                session = conversation,
+            ),
+            revision = 11,
+        )
+        val connection = map["connection"] as Map<*, *>
+        assertEquals("p2p", connection["mode"])
+        assertEquals("P2P 直连", connection["label"])
+        assertEquals(4, connection["signal"])
+        assertEquals(22L, connection["latencyMs"])
+        assertEquals(true, connection["connected"])
+
+        val presets = map["agentPresets"] as List<*>
+        val preset = presets.single() as Map<*, *>
+        assertEquals("ptc", preset["id"])
+        assertEquals("PTC 模式", preset["name"])
+        assertEquals(true, map["selectingAgentPreset"])
+
+        val wire = map["conversation"] as Map<*, *>
+        assertEquals("ptc", wire["agentPreset"])
+        assertEquals(true, wire["blank"])
+        assertEquals(true, wire["selectingMode"])
+        assertEquals("会话已开始，模式不可更改", wire["modeError"])
+    }
+
+    @Test
+    fun `grouped plugins and protected flags cross the bridge`() {
+        val plugin = dev.dsh.mobile.core.model.PluginInfo(
+            id = "entry-gw",
+            title = "移动网关",
+            enabled = true,
+            phase = "active",
+            readOnly = true,
+            protected = true,
+        )
+        val map = BridgeState.app(
+            AppState(
+                credentials = credentials,
+                plugins = listOf(plugin),
+                pluginGroups = listOf(
+                    dev.dsh.mobile.core.model.PluginGroupInfo(
+                        id = "g_voice",
+                        title = "语音输入",
+                        description = "voice",
+                        kind = "official",
+                        bundle = dev.dsh.mobile.core.model.PluginBundleState(
+                            enabled = false,
+                            toggleable = true,
+                            protected = false,
+                        ),
+                        items = listOf(plugin),
+                    ),
+                ),
+            ),
+            revision = 12,
+        )
+        val groups = map["pluginGroups"] as List<*>
+        val group = groups.single() as Map<*, *>
+        assertEquals("g_voice", group["id"])
+        assertEquals("语音输入", group["title"])
+        val bundle = group["bundle"] as Map<*, *>
+        assertEquals(false, bundle["enabled"])
+        assertEquals(true, bundle["toggleable"])
+        assertEquals(false, bundle["protected"])
+        val items = group["items"] as List<*>
+        val wire = items.single() as Map<*, *>
+        assertEquals(true, wire["protected"])
+        val flat = (map["plugins"] as List<*>).single() as Map<*, *>
+        assertEquals(true, flat["protected"])
+    }
 }

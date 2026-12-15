@@ -244,7 +244,29 @@ class DshBridge(
                 }
 
                 "createSession" -> {
-                    repository.createSession(call.argument<String>("workspaceId"))
+                    repository.createSession(
+                        call.argument<String>("workspaceId"),
+                        call.argument<String>("agentPreset"),
+                    )
+                    result.success(ok())
+                }
+
+                "loadAgentPresets" -> {
+                    repository.loadAgentPresets(call.argument<Boolean>("refresh") == true)
+                    result.success(ok())
+                }
+
+                "selectSessionMode" -> {
+                    val agentPreset = call.argument<String>("agentPreset").orEmpty()
+                    if (agentPreset.isBlank()) {
+                        return result.error("selectSessionMode", "agentPreset 为空", null)
+                    }
+                    repository.selectSessionMode(agentPreset)
+                    result.success(ok())
+                }
+
+                "clearModeError" -> {
+                    repository.clearModeError()
                     result.success(ok())
                 }
 
@@ -465,6 +487,21 @@ class DshBridge(
                         return result.error("setPluginEnabled", "插件 id 或状态为空", null)
                     }
                     repository.setPluginEnabled(id, enabled)
+                    result.success(ok())
+                }
+
+                "setPluginBundleEnabled" -> {
+                    val id = call.argument<String>("id").orEmpty()
+                    val enabled = call.argument<Boolean>("enabled")
+                    if (id.isBlank() || enabled == null) {
+                        return result.error("setPluginBundleEnabled", "插件包 id 或状态为空", null)
+                    }
+                    repository.setPluginBundleEnabled(id, enabled)
+                    result.success(ok())
+                }
+
+                "refreshConnection" -> {
+                    repository.refreshConnection()
                     result.success(ok())
                 }
 

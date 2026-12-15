@@ -32,6 +32,13 @@ DshAppState _state({
           'autoTransport': true,
         },
       'myScope': 'admin',
+      'connection': {
+        'mode': 'loopback',
+        'label': '本机转发',
+        'signal': 4,
+        'latencyMs': 11,
+        'connected': true,
+      },
       'workspaces': [
         {
           'workspaceId': 'w1',
