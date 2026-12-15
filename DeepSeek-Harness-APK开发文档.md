@@ -354,7 +354,7 @@ npm test
 | 0.4.0 功能 | ✅ 会话模式端到端（`/agent-presets`、`/sessions/{id}/mode`、Kotlin/Flutter 模型与选择器/锁定）；插件 `groups`/`protected`/bundle 开关与折叠分组 UI、旧宿主平铺回退；设置主页面入口化与四个子页；左抽屉信号格/连接模式/延迟（`ConnectionSummary` 派生 + 节流刷新） |
 | 手动回归 / 模拟器 | ⚠️ 本会话未启动模拟器或真机；需按 `test/goldens` 与验收清单补一次实机/模拟器冒烟（模式创建/锁定、插件包开关、设置子页、抽屉离线/在线切换、320dp@2x） |
 | 包体与签名 | ✅ 64,861,422 B，`0.4.0 (6)`，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `bd2e1bcf08c457b0814cd33de01d4c44e2f357a762d624869b3b4a807c46ea95`，`zipalign -c -P 16 4` 通过；构建时注入 `DSH_SOURCE_URL` |
-| GitHub Release 资产 | ⏳ 待发布 |
+| GitHub Release 资产 | ✅ `dsh-mobile-0.4.0-arm64-v8a.apk` 已上传至 `v0.4.0`（Latest），大小 64,861,422 B，GitHub asset digest 与本地 SHA-256 一致 |
 
 ### 0.3.1 热点修复（2026-12-15）
 
