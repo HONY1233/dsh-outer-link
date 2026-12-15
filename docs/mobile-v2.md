@@ -103,6 +103,8 @@ CLI 与面板共用 `lib/mobile-v2/pairing.js` 的票据与 `dshpair://` 载荷�
 
 换代演练要点：保持配置不变触发热更/OTA 换代，确认 `/api/mobile/v2/health` 无 404、ingress 端口与 Cloudflare URL 不变、SSE 连接凭 `since` 续传、RTC Peer 不断；改动 ingress 端口或 Cloudflare 配置时只观察到对应线路短暂重连。
 
+`test/mobile-v2/adopt-registry.test.js` 自动覆盖同指纹换代时：ingress 上在途 SSE 响应跨代继续输出、RTC door 上既有 Peer/DataChannel 保留并继续向新代上游转发 HTTP 帧。
+
 ## 开发与验证
 
 ```bash
