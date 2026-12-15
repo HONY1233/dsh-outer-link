@@ -9,6 +9,7 @@ import dev.dsh.mobile.core.net.DshApi
 import dev.dsh.mobile.core.net.P2pClient
 import dev.dsh.mobile.core.tailnet.TailnetClient
 import dev.dsh.mobile.data.CredentialStore
+import dev.dsh.mobile.data.LanDiscovery
 import dev.dsh.mobile.data.ConversationState
 import dev.dsh.mobile.data.OpenSessionStore
 import dev.dsh.mobile.data.SessionRepository
@@ -102,6 +103,8 @@ class AppContainer(context: Context) {
         StreamService.start(appContext, session.sessionId, session.title)
         streamKey = next
     }
+
+    fun createLanDiscovery(): LanDiscovery = LanDiscovery(appContext)
 
     fun glassStrength(): String = UiPrefs.glassStrength(appContext)
 

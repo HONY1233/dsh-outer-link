@@ -343,7 +343,7 @@ if (v2.startsWith(v2BasePath) || v2 === '/rtc/ws') {
 - 实例号：优先 `mobile-v2.json`，其次宿主 `core.state.instanceId`，最后随机 8 位；
   只读使用，不写回 v1。
 - 作用域：viewer/operator/admin 语义沿用 v2 契约；v2 不读取也不修改 v1 的作用域。
-- 解配：`DELETE /devices/self` 撤销当前凭据；设备库按 `deviceId` 删行，不整表清空。
+- 解配：`DELETE /devices/{deviceId}` 撤销当前设备凭据（离线时本地解配仍完成，撤销为尽力而为并带短超时）；设备库按 `deviceId` 删行，不整表清空。
 
 ---
 

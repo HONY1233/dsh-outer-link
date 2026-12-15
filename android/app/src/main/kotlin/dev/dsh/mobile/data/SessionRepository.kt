@@ -363,6 +363,27 @@ data class DraftFile(
     val bytes: Long = 0,
 )
 
+/** How long unpair waits for the Host to drop the current device credential. */
+internal const val HOST_REVOKE_TIMEOUT_MS = 2_500L
+
+/**
+ * Run a Host revocation without letting network failure block local unpair.
+ * Returns true when the call completed successfully before [timeoutMs].
+ */
+internal suspend fun bestEffortRevoke(
+    timeoutMs: Long,
+    block: suspend () -> Unit,
+): Boolean = withTimeoutOrNull(timeoutMs) {
+    try {
+        block()
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+} ?: false
+
 /**
  * Session truth for the app: history pages plus one reconnecting stream.
  *
@@ -827,6 +848,12 @@ class SessionRepository(
     /**
      * Forget the current host only. Other paired hosts stay in the vault, and
      * the most recently used one takes over.
+     *
+     * The device credential is revoked on the Host first on a best-effort
+     * basis, so a forgotten host cannot keep trusting a phone that no longer
+     * stores the credential. Offline unpair still succeeds locally; a routed
+     * request waits at most [HOST_REVOKE_TIMEOUT_MS] before the transport it
+     * rides on is torn down.
      */
     fun unpair() {
         val current = _state.value.credentials
@@ -834,6 +861,28 @@ class SessionRepository(
             _state.value = AppState()
             return
         }
+        val revokingApi = api
+        val routed = current.tunnelEnabled ||
+            (current.tailnetEnabled && isTailnetOrigin(current.baseUrl) && tailnet?.socksPort != null)
+        if (!routed) {
+            scope.launch {
+                bestEffortRevoke(HOST_REVOKE_TIMEOUT_MS) {
+                    revokingApi.revoke(current, current.deviceId, HOST_REVOKE_TIMEOUT_MS)
+                }
+            }
+            forgetCurrent(current)
+            return
+        }
+        scope.launch {
+            bestEffortRevoke(HOST_REVOKE_TIMEOUT_MS) {
+                revokingApi.revoke(current, current.deviceId, HOST_REVOKE_TIMEOUT_MS)
+            }
+            forgetCurrent(current)
+        }
+    }
+
+    private fun forgetCurrent(current: Credentials) {
+        if (_state.value.credentials?.deviceId != current.deviceId) return
         streamJob?.cancel()
         streamJob = null
         stopTerminal(_state.value.session)
@@ -2413,7 +2462,7 @@ class SessionRepository(
         scope.launch {
             try {
                 api.revoke(credentials, deviceId)
-                if (deviceId == credentials.deviceId) unpair() else loadDevices()
+                if (deviceId == credentials.deviceId) forgetCurrent(credentials) else loadDevices()
             } catch (error: Exception) {
                 _state.update { it.copy(devicesError = error.friendly()) }
             }

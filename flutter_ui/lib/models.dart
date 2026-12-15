@@ -146,6 +146,46 @@ class DshHost {
   );
 }
 
+/// One DSH v2 host advertised over DNS-SD (`_dsh-v2._tcp`).
+class DshLanHost {
+  const DshLanHost({
+    required this.serviceName,
+    required this.name,
+    required this.host,
+    required this.port,
+    this.instanceId,
+    this.path,
+    required this.baseUrl,
+  });
+
+  final String serviceName;
+  final String name;
+  final String host;
+  final int port;
+  final String? instanceId;
+  final String? path;
+  final String baseUrl;
+
+  factory DshLanHost.fromMap(Map<dynamic, dynamic> map) {
+    final host = map['host'] as String? ?? '';
+    final port = _int(map['port']);
+    final base = map['baseUrl'] as String? ?? '';
+    return DshLanHost(
+      serviceName: map['serviceName'] as String? ?? '',
+      name: map['name'] as String? ?? '',
+      host: host,
+      port: port,
+      instanceId: map['instanceId'] as String?,
+      path: map['path'] as String?,
+      baseUrl: base.isNotEmpty
+          ? base
+          : host.contains(':')
+          ? 'http://[$host]:$port'
+          : 'http://$host:$port',
+    );
+  }
+}
+
 class DshConversation {
   const DshConversation({
     required this.sessionId,

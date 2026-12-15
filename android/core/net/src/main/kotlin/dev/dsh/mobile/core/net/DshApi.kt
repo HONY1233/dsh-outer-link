@@ -584,8 +584,17 @@ class DshApi(baseClient: OkHttpClient = defaultClient()) {
         return json.decodeFromString(DevicesResponse.serializer(), body)
     }
 
-    suspend fun revoke(credentials: Credentials, deviceId: String): OkResponse {
-        val body = authed(credentials, "DELETE", "/api/mobile/v2/devices/$deviceId")
+    suspend fun revoke(
+        credentials: Credentials,
+        deviceId: String,
+        timeoutMs: Long = 0,
+    ): OkResponse {
+        val http = if (timeoutMs > 0) {
+            client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
+        } else {
+            client
+        }
+        val body = authed(credentials, "DELETE", "/api/mobile/v2/devices/$deviceId", httpClient = http)
         return json.decodeFromString(OkResponse.serializer(), body)
     }
 
@@ -690,8 +699,8 @@ class DshApi(baseClient: OkHttpClient = defaultClient()) {
             json.decodeFromString(serializer, body)
         }
 
-    private fun execute(request: Request): Response {
-        val response = client.newCall(request).execute()
+    private fun execute(request: Request, http: OkHttpClient = client): Response {
+        val response = http.newCall(request).execute()
         return response
     }
 
@@ -700,6 +709,7 @@ class DshApi(baseClient: OkHttpClient = defaultClient()) {
         method: String,
         target: String,
         plainBody: String? = null,
+        httpClient: OkHttpClient = client,
     ): String = withContext(Dispatchers.IO) {
         val url = url(credentials.baseUrl, target)
         val keys = E2ee.deriveSessionKeys(E2ee.unb64url(credentials.deviceKey))
@@ -717,7 +727,7 @@ class DshApi(baseClient: OkHttpClient = defaultClient()) {
             "DELETE" -> builder.delete()
             else -> builder.method(method, (wire ?: "").toRequestBody(JSON_MEDIA))
         }
-        val response = execute(builder.build())
+        val response = execute(builder.build(), httpClient)
         val text = response.body?.string().orEmpty()
         if (!response.isSuccessful) {
             throw ApiException(response.code, errorCode(text), errorMessage(text), retryable = response.code >= 500)

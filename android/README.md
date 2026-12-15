@@ -174,7 +174,7 @@ node tools/pair.mjs new --instance dev4001 --url http://127.0.0.1:3090
 
 ### 局域网发现
 
-`LanDiscovery.kt`（`NsdManager` 浏览 `_dsh-v2._tcp`，只接受 TXT 里 `proto=2` 的 v2 宿主）目前只保留在已冻结的原生 Compose 配对界面；Flutter 配对页尚未接入“发现局域网宿主”入口，仍靠扫码、粘贴配对串或手填地址。**发现也不配对**：票据仍要扫码或粘贴。宿主必须是
+`LanDiscovery.kt`（`NsdManager` 浏览 `_dsh-v2._tcp`，只接受 TXT 里 `proto=2` 的 v2 宿主）通过 `DshBridge` 提供给 Flutter 配对页的“发现局域网宿主”入口，选中结果只预填宿主地址；原生 Compose 配对界面保留同一能力。**发现也不配对**：票据仍要扫码或粘贴。宿主必须是
 v2 网关绑定在局域网地址上（`DSH_DEV_HOST=<LAN IP> tools/dev.sh restart`）；宿主监听 `127.0.0.1` 时不会广播，
 App 会提示检查同一局域网/绑定地址。旧版 `_dsh-mobile._tcp` 属于上游 0.5.x，不会出现在列表里。
 
@@ -186,6 +186,8 @@ App 会提示检查同一局域网/绑定地址。旧版 `_dsh-mobile._tcp` 属�
   -Pandroid.testInstrumentationRunnerArguments.class=dev.dsh.mobile.LanDiscoveryTest \
   -PskipDependencyChecks=true
 ```
+
+设置页「删除这台电脑的配对」会先尽力向宿主撤销当前设备凭据（`DELETE /api/mobile/v2/devices/{deviceId}`，2.5 秒超时；走 P2P/Tailnet 时先等撤销请求再拆线路），离线也不阻塞本地解配；其他已配对电脑不受影响。
 
 设备凭据用 Android Keystore 的 AES-256-GCM 加密后存 SharedPreferences，换机/清除应用数据即失效。
 

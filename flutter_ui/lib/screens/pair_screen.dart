@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -38,6 +40,68 @@ class _PairScreenState extends State<PairScreen> {
   final _baseUrl = TextEditingController();
   String? _localError;
   bool _scanning = false;
+  bool _discovering = false;
+  List<DshLanHost> _lanHosts = const [];
+  String? _lanError;
+  String? _lanNotice;
+  StreamSubscription<List<DshLanHost>>? _lanHostSubscription;
+  StreamSubscription<String>? _lanErrorSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _lanHostSubscription = widget.bridge.lanHosts.listen((hosts) {
+      if (!mounted) return;
+      setState(() {
+        _lanHosts = hosts;
+        if (hosts.isNotEmpty) _lanError = null;
+      });
+    });
+    _lanErrorSubscription = widget.bridge.lanErrors.listen((message) {
+      if (!mounted) return;
+      setState(() {
+        _discovering = false;
+        _lanError = message;
+      });
+    });
+  }
+
+  Future<void> _toggleDiscovery() async {
+    if (_discovering) {
+      await widget.bridge.stopLanDiscovery().catchError((Object _) {});
+      if (mounted) {
+        setState(() {
+          _discovering = false;
+          _lanNotice = null;
+        });
+      }
+      return;
+    }
+    setState(() {
+      _discovering = true;
+      _lanError = null;
+      _lanNotice = null;
+      _lanHosts = const [];
+    });
+    try {
+      await widget.bridge.startLanDiscovery();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _discovering = false;
+        _lanError = error is PlatformException
+            ? error.message ?? '局域网发现失败'
+            : '局域网发现失败';
+      });
+    }
+  }
+
+  void _chooseLanHost(DshLanHost host) {
+    _baseUrl.text = host.baseUrl;
+    setState(() {
+      _lanNotice = '已填入「${host.name}」的地址，继续扫码或粘贴配对串';
+    });
+  }
 
   @override
   void didUpdateWidget(covariant PairScreen oldWidget) {
@@ -50,6 +114,11 @@ class _PairScreenState extends State<PairScreen> {
 
   @override
   void dispose() {
+    _lanHostSubscription?.cancel();
+    _lanErrorSubscription?.cancel();
+    if (_discovering) {
+      unawaited(widget.bridge.stopLanDiscovery().catchError((Object _) {}));
+    }
     _uri.dispose();
     _baseUrl.dispose();
     super.dispose();
@@ -175,6 +244,65 @@ class _PairScreenState extends State<PairScreen> {
                         label: Text(_scanning ? '正在打开相机…' : '扫描二维码'),
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: busy ? null : _toggleDiscovery,
+                      icon: _discovering
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.wifi_find, size: 20),
+                      label: Text(_discovering ? '正在查找局域网宿主…' : '发现局域网宿主'),
+                    ),
+                    if (_discovering && _lanHosts.isEmpty) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        '需要与电脑处于同一局域网，且宿主已开启 v2 局域网入口与 mDNS。',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: DshColors.textMuted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                    if (_lanError != null) ...[
+                      const SizedBox(height: 10),
+                      ErrorBanner(_lanError!),
+                    ],
+                    if (_lanNotice != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        _lanNotice!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: DshColors.primary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                    if (_lanHosts.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      for (final host in _lanHosts)
+                        Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: ListTile(
+                            leading: const Icon(Icons.computer, size: 22),
+                            title: Text(
+                              host.name.trim().isEmpty
+                                  ? host.baseUrl
+                                  : host.name,
+                            ),
+                            subtitle: Text(
+                              host.baseUrl,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () => _chooseLanHost(host),
+                          ),
+                        ),
+                    ],
                     const SizedBox(height: 24),
                     Row(
                       children: [

@@ -309,7 +309,7 @@ DshTransport（Kotlin 接口）
   - SRV：实例名 → 端口/target
   - TXT：`proto=2`、`instance`、`path`、`name`
   - A/AAAA：绑定地址
-- App `NsdManager` 浏览，过滤 `proto=2`，选中后填 base URL；仍要扫码/粘贴票据。注：`LanDiscovery` 仅保留在冻结的 Compose 前端，Flutter 配对页当前没有发现入口。
+- App `NsdManager` 浏览，过滤 `proto=2`，选中后填 base URL；仍要扫码/粘贴票据。Flutter 配对页与冻结的 Compose 前端均接入同一 `LanDiscovery`。
 - 旧版 `_dsh-mobile._tcp` 属于上游 0.5.x，不复用。
 - 绑定 `127.0.0.1` 时不广播；WSL 与 Windows 模拟器多播不互通，跨机 mDNS 未端到端验证。
 
@@ -498,6 +498,7 @@ data class Line(
   - 路由判定：URL host 落在 `100.64.0.0/10` 或 `fd7a:115c:a1e0::/48` 且 tailnet 已运行、P2P 未占用时，OkHttp 走 SOCKS；其余线路仍直连。
   - 线路里填宿主 tailnet IP（如 `http://100.x.y.z:3090` 或 ingress 端口）；MagicDNS 名称暂不支持，因为 OkHttp 会先做本地 DNS。
   - `filesDir/tailnet` 在解配时不删除，换配对不用重新审批；整机不建 VpnService。
+  - 解配会先尽力向宿主 `DELETE /devices/{deviceId}` 撤销当前设备凭据（2.5s 超时）；离线或宿主不可达时本地解配照常完成。
 
 #### Cloudflare
 
@@ -677,7 +678,7 @@ data class Line(
 
 | 页面 | 内容 |
 |---|---|
-| 配对 | 扫码、粘贴、深链、多 URL 选择、失败分类（Flutter 配对页无 LAN 发现入口；`LanDiscovery` 只在已冻结的原生 Compose 中） |
+| 配对 | 扫码、粘贴、深链、多 URL 选择、失败分类；Flutter 配对页与原生 Compose 均支持 `LanDiscovery` 局域网发现（只预填地址，不自动配对） |
 | 会话列表 | 刷新、空态/错误、管理员新建、作用域门禁、线路状态、置顶/归档分区、长按操作 |
 | 对话 | 流式文本、推理、上下文、工具卡、审批/提问、发送/停止、加载更早、模型 seat、排队/插话、右抽屉插件内容/计划区、断线修复条 |
 | 设置 | 设备列表/作用域/撤销/重命名、线路选择、外观/玻璃、P2P/tsnet、插件页、关于/许可证 |
@@ -716,7 +717,7 @@ Flutter 实现建议：
 | 前台服务 | Kotlin `StreamService`；Flutter 不持有 |
 | 通知点回 | Kotlin 打开 session；Flutter 按 state 导航 |
 | 深链 | Activity 接收 `dshpair://`；Kotlin 配对 |
-| LAN 发现 | Kotlin `LanDiscovery` → events（仅冻结 Compose 使用；Flutter 配对页未接入） |
+| LAN 发现 | Kotlin `LanDiscovery` → Bridge 事件（Flutter 配对页与冻结 Compose 共用） |
 | 凭据 | Kotlin Keystore；Flutter 无接口读取 |
 | 文件/图片 | Flutter 选择 URI → Kotlin 上传/读取；工作区文件由宿主生成一次性 receipt |
 

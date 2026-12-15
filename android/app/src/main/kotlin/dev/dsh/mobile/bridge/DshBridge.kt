@@ -2,6 +2,7 @@ package dev.dsh.mobile.bridge
 
 import dev.dsh.mobile.AppContainer
 import dev.dsh.mobile.core.model.QuestionAnswerItem
+import dev.dsh.mobile.data.LanDiscovery
 import dev.dsh.mobile.data.friendly
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
@@ -54,6 +55,9 @@ class DshBridge(
     /** A deep link that arrived before Dart was listening, replayed on `ready`. */
     private var pendingDeepLink: Map<String, Any?>? = null
 
+    /** DNS-SD browser while the Flutter pair screen is looking for nearby hosts. */
+    private var lanDiscovery: LanDiscovery? = null
+
     /**
      * Delivers a pairing/session link to Flutter. Before Dart calls `ready` the
      * link is buffered: the engine attaches before `main()` runs, so an intent
@@ -76,6 +80,8 @@ class DshBridge(
         sentImages.clear()
         terminalKey = null
         terminalChars = 0
+        lanDiscovery?.stop()
+        lanDiscovery = null
         methods.setMethodCallHandler(null)
         events.setStreamHandler(null)
         scope.cancel()
@@ -649,6 +655,39 @@ class DshBridge(
                     if (!container.openUrl(url)) {
                         return result.error("openUrl", "没有可打开该链接的应用", null)
                     }
+                    result.success(ok())
+                }
+
+                "startLanDiscovery" -> {
+                    val discovery = lanDiscovery ?: container.createLanDiscovery().also {
+                        lanDiscovery = it
+                    }
+                    discovery.start(
+                        onUpdate = { hosts ->
+                            val rows = hosts.map { host ->
+                                linkedMapOf<String, Any?>(
+                                    "serviceName" to host.serviceName,
+                                    "name" to host.name,
+                                    "host" to host.host,
+                                    "port" to host.port,
+                                    "instanceId" to host.instanceId,
+                                    "path" to host.path,
+                                    "baseUrl" to host.baseUrl,
+                                )
+                            }
+                            runCatching {
+                                methods.invokeMethod("lanHosts", linkedMapOf("hosts" to rows))
+                            }
+                        },
+                        onError = { message ->
+                            runCatching { methods.invokeMethod("lanError", message) }
+                        },
+                    )
+                    result.success(ok())
+                }
+
+                "stopLanDiscovery" -> {
+                    lanDiscovery?.stop()
                     result.success(ok())
                 }
 

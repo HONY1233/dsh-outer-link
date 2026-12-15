@@ -1,4 +1,5 @@
 import 'package:dsh_flutter_ui/bridge.dart';
+import 'package:dsh_flutter_ui/models.dart';
 import 'package:dsh_flutter_ui/glass.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -171,6 +172,61 @@ void main() {
     });
 
     expect(() => DshBridge().send('hi'), throwsA(isA<PlatformException>()));
+  });
+
+  test('lan discovery starts, stops and delivers hosts and errors', () async {
+    final seen = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      seen.add(call);
+      return {'ok': true};
+    });
+
+    final bridge = DshBridge();
+    bridge.setDeepLinkHandler((_) {});
+    final hosts = <List<DshLanHost>>[];
+    final errors = <String>[];
+    final hostSub = bridge.lanHosts.listen(hosts.add);
+    final errorSub = bridge.lanErrors.listen(errors.add);
+
+    await bridge.startLanDiscovery();
+    await bridge.stopLanDiscovery();
+
+    const codec = StandardMethodCodec();
+    await messenger.handlePlatformMessage(
+      channel.name,
+      codec.encodeMethodCall(
+        const MethodCall('lanHosts', {
+          'hosts': [
+            {
+              'serviceName': 'DSH (dev4001)',
+              'name': 'Desk',
+              'host': '192.168.1.20',
+              'port': 51887,
+              'instanceId': 'dev4001',
+              'path': '/api/mobile/v2',
+              'baseUrl': 'http://192.168.1.20:51887',
+            },
+          ],
+        }),
+      ),
+      (_) {},
+    );
+    await messenger.handlePlatformMessage(
+      channel.name,
+      codec.encodeMethodCall(const MethodCall('lanError', 'no multicast')),
+      (_) {},
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(seen.map((call) => call.method), [
+      'startLanDiscovery',
+      'stopLanDiscovery',
+    ]);
+    expect(hosts.single.single.name, 'Desk');
+    expect(hosts.single.single.baseUrl, 'http://192.168.1.20:51887');
+    expect(errors.single, 'no multicast');
+    await hostSub.cancel();
+    await errorSub.cancel();
   });
 
   test('scanPairQr returns the native scanner result', () async {

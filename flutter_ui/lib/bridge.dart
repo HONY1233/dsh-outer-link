@@ -40,6 +40,17 @@ class DshBridge {
 
   Stream<Map<String, dynamic>> get terminalOutput => _terminalOutput.stream;
 
+  /// Hosts found by `_dsh-v2._tcp` DNS-SD browsing while the pair screen is open.
+  final StreamController<List<DshLanHost>> _lanHosts =
+      StreamController<List<DshLanHost>>.broadcast();
+
+  Stream<List<DshLanHost>> get lanHosts => _lanHosts.stream;
+
+  final StreamController<String> _lanErrors =
+      StreamController<String>.broadcast();
+
+  Stream<String> get lanErrors => _lanErrors.stream;
+
   /// Emitted once the platform's own splash window is gone. On Android 12+ the
   /// system splash covers the Flutter view for a while after the first frame,
   /// so the branded card may only start its minimum display after this.
@@ -115,6 +126,25 @@ class DshBridge {
         _splashExits.add(null);
         return null;
       }
+      if (call.method == 'lanHosts') {
+        final raw = call.arguments;
+        if (raw is Map) {
+          final list = raw['hosts'];
+          if (list is List) {
+            _lanHosts.add(
+              list
+                  .whereType<Map>()
+                  .map(DshLanHost.fromMap)
+                  .toList(growable: false),
+            );
+          }
+        }
+        return null;
+      }
+      if (call.method == 'lanError') {
+        _lanErrors.add(call.arguments?.toString() ?? '局域网发现失败');
+        return null;
+      }
       if (call.method != 'deepLink') return null;
       final raw = call.arguments;
       if (raw is Map) handler(Map<String, dynamic>.from(raw));
@@ -146,6 +176,11 @@ class DshBridge {
   }
 
   Future<void> unpair() => _invoke('unpair');
+
+  /// Start/stop native DNS-SD browsing for `_dsh-v2._tcp`.
+  Future<void> startLanDiscovery() => _invoke('startLanDiscovery');
+
+  Future<void> stopLanDiscovery() => _invoke('stopLanDiscovery');
 
   Future<void> beginAddHost() => _invoke('beginAddHost');
 
