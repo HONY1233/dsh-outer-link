@@ -6,9 +6,11 @@ import {
   advertise,
   answerForQuery,
   buildAdvertisement,
+  createDiscoveryDoor,
   normalizeServiceType,
   startDiscovery,
 } from '../../lib/mobile-v2/discovery.js'
+import { normalizeConfig } from '../../lib/mobile-v2/config.js'
 
 /** Quiet Cordis-context double. */
 function context({ host = '127.0.0.1', port = 3090 } = {}) {
@@ -162,5 +164,81 @@ test('advertises the non-loopback bind address and tears down with the effect', 
   assert.equal(fake.responses[0].answers[3].data, '192.168.1.20')
 
   ctx.effects[0]()
+  assert.equal(fake.destroyed, true)
+})
+
+
+test('advertises the mobile ingress address and port when ingress is enabled', () => {
+  const ctx = context({ host: '127.0.0.1', port: 3090 })
+  const fake = new FakeMdns()
+  startDiscovery(ctx, {
+    basePath: '/api/mobile/v2',
+    instanceId: 'dev4001',
+    instanceName: 'WSL Dev',
+    ingress: { enabled: true, host: '192.168.50.10', port: 51887 },
+    discovery: { enabled: true, serviceType: '_dsh-v2._tcp', address: '', ttl: 120 },
+  }, () => fake)
+  assert.equal(ctx.effects.length, 1)
+  assert.equal(fake.responses.length, 1)
+  assert.equal(fake.responses[0].answers[3].data, '192.168.50.10')
+  assert.equal(fake.responses[0].answers[1].data.port, 51887)
+
+  ctx.effects[0]()
+  assert.equal(fake.destroyed, true)
+})
+
+test('wildcard ingress uses the configured discovery address and still skips loopback ingress', () => {
+  const ctx = context({ host: '192.168.1.20', port: 3090 })
+  const fake = new FakeMdns()
+  startDiscovery(ctx, {
+    basePath: '/api/mobile/v2',
+    instanceId: 'dev4001',
+    instanceName: 'WSL Dev',
+    ingress: { enabled: true, host: '0.0.0.0', port: 51887 },
+    discovery: { enabled: true, serviceType: '_dsh-v2._tcp', address: '10.0.0.5', ttl: 120 },
+  }, () => fake)
+  assert.equal(fake.responses.length, 1)
+  assert.equal(fake.responses[0].answers[3].data, '10.0.0.5')
+  assert.equal(fake.responses[0].answers[1].data.port, 51887)
+  ctx.effects[0]()
+
+  const loopback = context({ host: '192.168.1.20', port: 3090 })
+  const skipped = new FakeMdns()
+  startDiscovery(loopback, {
+    basePath: '/api/mobile/v2',
+    instanceId: 'dev4001',
+    instanceName: 'WSL Dev',
+    ingress: { enabled: true, host: '127.0.0.1', port: 51887 },
+    discovery: { enabled: true, serviceType: '_dsh-v2._tcp', address: '', ttl: 120 },
+  }, () => skipped)
+  assert.equal(loopback.effects.length, 0)
+  assert.equal(skipped.responses.length, 0)
+})
+
+
+test('wildcard ingress picks a LAN address over Tailscale for mDNS', () => {
+  const fake = new FakeMdns()
+  const config = normalizeConfig({
+    enabled: true,
+    instanceId: 'dev4001',
+    instanceName: 'WSL Dev',
+    ingress: { enabled: true, host: '0.0.0.0', port: 51887 },
+    discovery: { enabled: true, address: '', ttl: 120 },
+  })
+  const door = createDiscoveryDoor(
+    config,
+    { provider: (key) => (key === 'logger' ? () => ({ info() {}, warn() {} }) : null) },
+    () => fake,
+    {
+      lo: [{ address: '127.0.0.1', family: 'IPv4', internal: true }],
+      tailscale0: [{ address: '100.64.1.9', family: 'IPv4', internal: false }],
+      eth0: [{ address: '192.168.1.20', family: 'IPv4', internal: false }],
+      eth1: [{ address: 'fe80::1', family: 'IPv6', internal: false }],
+    },
+  )
+  assert.equal(fake.responses.length, 1)
+  assert.equal(fake.responses[0].answers[3].data, '192.168.1.20')
+  assert.equal(fake.responses[0].answers[1].data.port, 51887)
+  door.stop()
   assert.equal(fake.destroyed, true)
 })

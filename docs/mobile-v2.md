@@ -28,7 +28,7 @@
 - `features` / `limits`：能力列表与分页/附件/事件批量限制。
 - `ingress`：移动专用入口。默认关闭，开启后默认仅监听 `127.0.0.1:51887`。它**只转发 v2 API 前缀与 `/rtc/ws`**，其他 DSH 路由一律 404；转发到上游时改写 `Host` 为回环地址。设为 `host: "0.0.0.0"`（局域网/所有网卡）或某个 tailnet IP（如 `100.x.y.z`）时，非回环地址会作为宿主只读线路发布到 `capabilities.lines`。
 - `cloudflare`：默认关闭。`mode: "quick"` 使用 `cloudflared tunnel --url` 生成临时地址；`mode: "named"` 需要同时配置 `token` 与 `hostname`。`token` 只保存在这份 `0600` 文件中，不出现在状态、二维码、日志或 capabilities 里。
-- `discovery`：mDNS/DNS-SD 广播，默认开启，服务类型 `_dsh-v2._tcp`；回环地址场景自动跳过。`ttl` 默认 120。
+- `discovery`：mDNS/DNS-SD 广播，默认开启，服务类型 `_dsh-v2._tcp`；`ttl` 默认 120。启用 `ingress` 时广播 ingress 的地址与端口（`0.0.0.0`/`::` 时优先选局域网 IPv4，其次 Tailscale），回环 ingress 或没有可用非回环地址时自动跳过；未启用 ingress 的旧直连挂载退回广播 Web 服务地址。
 - `rtc`：WebRTC 信令与 DataChannel 隧道，默认开启；`iceServers`、`relayOnly`、`upstream` 可按需配置。
 - `pluginContent.pluginRecords`：是否允许读取第三方插件 `plugin:*` 原始记录，默认 `false`（只暴露安全投影）。
 - `webUi.url`：可选的外部可达桌面 Web UI 地址，默认为空，不在宿主侧从回环地址推导。

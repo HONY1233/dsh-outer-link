@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { cloudflaredArgs, installCloudflare, parseQuickUrl } from '../../lib/mobile-v2/cloudflare.js'
+import { cloudflaredArgs, ingressTarget, installCloudflare, parseQuickUrl } from '../../lib/mobile-v2/cloudflare.js'
 
 function fakeContext() {
   const disposers = []
@@ -131,4 +131,31 @@ test('named tunnels pass the token as its own argument', () => {
     cloudflaredArgs('quick', { target: 'http://127.0.0.1:51887' }),
     ['tunnel', '--no-autoupdate', '--loglevel', 'info', '--url', 'http://127.0.0.1:51887'],
   )
+})
+
+
+test('cloudflared targets the ingress bind address', () => {
+  assert.equal(ingressTarget({ ingress: { host: '127.0.0.1', port: 51887 } }), 'http://127.0.0.1:51887')
+  assert.equal(ingressTarget({ ingress: { host: '0.0.0.0', port: 51887 } }), 'http://127.0.0.1:51887')
+  assert.equal(ingressTarget({ ingress: { host: '::', port: 51887 } }), 'http://[::1]:51887')
+  assert.equal(ingressTarget({ ingress: { host: '100.64.1.9', port: 51887 } }), 'http://100.64.1.9:51887')
+  assert.equal(ingressTarget({ ingress: { host: 'fd7a:115c:a1e0::1', port: 51887 } }), 'http://[fd7a:115c:a1e0::1]:51887')
+})
+
+test('quick tunnel is launched against a specific ingress bind address', { timeout: 10_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-cf-'))
+  const argsFile = join(dir, 'args.txt')
+  const fake = script(`printf '%s\n' "$@" > '${argsFile}'; echo 'https://bind-test-1234.trycloudflare.com' >&2; exec sleep 30`)
+  const { ctx, disposers } = fakeContext()
+  const provider = installCloudflare(ctx, {
+    ingress: { enabled: true, host: '100.64.1.9', port: 51887 },
+    cloudflare: { enabled: true, mode: 'quick', binary: fake.path, token: '', hostname: '', name: '' },
+  })
+  const lines = await waitFor(() => (provider.lines().length === 1 ? provider.lines() : null))
+  assert.ok(lines)
+  const args = (await import('node:fs')).readFileSync(argsFile, 'utf8')
+  assert.match(args, /http:\/\/100\.64\.1\.9:51887/)
+  for (const dispose of disposers) dispose()
+  fake.cleanup()
+  rmSync(dir, { recursive: true, force: true })
 })

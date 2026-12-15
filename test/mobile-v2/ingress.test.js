@@ -5,7 +5,7 @@ import test from 'node:test'
 
 import { WebSocket, WebSocketServer } from 'ws'
 
-import { allowed, installIngress } from '../../lib/mobile-v2/ingress.js'
+import { allowed, createIngressDoor, installIngress } from '../../lib/mobile-v2/ingress.js'
 
 function freePort() {
   return new Promise((resolve) => {
@@ -124,4 +124,30 @@ test('allowlist covers only the v2 base and signaling', () => {
   assert.equal(allowed('/api/mobile/v20/health', '/api/mobile/v2'), false)
   assert.equal(allowed('/rtc/wsx', '/api/mobile/v2'), false)
   assert.equal(allowed('/', '/api/mobile/v2'), false)
+})
+
+
+test('forwards to a non-default upstream bind host', { timeout: 15_000 }, async () => {
+  const target = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end('{"host":"127.0.0.2"}')
+  })
+  await new Promise((resolve) => target.listen(0, '127.0.0.2', resolve))
+  const targetPort = target.address().port
+  const port = await freePort()
+  const door = createIngressDoor(
+    { basePath: '/api/mobile/v2', ingress: { enabled: true, host: '127.0.0.1', port } },
+    {
+      provider: (key) => {
+        if (key === 'upstreamPort') return () => targetPort
+        if (key === 'hostAddress') return () => '127.0.0.2'
+        if (key === 'logger') return () => ({ info() {}, warn() {} })
+        return null
+      },
+    },
+  )
+  const response = await waitFor(`http://127.0.0.1:${port}/api/mobile/v2/health`)
+  assert.deepEqual(await response.json(), { host: '127.0.0.2' })
+  await door.stop()
+  await new Promise((resolve) => target.close(resolve))
 })
