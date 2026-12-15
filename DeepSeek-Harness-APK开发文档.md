@@ -358,7 +358,8 @@ npm test
 | 动效 | ✅ Tier 0 矢量基元与 Tier 1 `morphnext` 图标形变；reduced-motion 回退测试通过；Skia 配置未改 |
 | 模拟器 / 真机手动回归 | ⚠️ 本会话未重新启动模拟器或真机；此前 0.2.1 的 x86_64 AVD 与设备端验证记录保留在下一行，0.3.0 发布前建议按变更范围补一次手动冒烟 |
 | TalkBack / 200% 字体 | ✅ `semantics_test.dart` 与 320dp/2x 布局用例通过；未做真人 TalkBack 全程走查 |
-| CI | ⚠️ 本轮改动尚未推送；推送后由 Actions 复跑 contract/host/flutter |
+| CI | ✅ 已推送并触发 Actions 全量通过（contract / host / flutter / android 单测与 lint），run `49492306552` |
+| GitHub Release 资产 | ✅ `dsh-mobile-0.3.0-arm64-v8a.apk` 已上传至 `v0.3.0`，重新下载校验 SHA-256 与本地一致 |
 
 ### 0.2.1 验收记录（2026-12-15）
 
