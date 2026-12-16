@@ -1,6 +1,6 @@
 # DeepSeek Harness 插件开发文档
 
-> **定位（2026-12-16）**：v2 契约与端点参考。原“薄 fork”集成路线（[`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md)）未采用；现行宿主形态与边界以 [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md) 为准。
+> **定位（2026-12-16）**：v2 契约与端点参考。原“薄 fork”集成路线（[`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md)）未采用；现行宿主形态与边界以 [`DeepSeek-Harness-插件与APK总体规格书.md`](../../DeepSeek-Harness-插件与APK总体规格书.md) 为准。
 
 > **基座：`WNLUO/dsh-mobile-plugin` 0.5.x（上游参考）**
 > **客户端：自研 APK `dev.dsh.mobile`（Flutter + Kotlin），走 v2 协议**

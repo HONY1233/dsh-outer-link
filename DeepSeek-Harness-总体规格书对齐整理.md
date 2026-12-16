@@ -45,7 +45,7 @@
 | `contract/PROTOCOL.md`、`openapi.yaml` | 随工作区改动，需要和 0.5.0 新增字段复核 | 保留为协议事实来源 |
 | `DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md` | 状态仍写“方案稿待确认”；0.5.0 代码已大幅落地 | 改为“实施中/已实施”状态；作为 0.5.0 协议与状态机权威 |
 | `DeepSeek-Harness-界面布局重构方案-v1.1.md` | 0.5.0 UI 唯一入口，但未入库 | 保留为 UI 权威；入库时补状态 |
-| `DeepSeek-Harness-完整开发文档.md` | 仍写当前版本 `0.4.0 (6)` | 升到 0.5.0 并补宿主/连接/布局章节 |
+| `DeepSeek-Harness-完整开发文档.md` | 原写当前版本 `0.4.0 (6)`；已升至 `0.5.0 (7)` 并补连接/布局摘要（2026-12-16） | 已处理 |
 | `DeepSeek-Harness-APK开发文档.md` | 已随工作区更新 | 保留为构建/发布权威 |
 
 ### B. 阶段方案（已实施，冻结为记录）
@@ -63,7 +63,7 @@
 | 文档 | 冲突点 | 建议 |
 |---|---|---|
 | `DeepSeek-Harness-插件集成方案-v4.md` | 写的是 fork 上游 + `lib/mobile-v2/` + v1/v2 共存；代码实际是独立 `host-plugin/`，v2-only | 等“宿主形态”拍板后改写为现状或迁移计划 |
-| `DeepSeek-Harness-插件开发文档.md` | 头部称“已被 v4 取代”，但 v4 未落地 | 摘掉“被取代”或调整指向，保留 v2 端点参考价值 |
+| `DeepSeek-Harness-插件开发文档.md` | 描述薄 fork/子模块集成，与独立 `host-plugin` 现状冲突 | 已归档至 `docs/archive/`；现行宿主参考改为 `host-plugin/README.md` 与总纲 |
 | （新）总体规格书 | 未入库；多项与当前实现冲突 | 拍板后决定入库位置与定位（见 §4） |
 
 另：`DeepSeek-Harness-手机端美化参考项目与落地方案.md`、`DeepSeek-Harness-界面设计方案.md`（v3）可归为历史参考。

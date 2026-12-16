@@ -1,7 +1,7 @@
 # DeepSeek Harness 插件命名与对齐方案
 
 > **状态（2026-12-15）**：**P0/P1 宿主与 Flutter 侧均已实施，桌面配对/设备管理面板已补**——`host-plugin/` 现可作为 DSH 桌面插件 bundle 安装（`dsh.bundle.patch`、`cordis.patch.yml`、`locale` meta、`icon.png`）；品牌显示名对齐、网关自身保护/展示、`plugin-content` 的 `sources`/`pluginTitle` 增量已落地；Flutter 侧解析 `protected` 并展示“连接依赖 · 不可关闭”，`others` 按插件来源分组与独立折叠已落地；桌面设置页新增“移动网关”面板（`dsh.client`、`client/client.js`、`settings.section`）并配套本地控制面路由 `/api/mobile-gateway/panel/*`（生成二维码、复制配对串、设备改名/作用域/撤销）。`host-plugin` 130/130、Flutter 152/152 测试通过，`plugins.png` golden 已更新。**待实施**：P2 fork 发布名（随 v4 fork 与发布决定）。
-> **关联**：[`DeepSeek-Harness-插件开发文档.md`](DeepSeek-Harness-插件开发文档.md)、[`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md)、[`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md)、[`DeepSeek-Harness-界面设计方案-v4.md`](DeepSeek-Harness-界面设计方案-v4.md)、[`DeepSeek-Harness-手机端美化开发文档.md`](DeepSeek-Harness-手机端美化开发文档.md)
+> **关联**：[`DeepSeek-Harness-插件开发文档.md`](DeepSeek-Harness-插件开发文档.md)、[`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md)、[`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md)、[`DeepSeek-Harness-界面设计方案-v4.md`](DeepSeek-Harness-界面设计方案-v4.md)、[`DeepSeek-Harness-手机端美化开发文档.md`](../../DeepSeek-Harness-手机端美化开发文档.md)
 > **命名约定来源**：[`README.md`](README.md) 的“命名约定”——**显示名统一 DeepSeek Harness；协议/构建/存储等内部标识保持 `dsh` / `DSH` 不变**。
 
 ---

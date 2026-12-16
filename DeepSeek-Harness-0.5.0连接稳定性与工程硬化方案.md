@@ -1,6 +1,6 @@
 # DeepSeek Harness 手机端 0.5.0 连接稳定性与工程硬化方案（v1.4 整合版）
 
-> **状态**：实施中（2026-12-16）：0.5.0 连接与布局改动已在工作区，待验收与提交；总纲见 [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md)
+> **状态**：已实施（0.5.0，2026-12-16 提交 `34596101` / `b11a1f32`）；实际门禁：宿主 144、Flutter 206 测试 / 12 golden、contract 与 Android 单测 + lint 通过；0.5.0 release 构建待执行。总纲见 [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md)
 > **基线**：`0.4.0 (6)` 已发布；Flutter 181 测试 / 12 golden、宿主插件 139 测试、v2 契约夹具通过
 > **输入文档**：《DeepSeek Harness 手机端 0.4.0 优化方案（v1.3 整合版）》《0.4.0 工程实现细则增补（v1.3）》
 > **定位**：把 v1.3 的「连接四层模型 + 状态机 + 稳定性 + 工程实现细则」与当前代码库对齐，形成可落地的 0.5.0 方案。0.4.0 已交付的四项功能不重做；本方案补的是连接可观测性、可恢复性、幂等/并发/升级/诊断等工程硬化。
@@ -512,7 +512,7 @@ I6: 去重键优先级 官方事件 seq → rpcId → clientMessageId；无重�
 ## 6. 文档关系与后续
 
 - 本文档整合并取代 v1.3 方案在本项目中的落地口径；v1.3 原文保留为需求来源文档。
-- 0.4.0 四个功能的设计细节见 `DeepSeek-Harness-0.4.0优化方案.md` 与 `DeepSeek-Harness-完整开发文档.md`；本次硬化落地后，同步更新：
+- 0.4.0 四个功能的设计细节见 `docs/archive/DeepSeek-Harness-0.4.0优化方案.md` 与 `DeepSeek-Harness-完整开发文档.md`；本次硬化落地后，同步更新：
   - `contract/PROTOCOL.md`、`contract/openapi.yaml`、`contract/events.schema.json`、`contract/fixtures/`、`contract/validate.py`
   - `host-plugin/README.md`、`flutter_ui/README.md`、`android/README.md`
   - `DeepSeek-Harness-APK开发文档.md` 验收记录（`0.5.0 (7)`）

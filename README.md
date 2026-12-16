@@ -13,7 +13,7 @@ DeepSeek Harness 的 Android 客户端与宿主插件。**Flutter 是唯一用�
 
 - 产品显示名统一为 **DeepSeek Harness**（旧称/内部缩写 `DSH`）。
 - 为兼容既有配对、构建与协议，以下内部标识保持 `dsh` / `DSH` 不变：applicationId `dev.dsh.mobile`、深链 `dshpair://`、`DSH_*` 环境变量、v2 路由 `/api/mobile/v2`、Kotlin 包名与仓库目录名。
-- 宿主插件只改显示名（“DeepSeek Harness 移动网关”）；包名/Cordis 模块名 `dsh-mobile-gateway`、存储路径 `$DSH_HOME/storages/dsh-mobile-gateway/`、mDNS 服务类型 `_dsh-v2._tcp` 与 DataChannel `dsh` 保持，详见 [`DeepSeek-Harness-插件命名与对齐方案.md`](DeepSeek-Harness-插件命名与对齐方案.md)。
+- 宿主插件只改显示名（“DeepSeek Harness 移动网关”）；包名/Cordis 模块名 `dsh-mobile-gateway`、存储路径 `$DSH_HOME/storages/dsh-mobile-gateway/`、mDNS 服务类型 `_dsh-v2._tcp` 与 DataChannel `dsh` 保持，详见 [`DeepSeek-Harness-插件命名与对齐方案.md`](docs/archive/DeepSeek-Harness-插件命名与对齐方案.md)。
 - 文档文件名统一为 `DeepSeek-Harness-*.md`；不再使用旧的 `DSH-*.md` 名称。
 
 ## 能力
@@ -188,22 +188,13 @@ DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-mobile' | base64
 |---|---|
 | [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md) | **项目唯一总纲：独立宿主插件、APK、协议、面板、线路与发布口径（2026-12-16）** |
 | [`DeepSeek-Harness-总体规格书对齐整理.md`](DeepSeek-Harness-总体规格书对齐整理.md) | 总纲与现状差距矩阵、文档分层与拍板记录 |
-| [`DeepSeek-Harness-总纲落地计划书.md`](DeepSeek-Harness-总纲落地计划书.md) | 总纲落地工作流、里程碑、验证结果与待办 |
+| [`DeepSeek-Harness-总纲落地计划书.md`](DeepSeek-Harness-总纲落地计划书.md) | 按总纲拆解的 WBS、M0–M4 里程碑、验收门禁、风险与后续候选池 |
 | [`DeepSeek-Harness-界面布局重构方案-v1.1.md`](DeepSeek-Harness-界面布局重构方案-v1.1.md) | **0.5.0 界面布局唯一入口：两级三极、ConnectionDock/DockSheet、左右面板、手势与验收清单** |
 | [`DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md`](DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md) | **0.5.0 连接方案（v1.4 整合）：连接四层模型、状态机、幂等/并发/升级与工程硬化** |
 | [`DeepSeek-Harness-完整开发文档.md`](DeepSeek-Harness-完整开发文档.md) | **完整开发手册：架构、模块、协议、扩展、测试、发布、安全与排障** |
-| [`DeepSeek-Harness-APK开发文档.md`](DeepSeek-Harness-APK开发文档.md) | APK 构建、签名、发布、安装、验收、安全、排障 |
-| [`DeepSeek-Harness-下一阶段开发计划.md`](DeepSeek-Harness-下一阶段开发计划.md) | **0.3.0 候选计划：界面 v4、插件悬浮窗、矢量动效、回归发布** |
-| [`DeepSeek-Harness-移动端开发方案.md`](DeepSeek-Harness-移动端开发方案.md) | 总体架构、协议、传输、路线图与变更记录 |
-| [`DeepSeek-Harness-插件开发文档.md`](DeepSeek-Harness-插件开发文档.md) | Node 宿主插件集成、v2 网关与插件数据面 |
-| [`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md) | v4 传输与插件装配 |
-| [`DeepSeek-Harness-插件命名与对齐方案.md`](DeepSeek-Harness-插件命名与对齐方案.md) | 插件品牌对齐、网关保护/展示、插件内容来源分组、桌面配对/设备管理面板（已实施）；fork 发布名（P2 待定） |
-| [`DeepSeek-Harness-界面设计方案.md`](DeepSeek-Harness-界面设计方案.md) | v3 信息架构（历史） |
-| [`DeepSeek-Harness-界面设计方案-v4.md`](DeepSeek-Harness-界面设计方案-v4.md) | **v4 主界面极简化（已实现）：主界面只保留对话页** |
+| [`host-plugin/README.md`](host-plugin/README.md) | 宿主插件安装/配置、v2 契约端点与桌面配对面板 |
 | [`DeepSeek-Harness-手机端美化开发文档.md`](DeepSeek-Harness-手机端美化开发文档.md) | 手机端视觉总文档：令牌、玻璃、组件、动效与验收 |
-| [`DeepSeek-Harness-手机端美化参考项目与落地方案.md`](DeepSeek-Harness-手机端美化参考项目与落地方案.md) | 美化参考项目调研与分阶段落地方案 |
-| [`DeepSeek-Harness-矢量动效方案.md`](DeepSeek-Harness-矢量动效方案.md) | 矢量动效开源项目调研与分层方案（Tier 0/Tier 1 已实现） |
-| [`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md) | 插件内容应用内悬浮窗（MVP 已实现） |
+| [`docs/archive/README.md`](docs/archive/README.md) | 历史归档索引（0.3.0/0.4.0 阶段方案、旧版信息架构、薄 fork 方案、旧版开发方案等 12 份） |
 | [`android/README.md`](android/README.md) | Kotlin 模块、Flutter 宿主、配对、运行细节 |
 | [`flutter_ui/README.md`](flutter_ui/README.md) | Flutter 结构、状态导航、会话工具/浮窗、视觉与测试 |
 | [`contract/PROTOCOL.md`](contract/PROTOCOL.md) | v2 协议、端点和能力协商 |

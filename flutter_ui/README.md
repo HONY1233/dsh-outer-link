@@ -140,6 +140,6 @@ Flutter 代码通过 `android/` 的 `:flutter` 模块编入 APK。宿主 `app/bu
 
 - [`../DeepSeek-Harness-APK开发文档.md`](../DeepSeek-Harness-APK开发文档.md)：APK 构建、签名、发布、验收、排障
 - [`../DeepSeek-Harness-界面布局重构方案-v1.1.md`](../DeepSeek-Harness-界面布局重构方案-v1.1.md)：0.5.0 布局重构唯一入口与验收清单
-- [`../DeepSeek-Harness-界面设计方案.md`](../DeepSeek-Harness-界面设计方案.md)：v3 信息架构与抽屉/输入区设计（历史）
+- [`../DeepSeek-Harness-界面设计方案.md`](../docs/archive/DeepSeek-Harness-界面设计方案.md)：v3 信息架构与抽屉/输入区设计（历史）
 - [`../android/README.md`](../android/README.md)：Kotlin 模块、Bridge、配对、运行
-- [`../DeepSeek-Harness-移动端开发方案.md`](../DeepSeek-Harness-移动端开发方案.md)：总体架构与路线图
+- [`../DeepSeek-Harness-移动端开发方案.md`](../docs/archive/DeepSeek-Harness-移动端开发方案.md)：总体架构与路线图

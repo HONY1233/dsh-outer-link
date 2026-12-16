@@ -18,7 +18,7 @@ DeepSeek Harness APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 项 | 值 |
 |---|---|
 | applicationId | `dev.dsh.mobile` |
-| versionName / versionCode | `0.4.0` / `6` |
+| versionName / versionCode | `0.5.0` / `7` |
 | minSdk / targetSdk / compileSdk | 26 / 36 / 36 |
 | NDK | `28.2.13676358`（固定，见 §5） |
 | Flutter | 3.50.3 stable |
@@ -27,7 +27,7 @@ DeepSeek Harness APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 发布 ABI | `arm64-v8a` |
 | Debug 默认 ABI | `x86_64`（模拟器）；真机用 `-PdshDebugAbi=arm64-v8a` |
 
-当前工作区实测体积：Debug 约 125 MB（x86_64），Release 0.3.1 为 64,845,038 B（约 61.8 MB，arm64）；0.4.0 待发布构建后回填。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
+当前工作区实测体积：Debug 约 125 MB（x86_64）；Release 最近已发布 0.4.0 为 64,861,422 B（约 61.8 MB，arm64），0.3.1 为 64,845,038 B；0.5.0 待构建后回填。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
 
 ## 2. APK 分层
 
@@ -352,6 +352,14 @@ npm test
 - [ ] 后台通知、审批动作、会话恢复符合改动范围
 - [ ] 未验证项在发布记录中明确列出，不写成“已通过”
 
+### 0.5.0 开发门禁（2026-12-16，待发布）
+
+| 项 | 结果 |
+|---|---|
+| 构建门禁 | ✅ `contract/validate.py` 通过；宿主 144/144；`flutter analyze` 0 issue / 206 测试（12 golden）通过；Android `:core:model:testDebugUnitTest`、`:core:net:testDebugUnitTest`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过 |
+| 0.5.0 功能 | ✅ 连接四层/状态机、`ConnectionLine`、`ConnectionDock`/`DockSheet`、布局 v1.1（左右 overlay、纯导航壳、只读配置条、横滑交接）、插件状态分组、单页「设置」与「这台电脑」、重握手/幂等/乐观锁/审计/能力位、线路 `stable` 与 quick URL 排除 |
+| 未验证/待执行 | ⏳ 0.5.0 release APK 尚未构建；模拟器/真机手动验收未执行；GitHub Release 未创建 |
+
 ### 0.4.0 验收记录（2026-12-15）
 
 | 项 | 结果 |
@@ -414,7 +422,7 @@ npm test
 - **P2P 未做 ICE restart/弱网矩阵**：网络切换会重建隧道，期间可能短暂回退直连。
 - **tsnet 不支持 MagicDNS**：只对 `100.64.0.0/10` 等地址走 SOCKS5。
 - **minSdk 26**：理论支持 Android 8+，当前主要在 Android 16 模拟器/真机验证；旧 WebView/厂商后台策略未覆盖。
-- **Release 历史尚短**：当前源码 `0.4.0 (6)`，发布记录必须自行维护，不能依赖应用商店。
+- **Release 历史尚短**：当前源码 `0.5.0 (7)`，发布记录必须自行维护，不能依赖应用商店。
 
 ## 11. 故障排查
 
@@ -438,16 +446,17 @@ npm test
 | 文档 | 内容 |
 |---|---|
 | `README.md` | 项目入口、快速开始、目录与构建摘要 |
-| `DeepSeek-Harness-界面设计方案.md` | v3 信息架构（历史） |
-| `DeepSeek-Harness-界面设计方案-v4.md` | v4 主界面极简化（已实现）：对话首页、左抽屉会话列表、会话工具 Sheet |
-| `DeepSeek-Harness-插件悬浮窗方案.md` | 插件内容应用内悬浮窗（MVP 已实现） |
-| `DeepSeek-Harness-矢量动效方案.md` | 矢量动效分层方案（Tier 0/Tier 1 已实现） |
-| `DeepSeek-Harness-移动端开发方案.md` | 总体架构、协议、传输、路线图与验收 |
-| `DeepSeek-Harness-插件开发文档.md` | Node 宿主插件集成与 v2 网关 |
-| `DeepSeek-Harness-插件集成方案-v4.md` | v4 传输与插件装配 |
+| `DeepSeek-Harness-插件与APK总体规格书.md` | 项目唯一总纲（形态、宿主、APK、契约与发布口径） |
+| `DeepSeek-Harness-总纲落地计划书.md` | 总纲落地的 WBS、里程碑、验证与待办 |
+| `DeepSeek-Harness-界面布局重构方案-v1.1.md` | 0.5.0 界面布局唯一入口 |
+| `DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md` | 0.5.0 连接四层模型、状态机与工程硬化 |
+| `DeepSeek-Harness-完整开发文档.md` | 完整开发手册 |
+| `DeepSeek-Harness-手机端美化开发文档.md` | 视觉令牌、玻璃、组件与动效验收 |
+| `host-plugin/README.md` | 宿主插件安装/配置、v2 端点与桌面面板 |
 | `contract/PROTOCOL.md` | v2 协议与端点 |
 | `android/README.md` | Kotlin 模块、桥、配对、运行与深度实现笔记 |
 | `flutter_ui/README.md` | Flutter 结构、状态导航、布局 v1.1 组件、视觉与测试 |
+| `docs/archive/README.md` | 历史文档归档索引（0.3.0/0.4.0 阶段方案、旧版信息架构、薄 fork 方案等） |
 | `LICENSING.md` / `THIRD_PARTY_NOTICES.md` | 许可证与第三方声明 |
 
 ## 13. 文档维护约定

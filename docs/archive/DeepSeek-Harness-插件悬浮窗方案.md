@@ -3,7 +3,7 @@
 > **状态（2026-12-15）**：**MVP 已实现（0.3.0）**。`PluginFloatWindow` 为纯 Flutter 应用内浮层：入口为 `⋮ → 插件浮窗` 与 `⋮ → 会话工具 → 在浮窗中查看插件内容`；支持拖动、缩放、最小化/恢复、关闭与轮询归属清理；不加权限、不改协议、不引入 WebView。多窗口/系统 PiP 仍为后续可选。
 > **需求**：在会话界面，从右侧抽屉选中的插件内容以悬浮窗呈现在会话之上，可拖动、缩放、最小化，同时会话仍可滚动和输入。
 > **代码**：`/path/to/dsh-mobile/flutter_ui`（Flutter 前端）、`/path/to/dsh-mobile/android`（Kotlin 壳/桥）
-> **关联**：[`DeepSeek-Harness-手机端美化开发文档.md`](DeepSeek-Harness-手机端美化开发文档.md)（玻璃与组件规范）、[`DeepSeek-Harness-界面设计方案.md`](DeepSeek-Harness-界面设计方案.md)（v3 信息架构）、[`DeepSeek-Harness-插件开发文档.md`](DeepSeek-Harness-插件开发文档.md)（插件内容来源）
+> **关联**：[`DeepSeek-Harness-手机端美化开发文档.md`](../../DeepSeek-Harness-手机端美化开发文档.md)（玻璃与组件规范）、[`DeepSeek-Harness-界面设计方案.md`](DeepSeek-Harness-界面设计方案.md)（v3 信息架构）、[`DeepSeek-Harness-插件开发文档.md`](DeepSeek-Harness-插件开发文档.md)（插件内容来源）
 > **许可证**：客户端 AGPL-3.0-only；本方案不新增第三方依赖。
 
 ---

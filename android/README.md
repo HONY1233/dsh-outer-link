@@ -2,7 +2,7 @@
 
 DeepSeek Harness 的 Android 客户端。Flutter 是唯一前端（`FlutterMainActivity` 为 launcher），协议层仍是 Kotlin。协议是 `contract/` 里的 v2：设备凭据 + 每请求签名 + AES-256-GCM 信封，SSE 每帧单独加密。
 
-> 当前源码版本 `0.4.0 (6)`，applicationId `dev.dsh.mobile`，minSdk 26 / targetSdk 36。APK 构建、签名、发布、安装与验收见 [`../DeepSeek-Harness-APK开发文档.md`](../DeepSeek-Harness-APK开发文档.md)；Flutter 结构见 [`../flutter_ui/README.md`](../flutter_ui/README.md)。
+> 当前源码版本 `0.5.0 (7)`，applicationId `dev.dsh.mobile`，minSdk 26 / targetSdk 36。APK 构建、签名、发布、安装与验收见 [`../DeepSeek-Harness-APK开发文档.md`](../DeepSeek-Harness-APK开发文档.md)；Flutter 结构见 [`../flutter_ui/README.md`](../flutter_ui/README.md)。
 >
 > Debug 与 Release 共用同一个 applicationId 但签名不同，不能互相覆盖安装；不要用卸载来切换，否则会丢 Android Keystore 中的配对凭据。
 
@@ -210,7 +210,7 @@ App 会提示检查同一局域网/绑定地址。旧版 `_dsh-mobile._tcp` 属�
 
 ## 目前未做
 
-- 单抽屉没有边缘滑动打开（避免与系统返回手势竞争），只用按钮；会话 → 工作区按 `sessionIds` / `cwd` 最长前缀匹配，未登记时会话工具 Sheet 禁用“变更”并提示；插件面板只原生等价官方六区（计划区是清单视图，不是完整计划编辑器），其余插件面板需用会话工具 Sheet 底部的实验 Web 面板（完整 Web UI，无逐面板深链）；不做时间线面板，自动化任务仅占位。见 [`../DeepSeek-Harness-界面设计方案.md`](../DeepSeek-Harness-界面设计方案.md)
+- 单抽屉没有边缘滑动打开（避免与系统返回手势竞争），只用按钮；会话 → 工作区按 `sessionIds` / `cwd` 最长前缀匹配，未登记时会话工具 Sheet 禁用“变更”并提示；插件面板只原生等价官方六区（计划区是清单视图，不是完整计划编辑器），其余插件面板需用会话工具 Sheet 底部的实验 Web 面板（完整 Web UI，无逐面板深链）；不做时间线面板，自动化任务仅占位。见 [`../DeepSeek-Harness-界面设计方案.md`](../docs/archive/DeepSeek-Harness-界面设计方案.md)
 - Debug/Release 共用 `dev.dsh.mobile` 但签名不同，不能并存或互相覆盖；切换需卸载并丢配对，尚未拆 `.debug` 包名
 - CI 覆盖契约夹具、宿主测试、Flutter analyze/test、Android 单测与 lint（`.github/workflows/ci.yml`）；release 构建与签名仍需本地 `DSH_RELEASE_*`，见 `../DeepSeek-Harness-APK开发文档.md`
 - 应用内自动更新未做

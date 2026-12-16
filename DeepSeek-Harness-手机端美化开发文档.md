@@ -1,12 +1,12 @@
 # DeepSeek Harness 手机端界面美化总文档
 
-> **状态（2026-12-15）**：产品显示名统一为 **DeepSeek Harness**（旧称/内部缩写 `DSH`）。Flutter 已成为唯一前端（launcher、配对深链、通知全部直达 `FlutterMainActivity`）；第一轮重设计、P2.5 液态玻璃、P2 回合化与工具卡分型、P1 流式 Markdown 回退、P3 本地搜索与分区吸顶、P4 入场动效与交互四态、双抽屉、v3 信息架构（输入区模型 seat / 排队插话 / 左抽屉全局面板 / 右抽屉环境与工具 / AppBar ⋮ / 插件页 / 空会话像素鲸鱼背景）已实现并全量测试通过；lucide 图标试点待定。v4 主界面极简化、矢量动效、插件悬浮窗均已实现（0.3.0）；插件命名与对齐方案 P0/P1（桌面插件 bundle、网关保护/展示、插件内容来源分组）已落地，P2 fork 发布名待定。
+> **状态（2026-12-16）**：产品显示名统一为 **DeepSeek Harness**（旧称/内部缩写 `DSH`）。Flutter 是唯一前端（launcher、配对深链、通知全部直达 `FlutterMainActivity`）；第一轮重设计、P2.5 液态玻璃、回合化/工具卡分型、流式 Markdown、本地搜索/吸顶、入场动效/reduced-motion 均已实现。0.3.0 的 v4 主界面极简化、矢量动效、插件悬窗，以及 0.5.0 的两级三极布局（固定 `ConnectionDock`/`DockSheet`、纯导航左壳、右侧 overlay 抽屉、单页设置与「这台电脑」）均已落地；现行布局以 [`DeepSeek-Harness-界面布局重构方案-v1.1.md`](DeepSeek-Harness-界面布局重构方案-v1.1.md) 为准。插件命名与对齐 P0/P1（桌面插件 bundle、网关保护/展示、来源分组、桌面配对/设备面板）已落地，fork 发布名不再采用。
 > **代码**：`/path/to/dsh-mobile/flutter_ui`（Flutter 前端）、`/path/to/dsh-mobile/android`（Kotlin 壳/桥，Compose 回退）
-> **参考项目详表**：`DeepSeek-Harness-手机端美化参考项目与落地方案.md`
-> **信息架构**：[`DeepSeek-Harness-界面设计方案.md`](DeepSeek-Harness-界面设计方案.md)（v3，已实现）、[`DeepSeek-Harness-界面设计方案-v4.md`](DeepSeek-Harness-界面设计方案-v4.md)（v4，已实现）
-> **相关方案**：[`DeepSeek-Harness-矢量动效方案.md`](DeepSeek-Harness-矢量动效方案.md)、[`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md)、[`DeepSeek-Harness-插件命名与对齐方案.md`](DeepSeek-Harness-插件命名与对齐方案.md)
+> **参考项目详表**：`docs/archive/DeepSeek-Harness-手机端美化参考项目与落地方案.md`
+> **信息架构**：[`DeepSeek-Harness-界面布局重构方案-v1.1.md`](DeepSeek-Harness-界面布局重构方案-v1.1.md)（0.5.0 现行）、[`DeepSeek-Harness-界面设计方案.md`](docs/archive/DeepSeek-Harness-界面设计方案.md)（v3，历史）、[`DeepSeek-Harness-界面设计方案-v4.md`](docs/archive/DeepSeek-Harness-界面设计方案-v4.md)（v4，历史）
+> **相关方案**：[`DeepSeek-Harness-矢量动效方案.md`](docs/archive/DeepSeek-Harness-矢量动效方案.md)、[`DeepSeek-Harness-插件悬浮窗方案.md`](docs/archive/DeepSeek-Harness-插件悬浮窗方案.md)、[`DeepSeek-Harness-插件命名与对齐方案.md`](docs/archive/DeepSeek-Harness-插件命名与对齐方案.md)
 > **许可证**：`LICENSING.md`、`THIRD_PARTY_NOTICES.md`（客户端 AGPL-3.0-only）
-> **验收基线**：`flutter test` 167/167；12 张 390×844 golden（pair/chat_blank/chat_left_drawer_sessions/plugins/conversation/conversation_left_drawer/chat_session_tools/conversation_plugin_content/chat_plugin_float/pixel_whale/splash/settings）；390dp @ 200% 与 320dp 布局测试；玻璃三档、流式 Markdown、本地搜索/吸顶、入场动效与 reduced-motion、模型两级选择器、插件页、排队/插话、空白对话页、会话工具 Sheet、插件浮窗、矢量动效与图标形变、启动页、输入区用量单行页脚测试
+> **验收基线**：`flutter test` 206/206；12 张 390×844 golden（pair/chat_blank/chat_left_drawer_sessions/plugins/conversation/conversation_left_drawer/chat_session_tools/conversation_plugin_content/chat_plugin_float/pixel_whale/splash/settings）；390dp @ 200% 与 320dp 布局测试；玻璃三档、流式 Markdown、本地搜索/吸顶、入场动效与 reduced-motion、模型两级选择器、插件页/状态分组、排队/插话、空白对话页、插件浮窗、矢量动效与图标形变、启动页、布局 v1.1 `ConnectionDock`/`DockSheet`/横滑交接/`HostPage`/`SettingsPage` 测试
 > **原则**：只动表现层，不碰 E2EE、SSE、凭据、桥接协议；每一步可用 golden/布局测试回归。
 
 ---
@@ -343,7 +343,7 @@
 
 ## 9. 单前端策略
 
-方案 v2 的结论已执行：**Flutter 是唯一用户前端，Compose 冻结且不再可达**（`DeepSeek-Harness-移动端开发方案.md`）。
+方案 v2 的结论已执行：**Flutter 是唯一用户前端，Compose 冻结且不再可达**（`docs/archive/DeepSeek-Harness-移动端开发方案.md`）。
 
 当前状态：
 
@@ -374,10 +374,10 @@
 | 入场动效 + 交互四态 | ✅ 已落地（P4） | `DshEnterMotion`：活跃 turn 80ms 淡入+4dp、审批/提问 120ms 0.98→1、自己发送 120ms 淡入；只动 opacity/transform，不改变滚动尺寸；`disableAnimations` 直接跳过。令牌补 focus/hover/highlight/splash、输入错误/禁用描边、按钮禁用态、文本选择色 |
 | 默认前端翻转 | ✅ 已落地（P4） | `FlutterMainActivity` 为唯一 launcher + `dshpair` 入口；`UiPrefs.target()` 恒指向 Flutter；`MainActivity` 退化为无 UI 旧通知转发壳；预览开关/入口已删除 |
 | 双抽屉 / 信息架构 v3 | ✅ 已落地（v5.9/v5.10） | 左抽屉：品牌/电脑卡、新建会话、全局面板（插件页/自动化占位）、工作区过滤、底部设置；右抽屉（仅对话页）：环境 + 工具；会话操作进 AppBar `⋮`；模型 seat 与排队/插话在输入区；返回键先关抽屉；11 张 golden，152/152 测试；空会话背景与启动页均为桌面端像素鲸鱼点阵 |
-| 主界面极简化 v4 | ✅ 已落地（0.3.0） | 主界面固定为对话页：空白对话页首条消息创建会话，顶栏仅 `☰/标题/⋮`，左抽屉承载会话列表（工作区/已归档、搜索、置顶/归档/重命名），右抽屉内容进 `⋮ → 会话工具`，输入区两行卡片、用量单行页脚，消息流去头像/竖轨/日期分隔；详见 [`DeepSeek-Harness-界面设计方案-v4.md`](DeepSeek-Harness-界面设计方案-v4.md) |
-| 插件内容悬浮窗 | ✅ 已落地（0.3.0） | `PluginFloatWindow` 应用内非模态浮层：`⋮ → 插件浮窗` 或会话工具进入，支持拖动/缩放/最小化/关闭与轮询清理；纯 Flutter、不加权限；详见 [`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md) |
-| 插件命名与对齐 | ✅ P0/P1 已落地（P2 待定） | `host-plugin` 可作为 DSH 桌面插件 bundle 安装；显示名改 DeepSeek Harness、协议/身份保持；网关置顶且 `readOnly/protected` 禁开，插件页标注“连接依赖 · 不可关闭”；`/plugin-content` 增量 `sources`/`pluginTitle`，客户端按来源分组折叠；宿主 130、Flutter 152 测试，`plugins.png` golden 已更新；详见 [`DeepSeek-Harness-插件命名与对齐方案.md`](DeepSeek-Harness-插件命名与对齐方案.md) |
-| 矢量动效 | ✅ 已落地（0.3.0） | `vector_motion.dart`：Tier 0 零依赖 CustomPainter 基元（勾选/进度弧/重连扫线）+ Tier 1 `morphnext 0.8.0` 图标形变（contour + reduced-motion 回退）；启动页保留像素鲸鱼；Lottie/Rive 仅评估；详见 [`DeepSeek-Harness-矢量动效方案.md`](DeepSeek-Harness-矢量动效方案.md) |
+| 主界面极简化 v4 | ✅ 已落地（0.3.0） | 主界面固定为对话页：空白对话页首条消息创建会话，顶栏仅 `☰/标题/⋮`，左抽屉承载会话列表（工作区/已归档、搜索、置顶/归档/重命名），右抽屉内容进 `⋮ → 会话工具`，输入区两行卡片、用量单行页脚，消息流去头像/竖轨/日期分隔；详见 [`DeepSeek-Harness-界面设计方案-v4.md`](docs/archive/DeepSeek-Harness-界面设计方案-v4.md) |
+| 插件内容悬浮窗 | ✅ 已落地（0.3.0） | `PluginFloatWindow` 应用内非模态浮层：`⋮ → 插件浮窗` 或会话工具进入，支持拖动/缩放/最小化/关闭与轮询清理；纯 Flutter、不加权限；详见 [`DeepSeek-Harness-插件悬浮窗方案.md`](docs/archive/DeepSeek-Harness-插件悬浮窗方案.md) |
+| 插件命名与对齐 | ✅ P0/P1 已落地（P2 待定） | `host-plugin` 可作为 DSH 桌面插件 bundle 安装；显示名改 DeepSeek Harness、协议/身份保持；网关置顶且 `readOnly/protected` 禁开，插件页标注“连接依赖 · 不可关闭”；`/plugin-content` 增量 `sources`/`pluginTitle`，客户端按来源分组折叠；宿主 130、Flutter 152 测试，`plugins.png` golden 已更新；详见 [`DeepSeek-Harness-插件命名与对齐方案.md`](docs/archive/DeepSeek-Harness-插件命名与对齐方案.md) |
+| 矢量动效 | ✅ 已落地（0.3.0） | `vector_motion.dart`：Tier 0 零依赖 CustomPainter 基元（勾选/进度弧/重连扫线）+ Tier 1 `morphnext 0.8.0` 图标形变（contour + reduced-motion 回退）；启动页保留像素鲸鱼；Lottie/Rive 仅评估；详见 [`DeepSeek-Harness-矢量动效方案.md`](docs/archive/DeepSeek-Harness-矢量动效方案.md) |
 | 发布材料 | ✅ 已签名 | 源码地址通过构建期 `DSH_SOURCE_URL` 传入（源码不内置默认值）；生产 keystore 在仓库外（`~/.dsh-signing/dsh-release.p12`），`keystore.properties` 已忽略；`LICENSE` 与第三方声明自动进 `assets/legal/`；设置→关于显示版本、源码地址、许可证全文；release 60MB，apksigner v2+v3 通过 |
 
 推荐顺序：**P2.5 玻璃（最可见）→ P2 回合化/工具分型 → P1 流式（已落地）→ P3 列表 → P4 长尾。**
@@ -398,7 +398,7 @@
 
 - 客户端（`android/`、`flutter_ui/`）为 **AGPL-3.0-only**，见 `LICENSING.md`；
 - 扫码已是 CameraX + ZXing core（Apache-2.0），无专有运行时依赖；发布前仍需补“关于”页源码地址与随包 LICENSE/第三方声明；
-- 详细项目数据见 `DeepSeek-Harness-手机端美化参考项目与落地方案.md`。
+- 详细项目数据见 `docs/archive/DeepSeek-Harness-手机端美化参考项目与落地方案.md`。
 
 ---
 
@@ -415,7 +415,7 @@ flutter test --update-goldens test/golden_test.dart   # 有意改视觉后
 现有证据：
 
 - `flutter analyze`：0 issue；
-- `flutter test`：167/167（含 390dp @ 200% 与 320dp 布局、配对/设置/待处理卡、玻璃策略三档与关闭不跳布局、回合轨与 6 种工具分型、流式 Markdown 节流/未闭合围栏/收尾、本地搜索与吸顶分区、入场动效与 reduced-motion、双抽屉与返回键、模型两级选择器、插件页、排队/插话、空白对话页、启动页像素鲸鱼、会话工具 Sheet、插件浮窗、矢量动效）；v4 golden 已按 chat_blank/chat_left_drawer_sessions/chat_session_tools/chat_plugin_float 重生成；
+- `flutter test`：206/206（含 390dp @ 200% 与 320dp 布局、配对/设置/待处理卡、玻璃策略三档与关闭不跳布局、回合轨与 6 种工具分型、流式 Markdown 节流/未闭合围栏/收尾、本地搜索与吸顶分区、入场动效与 reduced-motion、双抽屉与返回键、模型两级选择器、插件页/状态分组、排队/插话、空白对话页、启动页像素鲸鱼、插件浮窗、矢量动效、`ConnectionDock`/`DockSheet`/布局 v1.1 与横滑交接）；12 张 golden 已随布局 v1.1 重生成；
 - golden：12 张 390×844（pair/chat_blank/chat_left_drawer_sessions/plugins/conversation/conversation_left_drawer/chat_session_tools/conversation_plugin_content/chat_plugin_float/pixel_whale/splash/settings）；测试环境 `debugDisable`（玻璃走实心）；
 - 玻璃：单元/组件测试断言只有 G1 使用 `BackdropFilter`、关闭后无采样且尺寸不变；G1/G2/G3 覆盖由实现与模拟器截图验收。
 

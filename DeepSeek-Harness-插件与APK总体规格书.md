@@ -175,7 +175,7 @@ Node host-plugin (host-plugin/, dsh-mobile-gateway)
 
 - **总纲**：本文（唯一权威）。
 - **协议**：`contract/PROTOCOL.md`、`contract/openapi.yaml`、`contract/events.schema.json`、夹具。
-- **现行专项**：0.5.0 连接方案、界面布局重构 v1.1、完整开发文档、APK 开发文档、插件开发文档（端点参考）。
+- **现行专项**：0.5.0 连接方案、界面布局重构 v1.1、完整开发文档、APK 开发文档、`host-plugin/README.md`（宿主插件安装/配置/端点参考）。
 - **阶段记录（冻结）**：0.4.0 优化方案、0.3.0 系列方案（界面 v4、美化、矢量动效、插件悬浮窗、命名对齐、下一阶段计划）。
 - **历史对照**：`移动端开发方案.v1.md`、界面设计方案 v3、插件集成方案 v4（薄 fork 路线未采用，仅保留历史参考）。
 

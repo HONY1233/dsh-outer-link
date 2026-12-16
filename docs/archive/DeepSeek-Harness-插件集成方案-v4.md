@@ -1,6 +1,6 @@
 # DeepSeek Harness 插件集成方案 v4
 
-> **⚠️ 历史参考（2026-12-16 拍板）**：本方案描述的“薄 fork 上游 + `lib/mobile-v2/` + v1/v2 共存 + adopt 四门”路线**不再采用**。当前宿主形态为独立 `host-plugin/`（`dsh-mobile-gateway`），v2-only；现行架构以 [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md) 为准。本文仅保留为上游事实核对与 fork 路线参考。
+> **⚠️ 历史参考（2026-12-16 拍板）**：本方案描述的“薄 fork 上游 + `lib/mobile-v2/` + v1/v2 共存 + adopt 四门”路线**不再采用**。当前宿主形态为独立 `host-plugin/`（`dsh-mobile-gateway`），v2-only；现行架构以 [`DeepSeek-Harness-插件与APK总体规格书.md`](../../DeepSeek-Harness-插件与APK总体规格书.md) 为准。本文仅保留为上游事实核对与 fork 路线参考。
 >
 > 基线：WNLUO/dsh-mobile-plugin（npm `dsh-outer-link`）**0.5.177**，MIT。
 > 本文取代 `DeepSeek-Harness-插件开发文档.md` 里与 v4 冲突的结论（尤其是"P2P 留在 Go 网关"），

@@ -20,12 +20,12 @@ DeepSeek Harness 移动端由三部分组成：
 
 它不是 WebView 套壳：除了宿主显式配置 `webUi.url` 后出现的实验 Web 面板，日常界面全部由 Flutter 原生绘制；业务数据在应用层加密后再经 TLS/隧道传输。
 
-### 1.2 当前状态（0.4.0）
+### 1.2 当前状态（0.5.0）
 
 | 项 | 值 |
 |---|---|
 | applicationId | `dev.dsh.mobile` |
-| versionName / versionCode | `0.4.0` / `6` |
+| versionName / versionCode | `0.5.0` / `7` |
 | minSdk / targetSdk / compileSdk | `26` / `36` / `36` |
 | NDK | `28.2.13676358`（固定，避免 release Flutter 引擎符号未剥离） |
 | Flutter | `3.50.3` stable |
@@ -33,12 +33,13 @@ DeepSeek Harness 移动端由三部分组成：
 | Java / Kotlin 目标 | 17（`tools/env.sh` 默认 JDK 21） |
 | 发布 ABI | 仅 `arm64-v8a` |
 | Debug 默认 ABI | `x86_64`（真机可用 `-PdshDebugAbi=arm64-v8a`） |
-| Flutter 测试基线 | 181 个测试；12 张 golden |
-| 宿主插件测试基线 | 139 个测试 |
+| Flutter 测试基线 | 206 个测试；12 张 golden |
+| 宿主插件测试基线 | 144 个测试 |
 | 契约夹具 | `contract/fixtures/*`，由 `contract/validate.py` 校验 |
 
-0.4.0 新增能力：
+当前能力（0.4.0 与 0.5.0 增量）：
 
+- **连接稳定性（0.5.0）**：固定底部 `ConnectionDock`/上拉 `DockSheet` 以 Kotlin 派生 `ConnectionLine` 为唯一真相面；状态机 `phase`（`offline/connecting/connected/recovering`）与 `peerState`（`valid/expiring/revoked/none`）、单调时钟退避、baseline 首帧 15s 超时、SSE 心跳 15s/看门狗 35s、`POST /connection/rehandshake` 30s 节流；`Idempotency-Key` 去重、插件 `expectedRevision`/`stale-revision` 乐观锁与 `audit.jsonl` 脱敏审计；能力位未启用返回 `409 capability-disabled`。
 - **会话模式**：宿主 `/agent-presets` 与 `/sessions/{id}/mode`；空白首页选择模式并随 `createSession(agentPreset)` 提交；未开始的会话可在输入区切换，开始后锁定只读；非管理员仅查看；旧宿主无该服务时隐藏选择器。
 - **插件分组（0.5.0 布局 v1.1）**：宿主插件清单保留 `groups`/`protected`；Flutter `HostPage` 按运行状态重排为“需要关注 / 运行中 / 已关闭”，网关/官方/自装作为行内标签；折叠头与开关命中分离，官方与自装插件包可管理员确认后整体开关；旧宿主无 `groups` 时回退平铺列表。协议字段不变。
 - **设置与连接状态（0.5.0 布局 v1.1）**：连接状态收敛到固定底部 `ConnectionDock`（唯一真相面，Kotlin 派生 `ConnectionLine`）与上拉 `DockSheet`（四层健康、四动作、脱敏诊断、设备区）；左导航壳不读取连接摘要。设置收敛为单页「设置」（外观/版本基线/关于与许可证/删除配对），设备管理在 DockSheet；「这台电脑」为全屏页（主机/工作区/插件状态分组）；无子页路由。
@@ -509,7 +510,9 @@ pairKey = HKDF-SHA256(ticket, salt=instanceId, info="dsh-pair-v2")
 | `invalid-argument` | 400 | 否 | 参数错误 |
 | `host-error` | 500 | 是 | 宿主错误 → 退避重试 |
 
-0.4.0 新增业务码：`mode-locked`（409，会话已开始不可改模式）、`mode-not-found`（404，未知/不可用模式）、`modes-unavailable`（503，宿主无模式服务）、`host-busy`（409，会话忙/写锁）、`plugin-protected`（409，受保护条目/插件包不可关闭）、`plugin-read-only`（409，只读条目）。客户端仍以 `code` 为准，UI 文案可本地化。
+0.4.0 新增业务码：`mode-locked`（409，会话已开始不可改模式）、`mode-not-found`（404，未知/不可用模式）、`modes-unavailable`（503，宿主无模式服务）、`host-busy`（409，会话忙/写锁）、`plugin-protected`（409，受保护条目/插件包不可关闭）、`plugin-read-only`（409，只读条目）。
+
+0.5.0 新增：`stale-revision`（409，插件清单变化后需刷新）、`capability-disabled`（409，宿主未启用对应能力位）。客户端仍以 `code` 为准，UI 文案可本地化。
 
 ### 6.7 能力协商与演进
 
@@ -720,12 +723,12 @@ flutter test --update-goldens test/golden_test.dart
 python3 contract/validate.py
 
 # 宿主插件（Node 内置 test runner）
-cd host-plugin && npm ci && npm test      # 139 tests
+cd host-plugin && npm ci && npm test      # 144 tests
 
 # Flutter
 cd flutter_ui
 flutter analyze                            # 0 issues
-flutter test                               # 181 tests + 12 goldens
+flutter test                               # 206 tests + 12 goldens
 
 # Android（需 source tools/env.sh）
 cd android
@@ -746,7 +749,7 @@ DSH_PAIR_URI="$URI" ./gradlew :core:net:testDebugUnitTest \
 
 ### 10.2 测试覆盖说明
 
-- **契约**：`validate.py` 校验 fixtures 对 `openapi.yaml` 的结构与响应键；`agent-presets.json`、`plugins-grouped.json` 为 0.4.0 新夹具。
+- **契约**：`validate.py` 校验 fixtures 对 `openapi.yaml` 的结构与响应键；`agent-presets.json`、`plugins-grouped.json` 为 0.4.0 新增夹具，`connection.json`、`rehandshake.json` 为 0.5.0 新增夹具。
 - **宿主**：144 个测试覆盖配对/设备/作用域/撤销、会话/SSE/缺口回填、工作区/Git/统计/终端、模型、插件内容六区与脱敏、插件分组/受保护/包开关、模式清单/切换权限/错误码、面板本地来源校验、RTC/ingress/Cloudflare 配置等。
 - **Kotlin**：`core:net` 包含跨端 E2EE 向量（读取宿主 `test/vectors/e2ee-vectors.json`）、隧道源改写回归 `TunnelOriginTest`、附件/插件内容契约、真实宿主集成；`app` 包含 `BridgeStateTest`（凭据不跨桥、插件 protected、模式/连接状态）、`ConnectionSummaryTest`（模式分类、信号阈值、离线判定）、`UnpairRevokeTest`、`WebPanelPolicyTest` 等。
 - **Flutter**：
@@ -780,8 +783,9 @@ DSH_PAIR_URI="$URI" ./gradlew :core:net:testDebugUnitTest \
 
 - 空白首页选择模式 → 发送首条消息 → 会话按所选模式创建且只发送一次；会话内模式锁定/错误提示。
 - 插件页分组折叠/展开、bundle 开关确认与宿主生效、非管理员/受保护锁定、旧宿主平铺回退。
-- 设置各入口与连接子页（线路探测/切换/新增/删除/排序、P2P、Tailnet、自动选路）。
-- 左抽屉主机卡在 LAN/P2P/Tailnet/Cloudflare/离线间切换时信号格与模式文案正确；离线 0 格。
+- ConnectionDock/DockSheet：四层健康、探测线路/重新握手/重新配对/查看诊断四动作、脱敏诊断、设备管理；`phase != connected` 时信号为 0，`peerState=revoked` 短路重试。
+- 布局 v1.1：左导航壳零连接字段、右抽屉内容完整、中段横滑与返回键/面板互斥正确；「这台电脑」与单页「设置」入口可达。
+- Dock 在 LAN/P2P/Tailnet/Cloudflare/离线间切换时信号格与模式文案正确；离线 0 格。
 - 320dp 与 200% 字体无溢出；TalkBack 朗读信号/模式/开关状态。
 - 安装升级：同签名覆盖保留配对；Debug/Release 不互相覆盖；卸载前确认已备份必要信息（卸载必丢 Keystore 配对）。
 
@@ -932,17 +936,17 @@ unzip -l "$APK" | grep -E 'libgojni|libflutter|libapp.so|assets/legal'
 | 文档 | 内容 |
 |---|---|
 | `README.md` | 项目速览、快速开始、安全底线、目录与测试/发布命令 |
-| `DeepSeek-Harness-完整开发文档.md`（本文） | 总开发手册：架构、模块、协议、扩展、测试、发布、安全与排障 |
+| `DeepSeek-Harness-插件与APK总体规格书.md` | 项目唯一总纲（独立宿主、APK、协议、面板与发布口径） |
+| `DeepSeek-Harness-总纲落地计划书.md` | 总纲落地 WBS、里程碑、验收门禁与候选池 |
+| `DeepSeek-Harness-完整开发文档.md`（本文） | 维护手册：架构、模块、协议、扩展、测试、发布、安全与排障 |
 | `DeepSeek-Harness-APK开发文档.md` | APK 构建矩阵、签名、安装配对、发布验收清单与历次发布记录 |
-| `DeepSeek-Harness-移动端开发方案.md` | 总体方案、协议/传输历史、路线图与版本变更记录（附录） |
-| `DeepSeek-Harness-界面设计方案-v4.md` | v4 界面信息架构与交互规范 |
+| `DeepSeek-Harness-界面布局重构方案-v1.1.md` | 0.5.0 界面布局唯一入口 |
+| `DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md` | 0.5.0 连接方案与状态机 |
 | `DeepSeek-Harness-手机端美化开发文档.md` | 视觉令牌、玻璃层级、组件与动效验收 |
-| `DeepSeek-Harness-插件开发文档.md` | Node 宿主插件集成与 v2 网关模块说明 |
-| `DeepSeek-Harness-插件命名与对齐方案.md` | 插件品牌、保护态、内容来源分组与桌面面板 |
-| `DeepSeek-Harness-矢量动效方案.md` | 矢量动效分层与 reduced-motion 规范 |
-| `DeepSeek-Harness-插件悬浮窗方案.md` | 插件内容浮窗行为与验收 |
-| `android/README.md`、`flutter_ui/README.md`、`host-plugin/README.md` | 各模块开发细节 |
+| `host-plugin/README.md` | Node 宿主插件安装/配置、v2 端点、面板与开发说明 |
+| `android/README.md`、`flutter_ui/README.md` | 各模块开发细节 |
 | `contract/PROTOCOL.md`、`contract/openapi.yaml`、`contract/events.schema.json` | v2 协议规范、接口/事件契约 |
+| `docs/archive/README.md` | 历史归档索引（0.3.0/0.4.0 阶段方案、旧版信息架构、薄 fork 方案等） |
 | `LICENSING.md`、`LICENSE`、`THIRD_PARTY_NOTICES.md` | 许可证与第三方归属 |
 
 维护约定：
