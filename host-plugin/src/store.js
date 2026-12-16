@@ -44,6 +44,11 @@ export function ticketPath() {
   return join(gatewayDir(), 'pairing.json')
 }
 
+/** @returns {string} persisted auto-generated host identity path. */
+export function instancePath() {
+  return join(gatewayDir(), 'instance.json')
+}
+
 /**
  * Hash a device credential for storage.
  * @param {string} token - plaintext credential.
@@ -84,6 +89,31 @@ function writeJsonAtomic(path, value) {
 /** @returns {{ version: 1, devices: object[] }} empty state. */
 function emptyDevices() {
   return { version: 1, devices: [] }
+}
+
+/**
+ * Read the auto-generated instance id persisted across restarts.
+ *
+ * Explicit `instanceId` configuration never reads or writes this file.
+ * @returns {string|null} stored id, or null before the first generated id.
+ */
+export function readPersistedInstanceId() {
+  const path = instancePath()
+  if (!existsSync(path)) return null
+  const state = readJson(path, null)
+  if (!state || typeof state !== 'object' || typeof state.instanceId !== 'string' || state.instanceId === '') {
+    throw new Error(`dsh-mobile-gateway: malformed instance store at ${path}`)
+  }
+  return state.instanceId
+}
+
+/**
+ * Persist an auto-generated instance id atomically (0600).
+ * @param {string} instanceId - generated host identity.
+ * @returns {void}
+ */
+export function writePersistedInstanceId(instanceId) {
+  writeJsonAtomic(instancePath(), { version: 1, instanceId, createdAt: Date.now() })
 }
 
 /**

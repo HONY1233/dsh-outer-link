@@ -17,6 +17,7 @@ import { installIngress } from './ingress.js'
 import { installInteractionAnswerers } from './interactions.js'
 import { registerRoutes } from './routes.js'
 import { installRtc } from './rtc/register.js'
+import { readPersistedInstanceId, writePersistedInstanceId } from './store.js'
 
 /** Contract date shipped by this build. */
 const CONTRACT = '2026-12-12'
@@ -30,7 +31,7 @@ const BFF_VERSION = '0.2.0'
 export const DEFAULT_CONFIG = Object.freeze({
   /** Mount point, no trailing slash. */
   basePath: '/api/mobile/v2',
-  /** Stable host identity shown to paired devices. Generated per process when unset. */
+  /** Stable host identity shown to paired devices. Generated once and persisted when unset. */
   instanceId: '',
   /** Display name for the host; omitted from capabilities when empty. */
   instanceName: '',
@@ -201,13 +202,28 @@ export function normalizeConfig(config = {}) {
 }
 
 /**
+ * Fill in an unset `instanceId` from durable storage, generating and persisting
+ * one on first run. Explicit configuration always wins.
+ * @param {Record<string, unknown>} config - raw plugin config.
+ * @returns {Record<string, unknown>} config with a concrete instanceId when unset.
+ */
+function resolveInstanceId(config) {
+  if (config.instanceId !== undefined && config.instanceId !== '') return config
+  const stored = readPersistedInstanceId()
+  if (stored !== null) return { ...config, instanceId: stored }
+  const generated = randomUUID().slice(0, 8)
+  writePersistedInstanceId(generated)
+  return { ...config, instanceId: generated }
+}
+
+/**
  * Cordis entry.
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
  * @param {Record<string, unknown>} [config] - profile config.
  * @returns {void}
  */
 export function apply(ctx, config = {}) {
-  const normalized = normalizeConfig(config)
+  const normalized = normalizeConfig(resolveInstanceId(config))
   const cloudflare = installCloudflare(ctx, normalized)
   registerRoutes(ctx, normalized, { hostLines: cloudflare.lines })
   installInteractionAnswerers(ctx)

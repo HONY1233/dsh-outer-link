@@ -304,6 +304,39 @@ test('fails loud on malformed config', () => {
   )
 })
 
+test('persists generated instanceId across restarts and honors explicit config', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-mobile-instance-test-'))
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  try {
+    const off = { discovery: { enabled: false }, rtc: { enabled: false } }
+    const first = fakeContext()
+    apply(first.ctx, off)
+    const capA = first.routes.find((item) => item.path === `${BASE}/capabilities`)
+    const { body: bodyA } = await call(capA)
+    const generated = bodyA.host.instanceId
+    assert.match(generated, /^[0-9a-f]{8}$/)
+    const path = join(home, 'storages', 'dsh-mobile-gateway', 'instance.json')
+    assert.equal(JSON.parse(readFileSync(path, 'utf8')).instanceId, generated)
+
+    const second = fakeContext()
+    apply(second.ctx, off)
+    const capB = second.routes.find((item) => item.path === `${BASE}/capabilities`)
+    const { body: bodyB } = await call(capB)
+    assert.equal(bodyB.host.instanceId, generated)
+    assert.notEqual(bodyA.host.instanceId, '')
+
+    const explicit = fakeContext()
+    apply(explicit.ctx, { ...off, instanceId: 'explicit1' })
+    const capC = explicit.routes.find((item) => item.path === `${BASE}/capabilities`)
+    const { body: bodyC } = await call(capC)
+    assert.equal(bodyC.host.instanceId, 'explicit1')
+    assert.equal(JSON.parse(readFileSync(path, 'utf8')).instanceId, generated)
+  } finally {
+    process.env.DSH_HOME = previous
+  }
+})
+
 test('cross-end vectors still match the Android implementation', () => {
   const vector = JSON.parse(readFileSync(new URL('./vectors/e2ee-vectors.json', import.meta.url), 'utf8'))
   const input = vector.inputs

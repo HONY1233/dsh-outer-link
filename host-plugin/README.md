@@ -107,7 +107,7 @@ DeepSeek Harness Host 内的桌面插件与移动网关：对原生 Android 客�
 | 字段 | 默认 | 说明 |
 |---|---|---|
 | `basePath` | `/api/mobile/v2` | 挂载点，必须 `/` 开头且无尾斜杠 |
-| `instanceId` | 每进程随机 8 位 | 宿主实例号；**生产必须配置**，否则重启即变 |
+| `instanceId` | 首次随机生成 8 位并持久化 | 宿主实例号；未配置时写入 `instance.json` 并跨重启复用，显式配置优先 |
 | `instanceName` | 空 | 展示给手机的宿主名；空则不出现 |
 | `features` | `sessions, stream, prompt, cancel, approvals, questions, tools, create, rename, search, models, workspaces, files, attachments, stats, git, terminal, plugins, pluginContent, sessionLifecycle, agentPresets` | 实际实现的能力名，必须是契约枚举内的字符串 |
 | `limits.messagePage` | 50 | 单页消息上限 |
@@ -319,6 +319,7 @@ node --input-type=module -e "import m from './host-plugin/node_modules/multicast
 
 ## 配对与设备
 
+- 未显式配置 `instanceId` 时，首次启动生成 8 位实例号并原子写入 `$DSH_HOME/storages/dsh-mobile-gateway/instance.json`（0600），之后重启复用；显式配置不读写该文件。
 - 票据存在 `$DSH_HOME/storages/dsh-mobile-gateway/pairing.json`，默认 120s、一次性、绑定 `instanceId`。
 - 设备存在 `$DSH_HOME/storages/dsh-mobile-gateway/devices.json`（0600）：凭据只存 SHA-256，`deviceKey` 必须保留以便逐请求验签。
 - 作用域：`viewer` < `operator` < `admin`；新设备默认 `operator`，终端/写入类能力后续仍需显式开启。
@@ -367,10 +368,9 @@ Host 的审批与提问都是 Cordis waterfall，没有「按 id 作答」的接
 
 ## 已知限制
 
-- `instanceId` 尚未持久化，重启会变；生产前必须由配置固定（开发 profile 已固定为 `dev4001`）。
 - `devices.json` 里的 `deviceKey` 是明文（0600）。验签必须用到它；若要求静态加密，需要引入宿主级密钥环。
 - 尚未接入 DeepSeek Harness 的 `remote-access` 主体模型；作用域在 BFF 内自行判定，Host 仍做最终授权。
-- 配对按来源地址 + 实例限流（20 次/分钟，`429 rate-limited`）；设置页二维码已实现，LAN 零接触尚未实现；命令行仍可用 `tools/pair.mjs` 签发。
+- 配对按来源地址 + 实例限流（20 次/分钟，`429 rate-limited`）；设置页二维码已实现，LAN 零接触尚未实现；命令行仍可用 `tools/pair.mjs new` 签发（省略 `--instance` 时读取当前 `DSH_HOME` 的 `instance.json`）。
 - 桌面面板令牌/密码保护尚未接入宿主 `remote-access` 主体模型：目前靠本地来源 + 同源/转发头检查保护，仅应在受信本机/局域网使用。
 - 网关没有事件日志：流只回显 `resumeFrom`，不重放持久帧；重连缺口由 `/messages?after=` 从尾部回填（最多 10 页），无法证明连续时返回 `resyncRequired`。
 - 工具卡展示结果文本与 `meta`，但没有实时的 stdout/stderr 增量（Host 没有对应的持久事件）；终端/ diff 的专用渲染由 App 根据 `meta.kind` 与 `output` 决定。

@@ -2,7 +2,7 @@
 /**
  * Pairing CLI for the WSL dev host.
  *
- *   tools/pair.mjs new    --instance dev4001 --url http://127.0.0.1:3090 [--name "WSL Dev"] [--json]
+ *   tools/pair.mjs new    [--instance dev4001] --url http://127.0.0.1:3090 [--name "WSL Dev"] [--json]
  *   tools/pair.mjs claim  --uri 'dshpair://v1?data=…' --base http://127.0.0.1:3090 [--name Pixel]
  *   tools/pair.mjs devices --base http://127.0.0.1:3090 [--creds /tmp/dsh-mobile-pair.json]
  *   tools/pair.mjs revoke  --device dev_… --base http://127.0.0.1:3090 [--creds …]
@@ -27,7 +27,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 
-import { createTicket } from '../host-plugin/src/store.js'
+import { createTicket, readPersistedInstanceId } from '../host-plugin/src/store.js'
 import e2ee from '../host-plugin/src/vendor/e2ee.cjs'
 
 const DEFAULT_CREDS = '/tmp/dsh-mobile-pair.json'
@@ -138,8 +138,10 @@ async function authed(base, creds, method, target, body) {
 
 /** Issue a ticket and print its pairing URI. */
 function commandNew(options) {
-  const instanceId = options.instance
-  if (typeof instanceId !== 'string') throw new Error('--instance is required')
+  const instanceId = options.instance ?? readPersistedInstanceId()
+  if (typeof instanceId !== 'string' || instanceId === '') {
+    throw new Error('--instance is required (or use the host\'s persisted instance.json)')
+  }
   const urls = options.url === undefined ? [] : Array.isArray(options.url) ? options.url : [options.url]
   const created = createTicket({ instanceId })
   const payload = {

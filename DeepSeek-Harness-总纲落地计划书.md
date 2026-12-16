@@ -3,8 +3,8 @@
 > **状态**：已执行（2026-12-16）：M0–M3 完成，M4 为触发制后续
 > **依据**：[`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md)（v1.01，唯一总纲）
 > **对齐记录**：[`DeepSeek-Harness-总体规格书对齐整理.md`](DeepSeek-Harness-总体规格书对齐整理.md)（D1/D2/D3 拍板与差距矩阵）
-> **当前基线**：应用 `0.5.0 (7)`，已发布 tag `v0.5.0`；提交 `34596101`（0.5.0 代码/契约）、`b11a1f32`（总纲与文档整理）、`bad26586`（计划书与文档清理）、`cba8e1f7`（历史文档归档与基线刷新）
-> **计划周期**：0.5.0 发布收尾（本轮已完成）→ 0.5.x 总纲固化 → 0.6.0 候选评估（触发制）
+> **当前基线**：应用 `0.5.2 (8)`（源码已升版；0.5.0 为已发布 tag `v0.5.0`）；提交 `34596101`（0.5.0 代码/契约）、`b11a1f32`、`bad26586`、`cba8e1f7`、`25498a4c`、`c862091a`（0.5.1 稳定性探针与矩阵）；0.5.2 变更见 §7.2
+> **计划周期**：0.5.0 发布收尾（已完成）→ 0.5.x 补丁递增（0.5.1 工具闭环、0.5.2 身份持久化与 CI 门禁）→ 0.6.0 候选评估（已按用户要求延后，触发制）
 
 ---
 
@@ -107,7 +107,7 @@
 
 ```sh
 cd contract && python3 validate.py                 # contract fixtures OK
-cd host-plugin && npm test                         # 144/144 pass
+cd host-plugin && npm test                         # 145/145 pass
 cd flutter_ui && flutter analyze && flutter test   # 0 issue；206/206 pass
 source tools/env.sh
 cd android && ./gradlew :core:model:testDebugUnitTest \
@@ -151,12 +151,13 @@ cd android && ./gradlew :core:model:testDebugUnitTest \
 | 总纲 §6、对齐整理 | 发布列车（P2）、本地 Web/CLI 面板（P3）、契约废弃字段自动化兼容矩阵（P3） | 触发制候选池，不主动启动 |
 | `0.5.0连接稳定性与工程硬化方案`、`完整开发文档` | 验收清单未落盘执行；`tools/stability_probe.mjs` / `stability_matrix.sh` 缺失；审批 `always` 规则、状态推送节流未做 | **0.5.1 验证与工具闭环**；后者归 0.6.0 连接生产化 |
 | `完整开发文档`、`APK开发文档` | 真机/模拟器手动验收未做；P2P ICE restart/弱网/DTLS/背压；终端流式；应用内更新；`.debug` 包名；平板/多语言；发布自动化 | 0.5.1 补验收；其余归 0.6.0 连接/客户端轨道 |
-| `host-plugin/README` | 队列 `updateQueue`/steer、作用域细化+审计、LAN 零接触配对、弱网缺口修复验证、`instanceId` 持久化、`deviceKey` 静态加密、`remote-access`、事件日志、计划时间线 | 0.6.0 宿主插件轨道 |
+| `host-plugin/README` | 队列 `updateQueue`/steer、作用域细化+审计、LAN 零接触配对、弱网缺口修复验证、`deviceKey` 静态加密、`remote-access`、事件日志、计划时间线 | 0.6.0 宿主插件轨道（已延后） |
+| 0.5.1 证据与 CI 缺口 | 稳定性工具检查未进 CI；宿主自动 `instanceId` 重启变化 | **0.5.2 补丁：CI 门禁 + 宿主身份持久化** |
 | `contract/PROTOCOL` | `queue` / `push` 保留路径、`always` 审批规则未定义 | 依赖宿主插件轨道 |
 | `界面布局重构方案-v1.1`、`手机端美化开发文档` | 布局已稳定；明确不做大屏两栏；lucide 试点未定 | 暂不启动 UI 迭代 |
 | `docs/archive/` | 历史归档，仅追溯 | 不迭代 |
 
-### 7.1 当前启动：0.5.1 验证与工具闭环
+### 7.1 0.5.1 验证与工具闭环（已完成）
 
 - [x] 新增 `tools/stability_probe.mjs`：复用宿主 E2EE 实现，提供 `check` / `watch` / `stream`，输出脱敏 JSON；TLS 使用系统信任，凭据不打印。
 - [x] 新增 `tools/stability_matrix.sh`：编排 wifi / gap / restart / sleep 四场景，落盘每场景 JSON 与 `summary.json`；无设备、无凭证或未执行场景写 `skipped: true, pass: false`。
@@ -167,6 +168,15 @@ cd android && ./gradlew :core:model:testDebugUnitTest \
 
 **完成标准**：四场景均有可追溯 JSON（通过或明确 `skipped`），不存在“未执行写成通过”；文档不再引用缺失工具；如产生代码修复则随 0.5.1 发布。本轮未产生应用/宿主代码修复，暂不单独发布 0.5.1 APK。
 
+### 7.2 当前启动：0.5.2 补丁（0.6 延后）
+
+- [x] 宿主 `instanceId` 持久化：未显式配置时首次生成 8 位实例号并原子写入 `$DSH_HOME/storages/dsh-mobile-gateway/instance.json`（0600），重启复用；显式配置优先且不读写该文件；新增宿主测试（145/145）。
+- [x] `tools/pair.mjs new` 省略 `--instance` 时读取当前 `DSH_HOME` 的持久化实例号，显式参数仍优先。
+- [x] CI `host` job 增加稳定性工具语法检查（`node --check`、`bash -n`）与无凭据矩阵跳过路径断言（四场景均 `skipped: true`/`pass: false`）。
+- [x] 版本升至 `0.5.2 (8)`，同步 README/总纲/完整开发文档/APK 文档/计划书；0.6.0 轨道（连接生产化、宿主增强、客户端与发布工程）继续延后。
+- [x] 本地 `0.5.2 (8)` release 构建核验并回填 APK 文档：版本/ABI v2+v3 签名、zipalign、源码地址注入与 SHA-256（`f83f5bde…`）全部通过；成果 64,845,038 B。
+- [ ] tag `v0.5.2` 与 GitHub Release 资产上传（对外发布需用户明确确认后执行）。
+
 ## 8. 变更记录
 
 | 日期 | 变更 |
@@ -174,3 +184,5 @@ cd android && ./gradlew :core:model:testDebugUnitTest \
 | 2026-12-16 | 初稿：按总纲 v1.01 重写为 WBS/M1–M4/门禁/风险/候选池的落地计划书；M0–M1 标记完成，M2–M3 待执行 |
 | 2026-12-16 | 执行完成：M2 构建/核验/发布 0.5.0（tag `v0.5.0`、APK SHA-256 `e708f8db…`）；M3 回填发布记录、CI 通过、归档 12 份历史文档 |
 | 2026-12-16 | 补 §7 文档驱动迭代决策：按文档抽取候选并启动 0.5.1 验证与工具闭环；新增稳定性探针与矩阵脚本 |
+| 2026-12-16 | 0.5.1 提交 `c862091a` 并推送；按用户要求延后 0.6，启动 0.5.2 补丁：宿主 `instanceId` 持久化、pair CLI 回退、CI 稳定性工具门禁、版本升至 `0.5.2 (8)` |
+| 2026-12-16 | 0.5.2 全量门禁通过（宿主 145、Flutter 206/12 golden、Android 单测 + lint、契约）；本地 release `0.5.2 (8)` 构建核验通过，SHA-256 `f83f5bde…`，APK 文档回填；GitHub Release 待确认 |

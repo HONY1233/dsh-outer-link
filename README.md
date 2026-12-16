@@ -4,10 +4,10 @@ DeepSeek Harness 的 Android 客户端与宿主插件。**Flutter 是唯一用�
 
 | 项 | 值 |
 |---|---|
-| 应用 | `dev.dsh.mobile`，`0.5.0 (7)`，minSdk 26 / targetSdk 36 |
+| 应用 | `dev.dsh.mobile`，`0.5.2 (8)`，minSdk 26 / targetSdk 36 |
 | 协议 | v2（`/api/mobile/v2`），契约与夹具在 [`contract/`](contract/) |
 | 前端 | Flutter 3.50.3（add-to-app，Android only） |
-| 基线 | Flutter 206 个测试 / 12 张 golden；宿主插件 144 个测试；契约夹具通过；Kotlin JVM 测试 + lint 通过 |
+| 基线 | Flutter 206 个测试 / 12 张 golden；宿主插件 145 个测试；契约夹具通过；Kotlin JVM 测试 + lint 通过 |
 
 ## 命名约定
 

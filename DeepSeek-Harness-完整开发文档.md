@@ -1,7 +1,7 @@
 # DeepSeek Harness Android 完整开发文档
 
 > 面向维护、扩展、构建、测试与发布 DeepSeek Harness 移动端（Android）的开发者。
-> 当前版本：`0.5.0 (7)` · 文档日期：2026-12-16（0.5.0 连接与布局变更以总纲及两份 0.5.0 现行专项方案为准）
+> 当前版本：`0.5.2 (8)` · 文档日期：2026-12-16（0.5.2 为宿主身份持久化与稳定性工具 CI 补丁；0.5.0 连接与布局变更以总纲及两份 0.5.0 现行专项方案为准）
 > 协议：v2（`/api/mobile/v2`） · 许可证：客户端 `AGPL-3.0-only`，第三方声明见 `THIRD_PARTY_NOTICES.md`，目录级授权见 `LICENSING.md`。
 
 本文是项目的维护手册；项目总入口为 [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md)。APK 发布细节、界面设计、协议字段和专项方案分别有独立文档（见末尾索引）；与总纲冲突时以总纲为准并同步修正。
@@ -20,12 +20,12 @@ DeepSeek Harness 移动端由三部分组成：
 
 它不是 WebView 套壳：除了宿主显式配置 `webUi.url` 后出现的实验 Web 面板，日常界面全部由 Flutter 原生绘制；业务数据在应用层加密后再经 TLS/隧道传输。
 
-### 1.2 当前状态（0.5.0）
+### 1.2 当前状态（0.5.2）
 
 | 项 | 值 |
 |---|---|
 | applicationId | `dev.dsh.mobile` |
-| versionName / versionCode | `0.5.0` / `7` |
+| versionName / versionCode | `0.5.2` / `8` |
 | minSdk / targetSdk / compileSdk | `26` / `36` / `36` |
 | NDK | `28.2.13676358`（固定，避免 release Flutter 引擎符号未剥离） |
 | Flutter | `3.50.3` stable |
@@ -34,11 +34,12 @@ DeepSeek Harness 移动端由三部分组成：
 | 发布 ABI | 仅 `arm64-v8a` |
 | Debug 默认 ABI | `x86_64`（真机可用 `-PdshDebugAbi=arm64-v8a`） |
 | Flutter 测试基线 | 206 个测试；12 张 golden |
-| 宿主插件测试基线 | 144 个测试 |
+| 宿主插件测试基线 | 145 个测试 |
 | 契约夹具 | `contract/fixtures/*`，由 `contract/validate.py` 校验 |
 
-当前能力（0.4.0 与 0.5.0 增量）：
+当前能力（0.5.2 补丁与 0.4.0/0.5.0 增量）：
 
+- **宿主身份与工具门禁（0.5.2）**：未配置 `instanceId` 时首次生成 8 位实例号并原子持久化到 `$DSH_HOME/storages/dsh-mobile-gateway/instance.json`（0600），重启复用且显式配置优先；`tools/pair.mjs new` 省略 `--instance` 时读取该文件；CI `host` job 增加稳定性探针/矩阵语法与无凭据 `skipped` 路径检查。
 - **连接稳定性（0.5.0）**：固定底部 `ConnectionDock`/上拉 `DockSheet` 以 Kotlin 派生 `ConnectionLine` 为唯一真相面；状态机 `phase`（`offline/connecting/connected/recovering`）与 `peerState`（`valid/expiring/revoked/none`）、单调时钟退避、baseline 首帧 15s 超时、SSE 心跳 15s/看门狗 35s、`POST /connection/rehandshake` 30s 节流；`Idempotency-Key` 去重、插件 `expectedRevision`/`stale-revision` 乐观锁与 `audit.jsonl` 脱敏审计；能力位未启用返回 `409 capability-disabled`。
 - **会话模式**：宿主 `/agent-presets` 与 `/sessions/{id}/mode`；空白首页选择模式并随 `createSession(agentPreset)` 提交；未开始的会话可在输入区切换，开始后锁定只读；非管理员仅查看；旧宿主无该服务时隐藏选择器。
 - **插件分组（0.5.0 布局 v1.1）**：宿主插件清单保留 `groups`/`protected`；Flutter `HostPage` 按运行状态重排为“需要关注 / 运行中 / 已关闭”，网关/官方/自装作为行内标签；折叠头与开关命中分离，官方与自装插件包可管理员确认后整体开关；旧宿主无 `groups` 时回退平铺列表。协议字段不变。
@@ -269,7 +270,7 @@ tools/dev.sh stop
 | 字段 | 默认 | 说明 |
 |---|---|---|
 | `basePath` | `/api/mobile/v2` | 挂载点；必须以 `/` 开头且无尾斜杠 |
-| `instanceId` | 每进程随机（空配置时） | 宿主实例标识；**生产必须显式配置**，否则重启变化导致已配对设备失联 |
+| `instanceId` | 首次随机生成 8 位并持久化 | 宿主实例标识；未配置时写入 `$DSH_HOME/storages/dsh-mobile-gateway/instance.json` 并跨重启复用，显式配置优先 |
 | `instanceName` | 空 | 展示给手机的宿主名；空则不下发 |
 | `features` | 默认列表（见 `src/index.js`） | 契约枚举内的能力名数组；默认含 `sessions, stream, prompt, cancel, approvals, questions, tools, create, rename, search, models, workspaces, files, attachments, stats, git, terminal, plugins, pluginContent, sessionLifecycle, agentPresets` |
 | `limits.messagePage` | `50` | 消息分页上限 |
@@ -723,7 +724,7 @@ flutter test --update-goldens test/golden_test.dart
 python3 contract/validate.py
 
 # 宿主插件（Node 内置 test runner）
-cd host-plugin && npm ci && npm test      # 144 tests
+cd host-plugin && npm ci && npm test      # 145 tests
 
 # Flutter
 cd flutter_ui
@@ -750,7 +751,7 @@ DSH_PAIR_URI="$URI" ./gradlew :core:net:testDebugUnitTest \
 ### 10.2 测试覆盖说明
 
 - **契约**：`validate.py` 校验 fixtures 对 `openapi.yaml` 的结构与响应键；`agent-presets.json`、`plugins-grouped.json` 为 0.4.0 新增夹具，`connection.json`、`rehandshake.json` 为 0.5.0 新增夹具。
-- **宿主**：144 个测试覆盖配对/设备/作用域/撤销、会话/SSE/缺口回填、工作区/Git/统计/终端、模型、插件内容六区与脱敏、插件分组/受保护/包开关、模式清单/切换权限/错误码、面板本地来源校验、RTC/ingress/Cloudflare 配置等。
+- **宿主**：145 个测试覆盖配对/设备/作用域/撤销、会话/SSE/缺口回填、工作区/Git/统计/终端、模型、插件内容六区与脱敏、插件分组/受保护/包开关、模式清单/切换权限/错误码、面板本地来源校验、RTC/ingress/Cloudflare 配置、自动生成 `instanceId` 的跨重启持久化与显式配置优先等。
 - **Kotlin**：`core:net` 包含跨端 E2EE 向量（读取宿主 `test/vectors/e2ee-vectors.json`）、隧道源改写回归 `TunnelOriginTest`、附件/插件内容契约、真实宿主集成；`app` 包含 `BridgeStateTest`（凭据不跨桥、插件 protected、模式/连接状态）、`ConnectionSummaryTest`（模式分类、信号阈值、离线判定）、`UnpairRevokeTest`、`WebPanelPolicyTest` 等。
 - **Flutter**：
   - 模型/桥：`models_test.dart`、`bridge_test.dart`
@@ -767,7 +768,7 @@ DSH_PAIR_URI="$URI" ./gradlew :core:net:testDebugUnitTest \
 | job | 内容 |
 |---|---|
 | `contract` | Python 3.12 + `jsonschema`，运行 `python3 contract/validate.py` |
-| `host` | Node 24，`npm ci && npm test`（`working-directory: host-plugin`） |
+| `host` | Node 24，`npm ci && npm test`（`working-directory: host-plugin`）；检查 `tools/stability_probe.mjs` / `tools/stability_matrix.sh` 语法，并运行无凭据矩阵断言四场景均为 `skipped`/非 `pass` |
 | `flutter` | Flutter 3.50.3，`flutter pub get`、`flutter analyze`、`flutter test` |
 | `android` | Temurin 21；使用 runner 预装 SDK，显式安装 platform 35/36、build-tools 36.0.0、platform-tools、NDK `28.2.13676358`、CMake `3.22.1`；`flutter pub get && flutter build apk --config-only` 生成 `flutter_ui/.android`；运行 `:core:model`、`:core:net`、`:core:design`、`:app` 单测与 `:app:lintDebug`，失败时上传测试报告 artifact |
 
