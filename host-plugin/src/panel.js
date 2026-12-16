@@ -230,7 +230,20 @@ export function pairingUrls(ctx, config, hostLines) {
     if (!urls.includes(trimmed)) urls.push(trimmed)
   }
 
-  for (const line of hostLines()) add(line?.url)
+  const isQuickTunnel = (value) => {
+    try {
+      return new URL(value).hostname.toLowerCase().endsWith('.trycloudflare.com')
+    } catch {
+      return false
+    }
+  }
+
+  for (const line of hostLines()) {
+    if (line?.stable === false) continue
+    const value = line?.url
+    if (typeof value === 'string' && isQuickTunnel(value.trim())) continue
+    add(value)
+  }
 
   const interfaceAddresses = () => {
     const result = []

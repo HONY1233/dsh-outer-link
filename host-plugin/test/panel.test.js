@@ -162,14 +162,21 @@ test('status reports host metadata without leaking cloudflare tokens', async () 
   assert.equal(headers['X-Content-Type-Options'], 'nosniff')
 })
 
-test('pairing lists runtime and ingress urls, issues a QR and fails closed for invalid requests', async () => {
+test('pairing lists stable runtime and ingress urls, excludes quick tunnels and issues a QR', async () => {
   const { route } = register({
     ingress: { enabled: true, host: '127.0.0.1', port: 51887 },
   }, () => [{
     url: 'https://blue-fox.trycloudflare.com',
+    name: 'Cloudflare 快速隧道',
+    transport: 'http',
+    source: 'host',
+    stable: false,
+  }, {
+    url: 'https://dsh.example.com',
     name: 'Cloudflare',
     transport: 'http',
     source: 'host',
+    stable: true,
   }])
 
   const body = '{}'
@@ -186,7 +193,7 @@ test('pairing lists runtime and ingress urls, issues a QR and fails closed for i
   assert.ok(issued.body.expiresAt > Date.now())
   assert.equal(issued.body.instanceName, undefined)
   assert.equal(issued.body.name, 'Panel Host')
-  assert.deepEqual(issued.body.urls, ['https://blue-fox.trycloudflare.com', 'http://127.0.0.1:51887'])
+  assert.deepEqual(issued.body.urls, ['https://dsh.example.com', 'http://127.0.0.1:51887'])
   assert.ok(!('ticket' in issued.body))
   const data = issued.body.uri.slice(issued.body.uri.indexOf('data=') + 5)
   const payload = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'))
@@ -218,6 +225,13 @@ test('pairingUrls handles ingress wildcard and falls back to webServer', () => {
   const urls = pairingUrls(ctx, wildcard, () => [])
   assert.ok(urls.length >= 1)
   assert.ok(urls.every((url) => url.startsWith('http://') && url.endsWith(':51887')))
+
+  const filtered = pairingUrls(ctx, local, () => [
+    { url: 'https://quick-123.trycloudflare.com', name: '快速', transport: 'http', source: 'host', stable: false },
+    { url: 'https://stable-123.trycloudflare.com', name: '未标记', transport: 'http', source: 'host' },
+    { url: 'https://named.example.com', name: 'Cloudflare', transport: 'http', source: 'host', stable: true },
+  ])
+  assert.deepEqual(filtered, ['https://named.example.com'])
 })
 
 test('device list, rename, scope change and revoke work without exposing secrets', async () => {

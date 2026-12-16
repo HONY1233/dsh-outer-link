@@ -3,6 +3,7 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 
 import 'glass.dart';
+import 'panel_gesture.dart';
 import 'theme.dart';
 
 /// Renders the assistant Markdown subset used by DeepSeek Harness without a WebView.
@@ -285,8 +286,7 @@ class _DshMarkdownState extends State<DshMarkdown> {
     if (rows.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      child: PanelAwareHorizontalScroll(
         child: Table(
           defaultColumnWidth: const IntrinsicColumnWidth(),
           border: TableBorder.all(color: DshColors.outline, width: 0.7),
@@ -451,13 +451,15 @@ class _CodeBlockState extends State<_CodeBlock> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-            child: SelectableText(
-              shown,
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 12,
-                height: 1.45,
-                color: DshColors.text,
+            child: PanelAwareHorizontalScroll(
+              child: SelectableText(
+                shown,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  height: 1.45,
+                  color: DshColors.text,
+                ),
               ),
             ),
           ),

@@ -38,6 +38,9 @@ class _DshFlutterAppState extends State<DshFlutterApp>
   /// Session link that arrived before a credential was available.
   String? _pendingSession;
 
+  /// Push deep link `target=dock` should open the DockSheet on arrival.
+  bool _pendingDock = false;
+
   /// Startup splash state. The pixel whale is shown until the platform splash
   /// is gone and it has been visible for one short beat.
   Timer? _splashTimer;
@@ -125,6 +128,8 @@ class _DshFlutterAppState extends State<DshFlutterApp>
         }
       case 'session':
         final id = link['sessionId'];
+        final target = link['target'];
+        if (target == 'dock') _pendingDock = true;
         if (id is String && id.isNotEmpty) {
           _pendingSession = id;
           _applyPendingSession();
@@ -148,7 +153,7 @@ class _DshFlutterAppState extends State<DshFlutterApp>
       if (!mounted) return;
       setState(() {
         _fatal = null;
-        if (_state == null || next.revision >= _state!.revision) {
+        if (_state == null || next.revision > _state!.revision) {
           _state = next;
         }
       });
@@ -162,7 +167,8 @@ class _DshFlutterAppState extends State<DshFlutterApp>
   void _onState(Map<String, dynamic> map) {
     if (!mounted) return;
     final next = DshAppState.fromMap(map);
-    if (_state != null && next.revision < _state!.revision) return;
+    // Equal revisions are duplicate snapshots; drop them too.
+    if (_state != null && next.revision <= _state!.revision) return;
     setState(() {
       _state = next;
       _fatal = null;
@@ -177,6 +183,18 @@ class _DshFlutterAppState extends State<DshFlutterApp>
       widget.bridge.appResumed().catchError((Object _) {});
       _refreshSnapshot();
     }
+  }
+
+  Widget _conversation({required DshBridge bridge, required DshAppState state}) {
+    final openDock = _pendingDock;
+    if (openDock) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _pendingDock = false);
+    }
+    return ConversationScreen(
+      bridge: bridge,
+      state: state,
+      openDockSheetInitially: openDock,
+    );
   }
 
   @override
@@ -208,7 +226,7 @@ class _DshFlutterAppState extends State<DshFlutterApp>
                 onCancel: () => widget.bridge.cancelAddHost(),
               ),
             )
-          : ConversationScreen(bridge: widget.bridge, state: state),
+          : _conversation(bridge: widget.bridge, state: state),
     );
   }
 }

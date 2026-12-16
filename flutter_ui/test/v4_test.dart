@@ -1,4 +1,5 @@
 import 'package:dsh_flutter_ui/bridge.dart';
+import 'package:dsh_flutter_ui/layout_shell.dart';
 import 'package:dsh_flutter_ui/models.dart';
 import 'package:dsh_flutter_ui/screens/conversation_screen.dart';
 import 'package:dsh_flutter_ui/theme.dart';
@@ -225,22 +226,20 @@ void main() {
     expect(find.textContaining('已归档'), findsOneWidget);
     expect(find.text('Fix the build'), findsOneWidget);
     expect(find.textContaining('全部工作区'), findsOneWidget);
-    final drawerList = find.descendant(
-      of: find.byType(Drawer),
-      matching: find.byType(ListView),
-    );
-    await tester.drag(drawerList, const Offset(0, -260));
-    await tester.pumpAndSettle();
+    final nav = find.byType(NavShell);
+    expect(nav, findsOneWidget);
     expect(find.text('Review transport fallback'), findsOneWidget);
 
+    await tester.ensureVisible(find.textContaining('已归档'));
     await tester.tap(find.textContaining('已归档'));
     await tester.pumpAndSettle();
-    await tester.drag(drawerList, const Offset(0, -200));
-    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Old archived chat'));
     expect(find.text('Old archived chat'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('工作区').first);
     await tester.tap(find.text('工作区').first);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Fix the build'));
     await tester.tap(find.text('Fix the build'));
     await tester.pumpAndSettle();
     expect(
@@ -272,7 +271,7 @@ void main() {
     await tester.pump();
     await tester.enterText(
       find.descendant(
-        of: find.byType(Drawer),
+        of: find.byType(NavShell),
         matching: find.byType(TextField),
       ),
       'transport',

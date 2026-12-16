@@ -30,6 +30,8 @@ data class BaselineData(
     val pendingInteractions: List<PendingInteraction> = emptyList(),
     /** Echo of the client's `?after=` / `Last-Event-ID`, when it resumed. */
     val resumeFrom: Long? = null,
+    /** Optional stream generation; absent on older hosts. */
+    val generation: String? = null,
 )
 
 @Serializable

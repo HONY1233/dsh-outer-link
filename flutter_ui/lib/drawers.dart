@@ -279,18 +279,32 @@ class DshDrawerHostCard extends StatelessWidget {
     final conversation = state.conversation;
     final connection = state.connection;
     final credentials = state.credentials;
-    final online = conversation != null
-        ? conversation.connected
-        : credentials != null && connection.connected;
+    // The Kotlin connection summary is the source of truth: it only reports
+    // online after the link + credential were verified, so a stale stream flag
+    // cannot paint a green host card over an unusable connection.
+    final online = credentials != null && connection.connected;
     final running = conversation?.running ?? false;
     final host = state.currentHost;
     final title =
         host?.label ?? credentials?.hostLabel ?? 'DeepSeek Harness';
     final origin = host?.origin ?? credentials?.baseUrl ?? '';
     final signal = online ? connection.signal : 0;
-    final modeText = !online && conversation != null
-        ? '重连中'
-        : (connection.connected ? connection.label : '未连接');
+    final String modeText;
+    if (online) {
+      modeText = connection.label;
+    } else if (connection.peerState == 'revoked' ||
+        connection.reason == 'peer-revoked') {
+      modeText = '需重新配对';
+    } else if (connection.channel == 'switching' ||
+        connection.reason == 'route-change') {
+      modeText = '正在切换线路';
+    } else if (connection.phase == 'connecting') {
+      modeText = '连接中';
+    } else if (conversation != null || connection.phase == 'recovering') {
+      modeText = '重连中';
+    } else {
+      modeText = '未连接';
+    }
     final latency = online ? connection.latencyMs : null;
     final meta = [
       modeText,
@@ -344,9 +358,7 @@ class DshDrawerHostCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: connection.connected
-                        ? DshColors.text
-                        : DshColors.textMuted,
+                    color: online ? DshColors.text : DshColors.textMuted,
                     fontSize: 11.5,
                   ),
                 ),

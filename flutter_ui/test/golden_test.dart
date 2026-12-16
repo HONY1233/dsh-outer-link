@@ -3,8 +3,8 @@ import 'package:dsh_flutter_ui/models.dart';
 import 'package:dsh_flutter_ui/screens/conversation_screen.dart';
 import 'package:dsh_flutter_ui/screens/pair_screen.dart';
 import 'package:dsh_flutter_ui/pixel_whale.dart';
-import 'package:dsh_flutter_ui/screens/plugins_screen.dart';
-import 'package:dsh_flutter_ui/screens/settings_screen.dart';
+import 'package:dsh_flutter_ui/screens/host_page.dart';
+import 'package:dsh_flutter_ui/screens/settings_page.dart';
 import 'package:dsh_flutter_ui/splash.dart';
 import 'package:dsh_flutter_ui/theme.dart';
 import 'package:flutter/services.dart';
@@ -38,7 +38,20 @@ DshAppState _state({
         'signal': 4,
         'latencyMs': 11,
         'connected': true,
+        'phase': 'connected',
+        'peerState': 'valid',
+        'linkState': 'up',
+        'streamState': 'live',
+        'cursorState': 'fresh',
       },
+      'connectionLine': {
+        'sentence': '本机转发 · 11ms',
+        'word': '可操作',
+        'action': '探测线路',
+        'signal': 4,
+        'stale': false,
+      },
+      'features': ['pluginGroups', 'connectionSummary', 'sessionRepair'],
       'workspaces': [
         {
           'workspaceId': 'w1',
@@ -377,7 +390,7 @@ void main() {
   testWidgets('plugins golden', (tester) async {
     await golden(
       tester,
-      PluginsScreen(bridge: DshBridge(), state: _state()),
+      HostPage(bridge: DshBridge(), state: _state()),
       'plugins',
     );
   });
@@ -523,7 +536,7 @@ void main() {
   testWidgets('settings golden', (tester) async {
     await golden(
       tester,
-      SettingsScreen(bridge: DshBridge(), state: _state()),
+      SettingsPage(bridge: DshBridge(), state: _state()),
       'settings',
     );
   });

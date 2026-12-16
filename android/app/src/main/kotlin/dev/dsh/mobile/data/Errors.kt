@@ -18,6 +18,8 @@ fun Throwable.friendly(): String = when (this) {
         "not-pending" -> "这张卡已经结算了"
         "not-found" -> message
         "rate-limited" -> "请求太频繁，请稍后再试"
+        "stale-revision" -> "插件清单已变化，请刷新后重试"
+        "capability-disabled" -> "当前宿主版本不支持这项能力"
         else -> message.ifBlank { "宿主拒绝了请求（$code）" }
     }
 

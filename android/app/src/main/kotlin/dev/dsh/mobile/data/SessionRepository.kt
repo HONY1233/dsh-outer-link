@@ -54,8 +54,10 @@ import dev.dsh.mobile.core.net.DshApi
 import dev.dsh.mobile.core.net.P2pClient
 import dev.dsh.mobile.core.tailnet.TailnetClient
 import okhttp3.OkHttpClient
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import dev.dsh.mobile.core.net.E2ee
@@ -79,9 +81,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+import kotlin.random.Random
 
 /** Logical HTTP origin used only behind the P2P proxy; the tunnel forwards paths. */
 private const val TUNNEL_ORIGIN = "http://dsh-tunnel.local"
+
+/** Monotonic milliseconds for freshness checks; immune to wall-clock jumps. */
+private fun monotonicMs(): Long = System.nanoTime() / 1_000_000
 
 /** Everything the UI renders. */
 data class AppState(
@@ -115,6 +121,24 @@ data class AppState(
     val webUiUrl: String = "",
     val transportProbing: Boolean = false,
     val transportError: String? = null,
+    /** True while an authenticated connection probe is in flight. */
+    val connectionProbing: Boolean = false,
+    /** Capabilities advertised by /capabilities for this host. */
+    val features: List<String> = emptyList(),
+    /** Host advertises the p2p capability (RTC gateway available). */
+    val p2pSupported: Boolean = false,
+    /** L2 peer state: valid|expiring|revoked|none. */
+    val peerState: String = "valid",
+    /** Closed reason code for the latest connection degradation. */
+    val connectionReason: String? = null,
+    /** Gateway contract date from /capabilities. */
+    val contract: String = "",
+    /** Monotonic timestamp of the latest route probe. */
+    val lastProbeAtMs: Long? = null,
+    /** Current reconnect tier in milliseconds; null while healthy. */
+    val retryTierMs: Long? = null,
+    /** Rehandshake attempts in the current recovery cycle. */
+    val rehandshakeCount: Int = 0,
     /** Latest WebRTC data-channel probe against the current origin. */
     val p2p: P2pStatus = P2pStatus(),
     /** Result of tunnelling real v2 HTTP/SSE through the data channel. */
@@ -141,6 +165,8 @@ data class AppState(
     /** Host lacks the plugin manager service; show a compatibility state. */
     val pluginsUnavailable: Boolean = false,
     val pluginTogglingId: String? = null,
+    /** Opaque plugin inventory revision for optimistic toggle checks. */
+    val pluginRevision: String = "",
     /** Read-only workspace browser; `browser.workspaceId == null` means closed. */
     val browser: WorkspaceBrowserState = WorkspaceBrowserState(),
     /** Read-only Git view for the workspace the browser has open. */
@@ -155,6 +181,9 @@ data class AppState(
 ) {
     /** Derived signal/mode summary for the left drawer host card. */
     val connection: ConnectionSummary get() = connectionSummary(this)
+
+    /** Single-sentence UI projection (v1.1 layout refactor R0). */
+    val connectionLine: ConnectionLine get() = connectionLine(connection, credentials != null)
 }
 
 /** One paired host row for the switcher. */
@@ -268,60 +297,240 @@ data class TransportRow(
     val readOnly: Boolean get() = source == "host"
 }
 
-/** Derived connection mode and signal for the drawer host card. */
+/** Derived connection mode, state machine and signal for app chrome. */
 data class ConnectionSummary(
     val mode: String = "offline",
     val label: String = "未连接",
     val signal: Int = 0,
     val latencyMs: Long? = null,
     val connected: Boolean = false,
+    val phase: String = "offline",
+    val generation: String? = null,
+    val peerState: String = "none",
+    val cursorState: String = "fresh",
+    val channel: String? = null,
+    val lastProbeAtMs: Long? = null,
+    val reason: String? = null,
+    val linkState: String = "unknown",
+    val streamState: String = "down",
+    val pendingApprovals: Int = 0,
+    val pendingReplayed: Boolean = false,
+    val rehandshakeCount: Int = 0,
+    val retryTierMs: Long? = null,
+    val contract: String = "",
 )
 
-/** Classify the active path and derive a 0..4 signal bar count. */
+/**
+ * The one-line connection truth rendered by ConnectionDock.
+ *
+ * [word] is one of 可操作 / 等待 / 需你处理; [action] is one of the four
+ * user-visible actions or null. Never derive online from `connected` alone.
+ */
+data class ConnectionLine(
+    val sentence: String = "未连接",
+    val word: String = "需你处理",
+    val action: String? = "查看诊断",
+    val signal: Int = 0,
+    val stale: Boolean = true,
+)
+
+internal fun connectionLine(
+    summary: ConnectionSummary,
+    hasCredentials: Boolean = true,
+): ConnectionLine {
+    if (!hasCredentials) {
+        return ConnectionLine(
+            sentence = "未连接",
+            word = "需你处理",
+            action = "重新配对",
+            signal = 0,
+            stale = true,
+        )
+    }
+    return when {
+        summary.peerState == "revoked" -> ConnectionLine(
+            sentence = "需重新配对",
+            word = "需你处理",
+            action = "重新配对",
+            signal = 0,
+            stale = true,
+        )
+        summary.reason == "state-incomplete" -> ConnectionLine(
+            sentence = "未连接",
+            word = "需你处理",
+            action = "查看诊断",
+            signal = 0,
+            stale = true,
+        )
+        summary.phase == "offline" || summary.reason == "no-reachable-line" -> ConnectionLine(
+            sentence = "未连接",
+            word = "需你处理",
+            action = "重新配对",
+            signal = 0,
+            stale = true,
+        )
+        summary.reason == "baseline-timeout" -> ConnectionLine(
+            sentence = "仍未连上",
+            word = "需你处理",
+            action = "查看诊断",
+            signal = 0,
+            stale = true,
+        )
+        summary.phase == "connecting" -> ConnectionLine(
+            sentence = "正在建立连接",
+            word = "等待",
+            action = null,
+            signal = 0,
+            stale = false,
+        )
+        summary.phase == "recovering" && summary.channel == "switching" -> ConnectionLine(
+            sentence = "正在切换线路",
+            word = "等待",
+            action = null,
+            signal = 0,
+            stale = false,
+        )
+        summary.phase == "recovering" -> ConnectionLine(
+            sentence = "重连中…",
+            word = "等待",
+            action = null,
+            signal = 0,
+            stale = false,
+        )
+        summary.phase == "connected" && summary.cursorState == "stale" -> ConnectionLine(
+            sentence = "部分历史正在同步",
+            word = "等待",
+            action = null,
+            signal = summary.signal.coerceIn(0, 4),
+            stale = true,
+        )
+        summary.phase == "connected" && summary.peerState == "valid" -> ConnectionLine(
+            sentence = if (summary.latencyMs != null) {
+                "${summary.label} · ${summary.latencyMs}ms"
+            } else {
+                "${summary.label} · —"
+            },
+            word = "可操作",
+            action = "探测线路",
+            signal = if (summary.latencyMs == null) 3 else summary.signal.coerceIn(0, 4),
+            stale = false,
+        )
+        else -> ConnectionLine(
+            sentence = "未连接",
+            word = "需你处理",
+            action = "查看诊断",
+            signal = 0,
+            stale = true,
+        )
+    }
+}
+
+private fun routeKind(
+    credentials: Credentials,
+    state: AppState,
+    current: TransportRow?,
+    p2pActive: Boolean,
+): String = when {
+    p2pActive -> "p2p"
+    state.tailnet.running && isTailnetUrl(credentials.baseUrl) -> "tailnet"
+    isLoopbackUrl(credentials.baseUrl) -> "loopback"
+    isCloudflareLine(credentials.baseUrl, current) -> "cloudflare"
+    isLanUrl(credentials.baseUrl) -> "lan"
+    else -> "https"
+}
+
+private fun routeLabel(mode: String): String = when (mode) {
+    "p2p" -> "P2P 直连"
+    "tailnet" -> "Tailnet"
+    "loopback" -> "本机转发"
+    "lan" -> "局域网"
+    "cloudflare" -> "Cloudflare"
+    else -> "公网 HTTPS"
+}
+
+/** Classify the active path and derive the four-layer connection summary. */
 internal fun connectionSummary(state: AppState): ConnectionSummary {
     val credentials = state.credentials ?: return ConnectionSummary()
     val current = state.transports.firstOrNull { it.current }
     val session = state.session
-    val p2pActive = credentials.tunnelEnabled && state.p2pLine.active
-    val connected = when {
-        session != null -> session.connected
-        current != null && current.reachable == false -> false
-        else -> true
+    val p2pActive = state.p2pLine.active
+    val peer = when (state.peerState) {
+        "valid", "expiring", "revoked", "none" -> state.peerState
+        else -> "none"
     }
-    if (!connected) return ConnectionSummary()
-    val latency = when {
-        p2pActive -> state.p2p.latencyMs ?: state.p2pTunnel.healthMs ?: current?.latencyMs
-        else -> current?.latencyMs
+    // A route only counts as online after an authenticated probe (or a live
+    // stream) proved it works. Unknown/unprobed lines stay offline.
+    val verified = when {
+        session != null -> session.connected &&
+            if (p2pActive) current?.reachable == true else current?.reachable != false
+        else -> current?.reachable == true
     }
-    val mode = when {
-        p2pActive -> "p2p"
-        credentials.tailnetEnabled && state.tailnet.running && isTailnetUrl(credentials.baseUrl) -> "tailnet"
-        isLoopbackUrl(credentials.baseUrl) -> "loopback"
-        isCloudflareLine(credentials.baseUrl, current) -> "cloudflare"
-        isLanUrl(credentials.baseUrl) -> "lan"
-        else -> "https"
+    val probing = state.p2pLine.starting || state.transportProbing || state.connectionProbing
+    val phase = when {
+        peer == "none" || peer == "revoked" -> "offline"
+        verified -> "connected"
+        probing -> "connecting"
+        session != null -> "recovering"
+        else -> "offline"
     }
-    val signal = when {
+    val connected = phase == "connected"
+    val mode = if (connected) routeKind(credentials, state, current, p2pActive) else "offline"
+    val label = if (connected) routeLabel(mode) else "未连接"
+    val latency = if (connected) {
+        when {
+            p2pActive -> state.p2p.latencyMs ?: state.p2pTunnel.healthMs ?: current?.latencyMs
+            else -> current?.latencyMs
+        }
+    } else {
+        null
+    }
+    val rawSignal = when {
+        !connected -> 0
         latency == null -> 3
         latency <= 80 -> 4
         latency <= 200 -> 3
         latency <= 500 -> 2
         else -> 1
     }
-    val label = when (mode) {
-        "p2p" -> "P2P 直连"
-        "tailnet" -> "Tailnet"
-        "loopback" -> "本机转发"
-        "lan" -> "局域网"
-        "cloudflare" -> "Cloudflare"
-        else -> "公网 HTTPS"
+    val channel = when {
+        connected -> mode
+        probing -> "switching"
+        else -> null
     }
+    val linkState = when {
+        peer == "revoked" -> "down"
+        current?.reachable == true || p2pActive -> "up"
+        current?.reachable == false -> "down"
+        session?.connected == true -> "up"
+        else -> "unknown"
+    }
+    val streamState = when {
+        session == null -> "down"
+        session.connected -> "live"
+        session.repairing -> "rebuilding"
+        else -> "reopening"
+    }
+    val cursorState = session?.cursorState?.takeIf { it in setOf("fresh", "buffered", "stale") } ?: "fresh"
     return ConnectionSummary(
         mode = mode,
         label = label,
-        signal = signal,
+        signal = rawSignal.coerceIn(0, 4),
         latencyMs = latency,
-        connected = true,
+        connected = connected,
+        phase = phase,
+        generation = session?.generation,
+        peerState = peer,
+        cursorState = cursorState,
+        channel = channel,
+        lastProbeAtMs = state.lastProbeAtMs,
+        reason = if (peer == "revoked") "peer-revoked" else state.connectionReason,
+        linkState = linkState,
+        streamState = streamState,
+        pendingApprovals = (session?.pending?.size ?: 0).coerceAtLeast(0),
+        pendingReplayed = session?.pendingReplayed ?: false,
+        rehandshakeCount = state.rehandshakeCount.coerceAtLeast(0),
+        retryTierMs = state.retryTierMs,
+        contract = state.contract,
     )
 }
 
@@ -371,6 +580,14 @@ data class ConversationState(
     val draftReasoning: String = "",
     val running: Boolean = false,
     val connected: Boolean = false,
+    /** Baseline generation for the current stream, when the host sends one. */
+    val generation: String? = null,
+    /** Monotonic timestamp of the latest applied baseline, for timeout detection. */
+    val baselineAtMs: Long? = null,
+    /** Cursor health: fresh|buffered|stale. */
+    val cursorState: String = "fresh",
+    /** Pending interactions from the first baseline were accounted for. */
+    val pendingReplayed: Boolean = false,
     /** A reconnect gap is being backfilled through `/messages?after=`. */
     val repairing: Boolean = false,
     val repairFromSeq: Long = 0,
@@ -525,6 +742,7 @@ class SessionRepository(
                 credentials = credentials,
                 transports = transportsFor(credentials),
                 hosts = hostRows(credentials),
+                peerState = "none",
             )
         } ?: AppState(),
     )
@@ -535,19 +753,60 @@ class SessionRepository(
     /** Root sessions to return to after opening a subagent child. */
     private val parentStack = ArrayDeque<SessionRow>()
     private val suppressTunnelClose = AtomicBoolean(false)
-    private var lastConnectionProbeAt = 0L
+    private val connectionProbeRunning = AtomicBoolean(false)
+    private val tunnelFallback = AtomicBoolean(false)
+    private var lastConnectionProbeAt: Long? = null
+    private var tunnelRetryJob: Job? = null
+    private var p2pTunnelFailures = 0
+    private var lastRehandshakeAt: Long? = null
+    private val idempotencyKeys = mutableMapOf<String, Pair<String, String>>()
+
+    /** The single "smart connection" switch is stored in the legacy autoTransport flag. */
+    private fun smartEnabled(credentials: Credentials): Boolean =
+        credentials.autoTransport || credentials.tunnelEnabled
+
+    private fun hasTailnetCandidate(credentials: Credentials): Boolean =
+        isTailnetUrl(credentials.baseUrl) ||
+            allLines(credentials, _state.value.hostLines).any { isTailnetUrl(it.url) }
+
+    private fun shouldRunTailnet(credentials: Credentials): Boolean =
+        credentials.tailnetEnabled ||
+            (smartEnabled(credentials) && hasTailnetCandidate(credentials)) ||
+            isTailnetUrl(credentials.baseUrl)
+
+    private fun idempotencyKey(slot: String, signature: String): String {
+        val existing = idempotencyKeys[slot]
+        if (existing != null && existing.first == signature) return existing.second
+        val key = "idem_${UUID.randomUUID().toString().replace("-", "").take(24)}"
+        idempotencyKeys[slot] = signature to key
+        return key
+    }
+
+    private fun clearIdempotencyKey(slot: String) {
+        idempotencyKeys.remove(slot)
+    }
 
     init {
         p2p?.onTunnelClosed = {
-            if (!suppressTunnelClose.get() &&
-                _state.value.credentials?.tunnelEnabled == true
-            ) {
+            val credentials = _state.value.credentials
+            if (!suppressTunnelClose.get() && credentials != null && smartEnabled(credentials)) {
                 installApiForActive()
-                _state.update {
-                    it.copy(p2pLine = P2pLineStatus(error = "P2P 线路已断开，已回退直连"))
+                _state.update { current ->
+                    current.copy(
+                        p2pLine = P2pLineStatus(error = "P2P 线路已断开，已回退直连"),
+                        p2p = current.p2p.copy(connected = false, error = "P2P 线路已断开"),
+                        transports = current.transports.map { row ->
+                            if (row.current) row.copy(reachable = false, error = "P2P 线路已断开，正在检测直连") else row
+                        },
+                        transportError = "P2P 线路已断开，正在切换直连",
+                        connectionReason = "transport-error",
+                    )
                 }
-                refreshSessions()
-                retryTunnelSoon()
+                scope.launch {
+                    probeCurrentAndApply()
+                    refreshSessions()
+                }
+                scheduleTunnelRetry()
             }
         }
         tailnet?.let { client ->
@@ -565,38 +824,92 @@ class SessionRepository(
                             ),
                         )
                     }
-                    val enabled = _state.value.credentials?.tailnetEnabled == true
+                    val activeCredentials = _state.value.credentials
+                    val enabled = activeCredentials != null && shouldRunTailnet(activeCredentials)
+                    val smart = activeCredentials != null && smartEnabled(activeCredentials)
                     if (enabled && status.running && !wasRunning) {
                         installApiForActive()
-                        if (_state.value.credentials?.tunnelEnabled != true) autoSelectTransport()
+                        if (smart) autoSelectTransport()
+                        else scope.launch {
+                            probeCurrentAndApply()
+                            refreshSessions()
+                        }
                     } else if (status.running != wasRunning && !status.running) {
                         installApiForActive()
+                        if (enabled) {
+                            _state.update { current ->
+                                current.copy(
+                                    transports = current.transports.map { row ->
+                                        if (row.current) row.copy(reachable = null, latencyMs = null, error = null) else row
+                                    },
+                                )
+                            }
+                            if (smart) autoSelectTransport() else scope.launch {
+                                probeCurrentAndApply()
+                                refreshSessions()
+                            }
+                        }
                     }
                     wasRunning = status.running
                 }
             }
-            _state.value.credentials?.takeIf { it.tailnetEnabled }?.let {
+            _state.value.credentials?.takeIf { shouldRunTailnet(it) }?.let {
                 client.start(hostname = tailnetHostname(it))
             }
         }
     }
 
-    /** One delayed retry after a drop; failures also schedule the next one. */
-    private fun retryTunnelSoon() {
-        scope.launch {
-            delay(10_000)
-            val credentials = _state.value.credentials ?: return@launch
-            if (!credentials.tunnelEnabled || _state.value.p2pLine.starting) return@launch
-            if (p2p?.tunnel != null) return@launch
-            ensureTunnel()
+    /** Exponential P2P retry: 10s → 20s → 40s → 60s → 120s. */
+    private fun scheduleTunnelRetry() {
+        val credentials = _state.value.credentials ?: return
+        if (!smartEnabled(credentials) || !_state.value.p2pSupported) return
+        val delayMs = when (p2pTunnelFailures) {
+            0 -> 10_000L
+            1 -> 20_000L
+            2 -> 40_000L
+            3 -> 60_000L
+            else -> 120_000L
         }
+        p2pTunnelFailures = (p2pTunnelFailures + 1).coerceAtMost(4)
+        tunnelRetryJob?.cancel()
+        tunnelRetryJob = scope.launch {
+            delay(delayMs)
+            val active = _state.value.credentials ?: return@launch
+            if (!smartEnabled(active) || !_state.value.p2pSupported) return@launch
+            if (_state.value.p2pLine.starting || p2p?.tunnel != null) return@launch
+            maybeAutoTunnel()
+        }
+    }
+
+    private fun resetTunnelRetry() {
+        tunnelRetryJob?.cancel()
+        tunnelRetryJob = null
+        p2pTunnelFailures = 0
+    }
+
+    private fun closeTunnelNow() {
+        tunnelRetryJob?.cancel()
+        tunnelRetryJob = null
+        suppressTunnelClose.set(true)
+        p2p?.closeTunnel()
+        suppressTunnelClose.set(false)
+        _state.update { current ->
+            current.copy(
+                p2pLine = P2pLineStatus(),
+                p2p = current.p2p.copy(connected = false, error = null),
+                p2pTunnel = P2pTunnelStatus(),
+            )
+        }
+        installApiForActive()
     }
 
     fun start() {
         val credentials = _state.value.credentials ?: return
-        if (credentials.tailnetEnabled) tailnet?.start(hostname = tailnetHostname(credentials))
-        refreshHostLines()
-        if (credentials.tunnelEnabled) ensureTunnel() else autoSelectTransport()
+        if (shouldRunTailnet(credentials)) tailnet?.start(hostname = tailnetHostname(credentials))
+        scope.launch {
+            refreshHostLinesNow()
+            autoSelectTransport()
+        }
         // A process restart (foreground service relaunch) reopens the session
         // that was open when it died.
         val opened = openSessions?.load()
@@ -608,15 +921,19 @@ class SessionRepository(
     /** Foreground resume and network changes re-check the preferred origin. */
     fun onAppResumed() {
         val credentials = _state.value.credentials
-        if (credentials?.tailnetEnabled == true &&
+        if (credentials != null && shouldRunTailnet(credentials) &&
             _state.value.tailnet.state in setOf("error", "stopped")
         ) {
             // A failed node is not retried by itself; restart it on resume.
             tailnet?.stop()
             tailnet?.start(hostname = tailnetHostname(credentials))
         }
-        refreshHostLines()
-        autoSelectTransport()
+        resetTunnelRetry()
+        lastConnectionProbeAt = null
+        scope.launch {
+            refreshHostLinesNow()
+            autoSelectTransport()
+        }
     }
 
     /**
@@ -625,8 +942,10 @@ class SessionRepository(
      */
     fun onNetworkAvailable() {
         val credentials = _state.value.credentials ?: return
-        if (credentials.tunnelEnabled) {
-            if (_state.value.p2pLine.active) restartTunnel() else ensureTunnel()
+        resetTunnelRetry()
+        lastConnectionProbeAt = null
+        if (smartEnabled(credentials) && _state.value.p2pLine.active) {
+            restartTunnel()
             return
         }
         autoSelectTransport()
@@ -638,33 +957,84 @@ class SessionRepository(
         p2p?.closeTunnel()
         suppressTunnelClose.set(false)
         api = directApi
-        _state.update { it.copy(p2pLine = P2pLineStatus()) }
+        resetTunnelRetry()
+        _state.update { current ->
+            current.copy(
+                p2pLine = P2pLineStatus(),
+                p2p = current.p2p.copy(connected = false),
+                transports = current.transports.map { row ->
+                    if (row.current) row.copy(reachable = null, latencyMs = null, error = null) else row
+                },
+                session = current.session?.let { session ->
+                    if (session.connected) session.copy(connected = false) else session
+                },
+            )
+        }
         ensureTunnel()
     }
 
-    /** Enable/disable the persistent P2P route; persisted on the credential. */
-    fun setP2pTunnel(enabled: Boolean) {
+    /**
+     * One switch for line probing, automatic failover, P2P and Tailnet.
+     * Enabling starts with an authenticated probe of every line, then P2P if
+     * eligible; disabling pins the chosen line and tears down P2P.
+     */
+    fun setSmartConnection(enabled: Boolean) {
         val credentials = _state.value.credentials ?: return
+        val tailnetWanted = hasTailnetCandidate(credentials)
+        val tailnetNeeded = if (enabled) tailnetWanted else isTailnetUrl(credentials.baseUrl)
         val next = credentials.copy(
+            autoTransport = enabled,
             tunnelEnabled = enabled,
-            autoTransport = if (enabled) false else credentials.autoTransport,
+            tailnetEnabled = tailnetNeeded,
         )
         store.save(next)
+        lastConnectionProbeAt = null
+        resetTunnelRetry()
         if (!enabled) {
-            suppressTunnelClose.set(true)
-            p2p?.closeTunnel()
-            suppressTunnelClose.set(false)
-            installApiForActive()
+            closeTunnelNow()
         }
-        _state.update {
-            it.copy(
+        _state.update { current ->
+            current.copy(
                 credentials = next,
-                p2pLine = P2pLineStatus(),
-                p2pTunnel = P2pTunnelStatus(),
+                p2pLine = if (!enabled) P2pLineStatus() else current.p2pLine,
+                p2pTunnel = if (!enabled) P2pTunnelStatus() else current.p2pTunnel,
+                p2p = if (!enabled) current.p2p.copy(connected = false, error = null) else current.p2p,
+                transports = if (!enabled) {
+                    current.transports.map { row ->
+                        if (row.current) row.copy(reachable = null, latencyMs = null, error = null) else row
+                    }
+                } else {
+                    current.transports
+                },
+                transportError = null,
+                connectionReason = null,
+                retryTierMs = null,
             )
         }
-        if (enabled) ensureTunnel() else refreshSessions()
+        if (enabled) {
+            if (tailnetWanted && tailnet?.socksPort == null) {
+                tailnet?.start(hostname = tailnetHostname(next))
+            }
+            scope.launch {
+                refreshHostLinesNow()
+                autoSelectTransport()
+            }
+        } else {
+            if (!tailnetNeeded) tailnet?.stop()
+            scope.launch {
+                _state.update { it.copy(connectionProbing = true) }
+                try {
+                    probeCurrentAndApply()
+                } finally {
+                    _state.update { it.copy(connectionProbing = false) }
+                }
+                refreshSessions()
+            }
+        }
     }
+
+    /** Legacy bridge method: P2P is now governed by the smart-connection switch. */
+    fun setP2pTunnel(enabled: Boolean) = setSmartConnection(enabled)
 
     /**
      * Establish the data-channel route and point OkHttp at the loopback proxy.
@@ -672,7 +1042,7 @@ class SessionRepository(
      */
     private fun ensureTunnel() {
         val credentials = _state.value.credentials ?: return
-        if (!credentials.tunnelEnabled) return
+        if (!smartEnabled(credentials) || !_state.value.p2pSupported) return
         if (_state.value.p2pLine.starting) return
         val client = p2p ?: run {
             _state.update {
@@ -683,10 +1053,12 @@ class SessionRepository(
         val existing = client.tunnel
         if (existing != null) {
             installTunnelApi(existing.port)
-            _state.update {
-                it.copy(p2pLine = P2pLineStatus(active = true, localUrl = existing.localUrl))
+            if (!_state.value.p2pLine.active) {
+                _state.update {
+                    it.copy(p2pLine = P2pLineStatus(starting = true, localUrl = existing.localUrl))
+                }
             }
-            refreshSessions()
+            scope.launch { verifyTunnel(credentials, existing.localUrl) }
             return
         }
         scope.launch {
@@ -695,44 +1067,74 @@ class SessionRepository(
             result.onSuccess { tunnel ->
                 installTunnelApi(tunnel.port)
                 // The channel can be open while the HTTP tunnel is unusable
-                // (bad proxy request, dead peer). Probe before telling the UI
-                // the route is up; otherwise every action fails instead of
-                // falling back to the direct line.
-                val healthy = runCatching { api.health(credentials.baseUrl) }.isSuccess
-                if (!healthy) {
-                    suppressTunnelClose.set(true)
-                    p2p?.closeTunnel()
-                    suppressTunnelClose.set(false)
-                    installApiForActive()
-                    _state.update {
-                        it.copy(
-                            p2pLine = P2pLineStatus(
-                                error = "P2P 隧道不可用，已回退直连",
-                            ),
-                        )
-                    }
-                    refreshSessions()
-                    retryTunnelSoon()
-                    return@onSuccess
-                }
-                _state.update {
-                    it.copy(
-                        p2pLine = P2pLineStatus(active = true, localUrl = tunnel.localUrl),
-                    )
-                }
-                refreshSessions()
+                // (bad proxy request, dead peer, rejected credential). Verify
+                // an authenticated round trip before telling the UI it is up.
+                verifyTunnel(credentials, tunnel.localUrl)
             }.onFailure { error ->
                 installApiForActive()
+                val authFailure = isAuthFailure(error)
+                val message = if (authFailure) "P2P 鉴权失败，已回退直连" else (error.message ?: "P2P 线路建立失败")
                 _state.update {
                     it.copy(
-                        p2pLine = P2pLineStatus(
-                            error = error.message ?: "P2P 线路建立失败",
-                        ),
+                        p2pLine = P2pLineStatus(error = message),
+                        p2p = it.p2p.copy(connected = false, error = error.friendly()),
+                        transportError = error.friendly(),
+                        connectionReason = if (authFailure) "auth-failed" else "transport-error",
                     )
                 }
-                refreshSessions()
-                retryTunnelSoon()
+                scope.launch {
+                    probeCurrentAndApply()
+                    refreshSessions()
+                }
+                if (!authFailure) scheduleTunnelRetry()
             }
+        }
+    }
+
+    /**
+     * Prove the tunnel carries an authenticated v2 request, not just TCP. On
+     * failure fall back to the direct/socks route and re-probe that route so
+     * the UI never keeps a green P2P badge over a dead proxy.
+     */
+    private suspend fun verifyTunnel(credentials: Credentials, localUrl: String?) {
+        try {
+            val latency = authenticatedRoundTrip(api, credentials, credentials.baseUrl)
+            _state.update { current ->
+                if (current.credentials?.deviceId != credentials.deviceId) current
+                else current.copy(
+                    p2pLine = P2pLineStatus(
+                        active = true,
+                        localUrl = localUrl ?: current.p2pLine.localUrl,
+                    ),
+                    p2p = current.p2p.copy(
+                        connected = true,
+                        latencyMs = latency,
+                        error = null,
+                    ),
+                    transports = current.transports.map { row ->
+                        if (!row.current) row else row.copy(
+                            reachable = true,
+                            latencyMs = latency,
+                            error = null,
+                        )
+                    },
+                    transportError = null,
+                    peerState = "valid",
+                    connectionReason = null,
+                    lastProbeAtMs = monotonicMs(),
+                )
+            }
+            resetTunnelRetry()
+            refreshSessions()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val authFailure = isAuthFailure(error)
+            fallbackFromTunnel(
+                message = if (authFailure) "P2P 鉴权失败，已回退直连" else "P2P 隧道不可用，已回退直连",
+                detail = error.friendly(),
+                scheduleRetry = !authFailure,
+            )
         }
     }
 
@@ -763,9 +1165,8 @@ class SessionRepository(
             api = directApi
             return
         }
-        if (credentials.tunnelEnabled && p2p?.tunnel != null) return
+        if (smartEnabled(credentials) && p2p?.tunnel != null) return
         api = if (
-            credentials.tailnetEnabled &&
             isTailnetOrigin(credentials.baseUrl) &&
             tailnet?.socksPort != null
         ) {
@@ -786,10 +1187,18 @@ class SessionRepository(
         val credentials = _state.value.credentials ?: return
         val next = credentials.copy(tailnetEnabled = enabled)
         store.save(next)
-        _state.update {
-            it.copy(
+        _state.update { current ->
+            current.copy(
                 credentials = next,
-                tailnet = it.tailnet.copy(error = ""),
+                tailnet = current.tailnet.copy(error = ""),
+                transports = if (!enabled) {
+                    current.transports.map { row ->
+                        if (row.current) row.copy(reachable = null, latencyMs = null, error = null) else row
+                    }
+                } else {
+                    current.transports
+                },
+                transportError = null,
             )
         }
         if (enabled) {
@@ -801,7 +1210,10 @@ class SessionRepository(
             if (isTailnetOrigin(next.baseUrl) && candidateUrls(next).size > 1) {
                 autoSelectTransport()
             } else {
-                refreshSessions()
+                scope.launch {
+                    probeCurrentAndApply()
+                    refreshSessions()
+                }
             }
         }
     }
@@ -918,14 +1330,8 @@ class SessionRepository(
         }
     }
 
-    fun setAutoTransport(enabled: Boolean) {
-        val credentials = _state.value.credentials ?: return
-        if (credentials.tunnelEnabled) return
-        val next = credentials.copy(autoTransport = enabled)
-        store.save(next)
-        _state.update { it.copy(credentials = next, transportError = null) }
-        if (enabled) autoSelectTransport() else refreshSessions()
-    }
+    /** Legacy bridge entry point; all automatic behaviour is one switch now. */
+    fun setAutoTransport(enabled: Boolean) = setSmartConnection(enabled)
 
     // ── pairing ─────────────────────────────────────────────────────────
 
@@ -1119,6 +1525,7 @@ class SessionRepository(
         stopTerminal(_state.value.session)
         p2p?.closeTunnel()
         api = directApi
+        lastConnectionProbeAt = null
         val credentials = normalizeLines(stored)
         openSessions?.clear()
         _state.value = AppState(
@@ -1129,14 +1536,16 @@ class SessionRepository(
             webUiUrl = webUiUrl,
             addingHost = false,
         )
-        if (credentials.tailnetEnabled) {
+        if (shouldRunTailnet(credentials)) {
             tailnet?.start(hostname = tailnetHostname(credentials))
         } else {
             tailnet?.stop()
         }
         installApiForActive()
-        if (hostLines == null) refreshHostLines()
-        if (credentials.tunnelEnabled) ensureTunnel() else autoSelectTransport()
+        scope.launch {
+            if (hostLines == null) refreshHostLinesNow()
+            autoSelectTransport()
+        }
     }
 
     /** Host rows for the switcher; [active] marks the current one. */
@@ -1158,12 +1567,12 @@ class SessionRepository(
     /** Probe every known origin in parallel; results land in `state.transports`. */
     fun probeTransports() {
         val credentials = _state.value.credentials ?: return
-        if (credentials.tunnelEnabled) return
         if (_state.value.transportProbing) return
         refreshHostLines()
         val urls = candidateUrls(credentials)
         scope.launch {
             _state.update { it.copy(transportProbing = true, transportError = null) }
+            lastConnectionProbeAt = monotonicMs()
             val results = coroutineScope {
                 urls.map { url -> async { probe(url) } }.awaitAll()
             }
@@ -1188,54 +1597,95 @@ class SessionRepository(
      */
     fun autoSelectTransport() {
         val credentials = _state.value.credentials ?: return
-        if (credentials.tunnelEnabled) {
-            // Rebuild the tunnel after a network change or process restart.
-            if (_state.value.p2pLine.active && p2p?.tunnel != null) refreshSessions()
-            else ensureTunnel()
-            return
-        }
-        if (!credentials.autoTransport) {
-            refreshSessions()
+        if (!smartEnabled(credentials)) {
+            scope.launch {
+                probeCurrentAndApply()
+                refreshSessions()
+            }
             return
         }
         if (_state.value.transportProbing) return
-        val candidates = candidateUrls(credentials)
-        if (candidates.size <= 1) {
+        scope.launch { probeAndSelect(credentials) }
+    }
+
+    private fun routePriority(url: String, current: TransportRow?): Int = when {
+        isLoopbackUrl(url) -> 0
+        isLanUrl(url) -> 1
+        isTailnetUrl(url) -> 2
+        isCloudflareLine(url, current) -> 3
+        else -> 4
+    }
+
+    /** Probe all lines, obey hysteresis, then optionally establish P2P. */
+    private suspend fun probeAndSelect(credentials: Credentials) {
+        // If P2P is already active, verify it rather than probing direct lines.
+        if (_state.value.p2pLine.active && p2p?.tunnel != null) {
+            probeCurrentAndApply()
             refreshSessions()
             return
         }
-        scope.launch {
-            _state.update { it.copy(transportProbing = true, transportError = null) }
+        _state.update { it.copy(transportProbing = true, connectionProbing = true, transportError = null) }
+        lastConnectionProbeAt = monotonicMs()
+        try {
+            val candidates = candidateUrls(credentials)
             val results = coroutineScope {
                 candidates.map { url -> async { probe(url) } }.awaitAll()
             }
             _state.update { current ->
                 current.copy(
                     transportProbing = false,
+                    connectionProbing = false,
                     transports = applyProbes(
                         transportsFor(current.credentials ?: credentials, current.hostLines),
                         results,
                     ),
+                    peerState = when {
+                        results.any { it.authFailure } && results.none { it.reachable } -> "revoked"
+                        results.any { it.reachable } -> "valid"
+                        else -> current.peerState
+                    },
+                    connectionReason = if (results.none { it.reachable }) "no-reachable-line" else null,
+                    lastProbeAtMs = monotonicMs(),
                 )
             }
-            val best = results.firstOrNull { it.url == credentials.baseUrl && it.reachable }?.url
-                ?: results.firstOrNull { it.reachable }?.url
-            if (best == null) {
-                _state.update { it.copy(transportError = "所有线路都不可达，正在重试当前线路") }
-            } else if (best != credentials.baseUrl) {
-                persistActiveUrl(best, manual = false)
+            val reachable = results.filter { it.reachable }
+            if (reachable.isEmpty()) {
+                _state.update { it.copy(transportError = "所有线路都不可达，正在重试") }
+                return
             }
+            val currentResult = reachable.firstOrNull { it.url == credentials.baseUrl }
+            val best = reachable.sortedWith(
+                compareBy<ProbeResult> { routePriority(it.url, null) }
+                    .thenBy { it.latencyMs ?: Long.MAX_VALUE },
+            ).first()
+            // Hysteresis: stay on a working current line unless a strictly
+            // higher-priority class is available.
+            val chosen = if (
+                currentResult != null &&
+                routePriority(currentResult.url, null) <= routePriority(best.url, null)
+            ) currentResult else best
+            if (!sameUrl(chosen.url, credentials.baseUrl)) {
+                persistActiveUrl(chosen.url, manual = false)
+            }
+            maybeAutoTunnel()
             refreshSessions()
+        } finally {
+            _state.update { it.copy(transportProbing = false, connectionProbing = false) }
         }
+    }
+
+    private fun maybeAutoTunnel() {
+        val credentials = _state.value.credentials ?: return
+        if (!smartEnabled(credentials) || !_state.value.p2pSupported) return
+        // Loopback/adb reverse is already local and faster than ICE.
+        if (isLoopbackUrl(credentials.baseUrl)) return
+        if (_state.value.p2pLine.starting || p2p?.tunnel != null) return
+        ensureTunnel()
     }
 
     /** Switch the active origin and restart the session list against it. */
     fun selectTransport(url: String) {
         val credentials = _state.value.credentials ?: return
-        if (credentials.tunnelEnabled) {
-            _state.update { it.copy(transportError = "P2P 线路开启时不能切换到其他线路") }
-            return
-        }
         val normalized = normalizeUrl(url) ?: run {
             _state.update { it.copy(transportError = "地址必须以 http:// 或 https:// 开头") }
             return
@@ -1248,7 +1698,22 @@ class SessionRepository(
         if (sameUrl(selected, credentials.baseUrl)) return
         val openSessionId = _state.value.session?.sessionId
         closeSession()
+        // Manual selection pins the line and disables smart auto-switching.
+        resetTunnelRetry()
+        closeTunnelNow()
+        val base = _state.value.credentials!!
+        val pinned = base.copy(
+            autoTransport = false,
+            tunnelEnabled = false,
+            tailnetEnabled = isTailnetUrl(selected),
+        )
+        store.save(pinned)
+        _state.update { it.copy(credentials = pinned) }
         persistActiveUrl(selected, manual = true) ?: return
+        if (isTailnetUrl(selected)) {
+            tailnet?.start(hostname = tailnetHostname(_state.value.credentials ?: base))
+        }
+        scope.launch { probeCurrentAndApply() }
         refreshSessions()
         loadDevices()
         if (openSessionId != null) openSessionById(openSessionId)
@@ -1288,7 +1753,10 @@ class SessionRepository(
         _state.update {
             it.copy(
                 credentials = next,
-                transports = transportsFor(next, it.hostLines),
+                transports = mergeTransportRows(
+                    transportsFor(next, it.hostLines),
+                    it.transports,
+                ),
                 transportError = null,
             )
         }
@@ -1304,7 +1772,10 @@ class SessionRepository(
         _state.update {
             it.copy(
                 credentials = next,
-                transports = transportsFor(next, it.hostLines),
+                transports = mergeTransportRows(
+                    transportsFor(next, it.hostLines),
+                    it.transports,
+                ),
                 transportError = null,
             )
         }
@@ -1329,7 +1800,10 @@ class SessionRepository(
         _state.update { current ->
             current.copy(
                 credentials = next,
-                transports = transportsFor(next, current.hostLines),
+                transports = mergeTransportRows(
+                    transportsFor(next, current.hostLines),
+                    current.transports,
+                ),
                 transportError = null,
             )
         }
@@ -1349,6 +1823,20 @@ class SessionRepository(
             name = line.name,
             transport = line.transport,
             source = line.source,
+        )
+    }
+
+    /** Rebuild the line list without discarding verified reachability/latency. */
+    private fun mergeTransportRows(
+        fresh: List<TransportRow>,
+        existing: List<TransportRow>,
+    ): List<TransportRow> = fresh.map { row ->
+        val previous = existing.firstOrNull { sameUrl(it.url, row.url) }
+        if (previous == null) row
+        else row.copy(
+            reachable = previous.reachable,
+            latencyMs = previous.latencyMs,
+            error = previous.error,
         )
     }
 
@@ -1380,45 +1868,332 @@ class SessionRepository(
 
     /** Pull runtime host lines (Cloudflare) without disturbing the active origin. */
     private fun refreshHostLines() {
+        scope.launch { refreshHostLinesNow() }
+    }
+
+    /** Fetch host lines and capability discovery before transport selection. */
+    private suspend fun refreshHostLinesNow() {
         val credentials = _state.value.credentials ?: return
-        scope.launch {
-            val caps = runCatching { api.capabilities(credentials.baseUrl) }.getOrNull() ?: return@launch
-            val saved = _state.value.credentials?.lines?.size ?: 0
-            val hostLines = caps.lines
-                .filter { it.source == "host" && it.transport == "http" }
-                .take((Lines.MAX - saved).coerceAtLeast(0))
-            _state.update { current ->
-                val active = current.credentials ?: credentials
-                current.copy(
-                    hostLines = hostLines,
-                    webUiUrl = caps.webUi?.url.orEmpty(),
-                    transports = transportsFor(active, hostLines),
+        val caps = runCatching { api.capabilities(credentials.baseUrl) }.getOrNull() ?: return
+        val saved = _state.value.credentials?.lines?.size ?: 0
+        val hostLines = caps.lines
+            .filter { it.source == "host" && it.transport == "http" }
+            .take((Lines.MAX - saved).coerceAtLeast(0))
+        val supportsP2p = caps.features.contains("p2p")
+        _state.update { current ->
+            val active = current.credentials ?: credentials
+            current.copy(
+                hostLines = hostLines,
+                webUiUrl = caps.webUi?.url.orEmpty(),
+                features = caps.features,
+                p2pSupported = supportsP2p,
+                contract = caps.contract.orEmpty(),
+                transports = mergeTransportRows(
+                    transportsFor(active, hostLines),
+                    current.transports,
+                ),
+            )
+        }
+    }
+
+    private suspend fun probe(url: String, forceDirect: Boolean = false): ProbeResult {
+        val credentials = _state.value.credentials
+            ?: return ProbeResult(url = url, reachable = false, error = "未配对")
+        if (!forceDirect && isTailnetOrigin(url)) {
+            val port = tailnet?.socksPort
+                ?: return ProbeResult(url = url, reachable = false, error = "Tailnet 未就绪")
+            return probeWith(socksApi(port), credentials, url)
+        }
+        return probeWith(directApi, credentials, url)
+    }
+
+    /**
+     * A line is usable only when the public health check AND an authenticated,
+     * E2EE round trip succeed. Older hosts without `/connection` fall back to
+     * an authenticated session list so rolled-back gateways stay compatible.
+     */
+    private suspend fun probeWith(client: DshApi, credentials: Credentials, url: String): ProbeResult {
+        return try {
+            val latency = authenticatedRoundTrip(client, credentials, url)
+            ProbeResult(url = url, reachable = true, latencyMs = latency)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            ProbeResult(
+                url = url,
+                reachable = false,
+                error = error.friendly(),
+                authFailure = isAuthFailure(error),
+            )
+        }
+    }
+
+    private suspend fun authenticatedRoundTrip(
+        client: DshApi,
+        credentials: Credentials,
+        url: String,
+    ): Long {
+        val start = System.nanoTime()
+        val health = client.health(url)
+        try {
+            authenticatedCall(client, credentials, url)
+        } catch (error: ApiException) {
+            // A phone clock change (NTP/DST/user edit) makes every signed
+            // request fail until the stored offset is refreshed. /health is
+            // public and carries server time, so repair clock-skew once here.
+            if (error.status == 401 && error.code == "clock-skew" && health.time > 0) {
+                val calibrated = credentials.copy(
+                    serverTime = health.time,
+                    clockOffsetMs = health.time - System.currentTimeMillis(),
                 )
+                adoptClockOffset(credentials, calibrated)
+                authenticatedCall(client, calibrated, url)
+            } else {
+                throw error
+            }
+        }
+        return ((System.nanoTime() - start) / 1_000_000).coerceAtLeast(1)
+    }
+
+    private suspend fun authenticatedCall(
+        client: DshApi,
+        credentials: Credentials,
+        url: String,
+    ) {
+        try {
+            client.connection(credentials, baseUrl = url)
+        } catch (error: ApiException) {
+            if (error.status != 404) throw error
+            // Gateway before /connection support: any authenticated endpoint
+            // still proves credential, clock skew and envelope handling.
+            client.sessions(credentials, baseUrl = url)
+        }
+    }
+
+    private fun adoptClockOffset(original: Credentials, calibrated: Credentials) {
+        val active = _state.value.credentials ?: return
+        if (active.deviceId != original.deviceId) return
+        val stored = store.save(calibrated)
+        if (sameUrl(active.baseUrl, original.baseUrl)) {
+            _state.update { current ->
+                if (current.credentials?.deviceId != calibrated.deviceId) current
+                else current.copy(credentials = stored)
             }
         }
     }
 
-    private suspend fun probe(url: String): ProbeResult {
-        val credentials = _state.value.credentials
-        if (credentials?.tailnetEnabled == true && isTailnetOrigin(url)) {
-            val port = tailnet?.socksPort
-                ?: return ProbeResult(url = url, reachable = false, error = "Tailnet 未就绪")
-            return probeWith(socksApi(port), url)
-        }
-        return probeWith(api, url)
+    private fun isAuthFailure(error: Throwable): Boolean =
+        error is ApiException && error.status == 401
+
+    private fun isConnectivityFailure(error: Throwable): Boolean = when (error) {
+        // 401 means revoked/expired credential or bad clock: the app cannot use
+        // the host even though packets arrive. Other 4xx/5xx are endpoint
+        // errors surfaced by the calling screen, not proof the link is dead.
+        is ApiException -> error.status == 401
+        is IOException -> true
+        else -> false
     }
 
-    private suspend fun probeWith(client: DshApi, url: String): ProbeResult {
-        val start = System.nanoTime()
-        return try {
-            client.health(url)
-            ProbeResult(
-                url = url,
-                reachable = true,
-                latencyMs = (System.nanoTime() - start) / 1_000_000,
+    /**
+     * Mark the current route healthy after a proven authenticated exchange.
+     * Only updates the active host/line so an in-flight request from a host the
+     * user already switched away from cannot resurrect stale UI state.
+     */
+    private fun markConnectionOk(baseUrl: String, latencyMs: Long? = null) {
+        val credentials = _state.value.credentials ?: return
+        if (!sameUrl(credentials.baseUrl, baseUrl)) return
+        _state.update { current ->
+            val active = current.credentials ?: return@update current
+            if (active.deviceId != credentials.deviceId || !sameUrl(active.baseUrl, baseUrl)) {
+                return@update current
+            }
+            val rows = if (current.transports.any { it.current }) {
+                current.transports.map { row ->
+                    if (!row.current) row else row.copy(
+                        reachable = true,
+                        latencyMs = latencyMs ?: row.latencyMs,
+                        error = null,
+                    )
+                }
+            } else {
+                transportsFor(active, current.hostLines).map { row ->
+                    if (!row.current) row else row.copy(reachable = true, latencyMs = latencyMs)
+                }
+            }
+            current.copy(
+                transports = rows,
+                transportError = null,
+                peerState = "valid",
+                connectionReason = null,
+                retryTierMs = null,
+                lastProbeAtMs = monotonicMs(),
+                p2p = if (smartEnabled(active) && current.p2pLine.active) {
+                    current.p2p.copy(connected = true, error = null)
+                } else {
+                    current.p2p
+                },
             )
+        }
+    }
+
+    /**
+     * A request through the active route failed at the link/auth layer. Clear
+     * the optimistic online flag immediately instead of waiting for the SSE
+     * watchdog, and leave a P2P tunnel if that is the broken hop.
+     */
+    private fun markConnectionFailure(baseUrl: String, error: Throwable) {
+        val credentials = _state.value.credentials ?: return
+        if (!sameUrl(credentials.baseUrl, baseUrl)) return
+        _state.update { current ->
+            val active = current.credentials ?: return@update current
+            if (active.deviceId != credentials.deviceId || !sameUrl(active.baseUrl, baseUrl)) {
+                return@update current
+            }
+            val authFailure = isAuthFailure(error)
+            current.copy(
+                transports = current.transports.map { row ->
+                    if (!row.current) row else row.copy(
+                        reachable = false,
+                        error = error.friendly(),
+                    )
+                },
+                transportError = error.friendly(),
+                peerState = if (authFailure) "revoked" else "expiring",
+                connectionReason = if (authFailure) "auth-failed" else "transport-error",
+                lastProbeAtMs = monotonicMs(),
+                session = current.session?.let { session ->
+                    if (session.connected) {
+                        session.copy(connected = false, error = error.friendly())
+                    } else {
+                        session
+                    }
+                },
+            )
+        }
+        val p2pActive = _state.value.credentials?.let { smartEnabled(it) } == true && _state.value.p2pLine.active
+        if (p2pActive) {
+            val authFailure = isAuthFailure(error)
+            fallbackFromTunnel(
+                message = if (authFailure) "P2P 鉴权失败，已回退直连" else "P2P 线路不可用，已回退直连",
+                detail = error.friendly(),
+                scheduleRetry = !authFailure,
+            )
+        }
+    }
+
+    /**
+     * Run one authenticated API call and feed its link-level outcome back into
+     * connection health. Business errors (403/404/409/...) still go to callers.
+     */
+    private suspend fun <T> track(credentials: Credentials, block: suspend () -> T): T {
+        return try {
+            val value = block()
+            markConnectionOk(credentials.baseUrl)
+            value
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
-            ProbeResult(url = url, reachable = false, error = error.friendly())
+            if (isConnectivityFailure(error)) markConnectionFailure(credentials.baseUrl, error)
+            throw error
+        }
+    }
+
+    /**
+     * Tear down a dead P2P tunnel, install the direct/socks client, and probe
+     * that fallback route before allowing the UI to show green again.
+     */
+    private fun fallbackFromTunnel(message: String, detail: String?, scheduleRetry: Boolean) {
+        if (!tunnelFallback.compareAndSet(false, true)) return
+        try {
+            if (p2p?.tunnel != null) {
+                suppressTunnelClose.set(true)
+                p2p?.closeTunnel()
+                suppressTunnelClose.set(false)
+            }
+            installApiForActive()
+            val credentials = _state.value.credentials
+            if (credentials != null) {
+                _state.update { current ->
+                    if (current.credentials?.deviceId != credentials.deviceId) current
+                    else current.copy(
+                        p2pLine = P2pLineStatus(error = message),
+                        p2p = current.p2p.copy(connected = false, error = detail ?: message),
+                        transports = current.transports.map { row ->
+                            if (!row.current) row else row.copy(
+                                reachable = false,
+                                error = detail ?: message,
+                            )
+                        },
+                        transportError = detail ?: current.transportError,
+                    )
+                }
+                scope.launch {
+                    probeCurrentAndApply()
+                    refreshSessions()
+                }
+            }
+            if (scheduleRetry) scheduleTunnelRetry()
+        } finally {
+            tunnelFallback.set(false)
+        }
+    }
+
+    /**
+     * Probe the active origin (including through the P2P tunnel) and apply the
+     * result. When P2P fails this triggers the direct fallback path.
+     */
+    private suspend fun probeCurrentAndApply() {
+        val credentials = _state.value.credentials ?: return
+        val url = credentials.baseUrl
+        val result = probe(url)
+        val p2pActive = smartEnabled(credentials) && _state.value.p2pLine.active
+        _state.update { current ->
+            val active = current.credentials ?: return@update current
+            if (active.deviceId != credentials.deviceId || !sameUrl(active.baseUrl, url)) {
+                return@update current
+            }
+            var next = current.copy(
+                transports = applyProbes(current.transports, listOf(result)),
+            )
+            val tunnelActive = smartEnabled(active) && current.p2pLine.active
+            if (tunnelActive) {
+                next = if (result.reachable) {
+                    next.copy(
+                        p2p = next.p2p.copy(
+                            connected = true,
+                            latencyMs = result.latencyMs ?: next.p2p.latencyMs,
+                            error = null,
+                        ),
+                        transportError = null,
+                    )
+                } else {
+                    next.copy(
+                        p2p = next.p2p.copy(connected = false, error = result.error),
+                    )
+                }
+            } else if (result.reachable) {
+                next = next.copy(transportError = null)
+            }
+            next.copy(
+                peerState = when {
+                    result.reachable -> "valid"
+                    result.authFailure -> "revoked"
+                    else -> if (next.peerState == "revoked") "revoked" else "expiring"
+                },
+                connectionReason = when {
+                    result.reachable -> null
+                    result.authFailure -> "auth-failed"
+                    else -> "no-reachable-line"
+                },
+                lastProbeAtMs = monotonicMs(),
+            )
+        }
+        if (p2pActive && !result.reachable) {
+            fallbackFromTunnel(
+                message = if (result.authFailure) "P2P 鉴权失败，已回退直连" else "P2P 线路不可用，已回退直连",
+                detail = result.error,
+                scheduleRetry = !result.authFailure,
+            )
         }
     }
 
@@ -1430,6 +2205,7 @@ class SessionRepository(
         val reachable: Boolean,
         val latencyMs: Long? = null,
         val error: String? = null,
+        val authFailure: Boolean = false,
     )
 
     /**
@@ -1446,10 +2222,24 @@ class SessionRepository(
         )
         store.save(next)
         _state.update { current ->
+            val rows = if (current.transports.isNotEmpty()) {
+                current.transports.map { row ->
+                    val selected = sameUrl(row.url, next.baseUrl)
+                    row.copy(
+                        current = selected,
+                        reachable = if (manual && selected) null else row.reachable,
+                        latencyMs = if (manual && selected) null else row.latencyMs,
+                        error = if (manual && selected) null else row.error,
+                    )
+                }
+            } else {
+                transportsFor(next, current.hostLines)
+            }
             current.copy(
                 credentials = next,
-                transports = transportsFor(next, current.hostLines),
+                transports = rows,
                 transportError = null,
+                connectionReason = if (!manual && next.baseUrl != credentials.baseUrl) "route-change" else current.connectionReason,
                 p2p = P2pStatus(),
                 p2pTunnel = P2pTunnelStatus(),
                 sessions = if (manual) emptyList() else current.sessions,
@@ -1470,6 +2260,9 @@ class SessionRepository(
             candidates.map { url -> async { probe(url) } }.awaitAll()
         }
         val best = results.firstOrNull { it.reachable } ?: return null
+        _state.update { current ->
+            current.copy(transports = applyProbes(current.transports, results))
+        }
         return persistActiveUrl(best.url, manual = false)
     }
 
@@ -1481,7 +2274,7 @@ class SessionRepository(
         scope.launch {
             _state.update { it.copy(sessionsLoading = true, sessionsError = null) }
             try {
-                val page = api.sessions(credentials)
+                val page = track(credentials) { api.sessions(credentials) }
                 val archived = runCatching { api.sessions(credentials, archived = true) }
                     .getOrNull()?.items ?: emptyList()
                 val myScope = runCatching { api.devices(credentials) }.getOrNull()
@@ -1514,11 +2307,18 @@ class SessionRepository(
         scope.launch {
             _state.update { it.copy(creatingSession = true, createSessionError = null) }
             try {
-                val created = api.createSession(
-                    credentials,
-                    workspaceId = workspaceId,
-                    agentPreset = wantedPreset,
-                )
+                val slot = "session:create"
+                val signature = "$workspaceId|$wantedPreset"
+                val key = idempotencyKey(slot, signature)
+                val created = track(credentials) {
+                    api.createSession(
+                        credentials,
+                        workspaceId = workspaceId,
+                        agentPreset = wantedPreset,
+                        idempotencyKey = key,
+                    )
+                }
+                clearIdempotencyKey(slot)
                 val preset = created.agentPreset ?: wantedPreset
                     ?: _state.value.agentPresets.firstOrNull { it.isDefault }?.id
                 val row = SessionRow(
@@ -1549,7 +2349,7 @@ class SessionRepository(
         scope.launch {
             _state.update { it.copy(agentPresetsLoading = true, agentPresetsError = null) }
             try {
-                val response = api.agentPresets(credentials)
+                val response = track(credentials) { api.agentPresets(credentials) }
                 _state.update {
                     it.copy(
                         agentPresets = response.items,
@@ -1584,7 +2384,12 @@ class SessionRepository(
         scope.launch {
             updateSession(session.sessionId) { it.copy(selectingMode = true, modeError = null) }
             try {
-                val receipt = api.selectSessionMode(credentials, session.sessionId, wanted)
+                val slot = "mode:${session.sessionId}"
+                val key = idempotencyKey(slot, wanted)
+                val receipt = track(credentials) {
+                    api.selectSessionMode(credentials, session.sessionId, wanted, idempotencyKey = key)
+                }
+                clearIdempotencyKey(slot)
                 val committed = receipt.agentPreset.ifBlank { wanted }
                 _state.update { root ->
                     root.copy(
@@ -1650,11 +2455,13 @@ class SessionRepository(
                     ?.takeIf { it.sessionId == row.sessionId }
                     ?.lastSeq
                     ?.takeIf { it > 0 }
-                val lastFrame = AtomicLong(System.currentTimeMillis())
+                updateSession(row.sessionId) { it.copy(baselineAtMs = null) }
+                val lastFrame = AtomicLong(monotonicMs())
+                val attemptStartedAt = monotonicMs()
                 val stream = launch {
                     try {
                         api.stream(active, row.sessionId, after = watermark).collect { event ->
-                            lastFrame.set(System.currentTimeMillis())
+                            lastFrame.set(monotonicMs())
                             attempt = 0
                             applyEvent(active, row.sessionId, event)
                         }
@@ -1662,13 +2469,27 @@ class SessionRepository(
                         throw cancelled
                     } catch (error: Exception) {
                         updateSession(row.sessionId) { it.copy(connected = false, error = error.friendly()) }
+                        if (isConnectivityFailure(error)) {
+                            markConnectionFailure(active.baseUrl, error)
+                        }
                     }
                 }
                 // A half-open socket never fails the read; treat silence as death.
                 val watchdog = launch {
                     while (isActive && stream.isActive) {
                         delay(HEARTBEAT_POLL_MS)
-                        if (System.currentTimeMillis() - lastFrame.get() > STREAM_SILENCE_MS) {
+                        val now = monotonicMs()
+                        if (now - lastFrame.get() > STREAM_SILENCE_MS) {
+                            _state.update { it.copy(connectionReason = "transport-error") }
+                            stream.cancel()
+                            break
+                        }
+                        // No baseline after 15s means the resume handshake stalled.
+                        val baseline = _state.value.session
+                            ?.takeIf { it.sessionId == row.sessionId }
+                            ?.baselineAtMs
+                        if (baseline == null && now - attemptStartedAt > 15_000L) {
+                            _state.update { it.copy(connectionReason = "baseline-timeout") }
                             stream.cancel()
                             break
                         }
@@ -1681,8 +2502,23 @@ class SessionRepository(
                 }
                 if (!isActive) break
                 updateSession(row.sessionId) { it.copy(connected = false) }
+                // A revoked credential cannot recover by retrying; stop the loop.
+                if (_state.value.peerState == "revoked") {
+                    updateSession(row.sessionId) {
+                        it.copy(error = "设备凭据已撤销或失效，请重新配对", cursorState = "stale")
+                    }
+                    break
+                }
+                // A tunnel can die without failing the WebSocket; verify the
+                // route while backoff runs so a dead P2P path falls back.
+                val currentCreds = _state.value.credentials ?: active
+                if (smartEnabled(currentCreds)) scope.launch { probeCurrentAndApply() }
+                // After a failed resume, re-handshake before blaming the origin.
+                if (attempt >= 1 && _state.value.peerState != "revoked") {
+                    runCatching { rehandshakeNow(active, silent = true) }
+                }
                 // Two failed reconnects (~3.5s) is long enough to blame the origin.
-                if (attempt >= 2 && active.autoTransport) {
+                if (attempt >= 2 && smartEnabled(currentCreds)) {
                     val switched = failoverFrom(active)
                     if (switched != null) {
                         active = switched
@@ -1692,7 +2528,9 @@ class SessionRepository(
                         continue
                     }
                 }
-                delay(backoff(attempt))
+                val tier = retryTierBase(attempt)
+                _state.update { it.copy(retryTierMs = tier) }
+                delay(jitteredBackoff(tier))
                 attempt += 1
             }
         }
@@ -1704,7 +2542,14 @@ class SessionRepository(
         streamJob = null
         parentStack.clear()
         openSessions?.clear()
-        _state.update { it.copy(session = null) }
+        _state.update {
+            it.copy(
+                session = null,
+                retryTierMs = null,
+                rehandshakeCount = 0,
+                connectionProbing = false,
+            )
+        }
     }
 
     /** Open a session by id, e.g. from a notification tap. */
@@ -1718,7 +2563,7 @@ class SessionRepository(
         }
         scope.launch {
             try {
-                val page = api.sessions(credentials)
+                val page = track(credentials) { api.sessions(credentials) }
                 _state.update { it.copy(sessions = page.items) }
                 val row = page.items.firstOrNull { it.sessionId == sessionId }
                 if (row != null) openSession(row)
@@ -1740,7 +2585,9 @@ class SessionRepository(
         scope.launch {
             updateSession(session.sessionId) { it.copy(loadingOlder = true) }
             try {
-                val page = api.messages(credentials, session.sessionId, limit = 50, before = before)
+                val page = track(credentials) {
+                    api.messages(credentials, session.sessionId, limit = 50, before = before)
+                }
                 updateSession(session.sessionId) {
                     it.copy(
                         items = mergeItems(page.items, it.items),
@@ -1773,7 +2620,7 @@ class SessionRepository(
                 it.copy(search = it.search.copy(query = trimmed, loading = true, error = null))
             }
             try {
-                val page = api.searchSessions(credentials, trimmed)
+                val page = track(credentials) { api.searchSessions(credentials, trimmed) }
                 _state.update {
                     // Drop a response that belongs to an older query.
                     if (it.search.query != trimmed) it
@@ -1808,7 +2655,7 @@ class SessionRepository(
         scope.launch {
             _state.update { it.copy(renamingSession = sessionId, renameError = null) }
             try {
-                val receipt = api.renameSession(credentials, sessionId, trimmed)
+                val receipt = track(credentials) { api.renameSession(credentials, sessionId, trimmed) }
                 val open = _state.value.session
                 if (open != null && open.sessionId == sessionId) {
                     openSessions?.save(credentials.deviceId, sessionId, receipt.title)
@@ -1841,7 +2688,7 @@ class SessionRepository(
         val credentials = _state.value.credentials ?: return
         scope.launch {
             try {
-                api.setSessionPinned(credentials, sessionId, pinned)
+                track(credentials) { api.setSessionPinned(credentials, sessionId, pinned) }
                 refreshSessions()
             } catch (error: Exception) {
                 _state.update { it.copy(sessionsError = error.friendly()) }
@@ -1854,7 +2701,7 @@ class SessionRepository(
         val credentials = _state.value.credentials ?: return
         scope.launch {
             try {
-                api.setSessionArchived(credentials, sessionId, archived)
+                track(credentials) { api.setSessionArchived(credentials, sessionId, archived) }
                 if (archived && _state.value.session?.sessionId == sessionId) closeSession()
                 refreshSessions()
             } catch (error: Exception) {
@@ -1874,7 +2721,7 @@ class SessionRepository(
         scope.launch {
             updateSession(session.sessionId) { it.copy(modelsLoading = true, modelsError = null) }
             try {
-                val catalog = api.sessionModels(credentials, session.sessionId)
+                val catalog = track(credentials) { api.sessionModels(credentials, session.sessionId) }
                 updateSession(session.sessionId) {
                     it.copy(
                         models = catalog.groups,
@@ -1899,13 +2746,15 @@ class SessionRepository(
         scope.launch {
             updateSession(session.sessionId) { it.copy(selectingModel = true, modelsError = null) }
             try {
-                val receipt = api.selectModel(
-                    credentials = credentials,
-                    sessionId = session.sessionId,
-                    provider = selection.provider,
-                    model = selection.model,
-                    reasoningEffort = selection.reasoningEffort,
-                )
+                val receipt = track(credentials) {
+                    api.selectModel(
+                        credentials = credentials,
+                        sessionId = session.sessionId,
+                        provider = selection.provider,
+                        model = selection.model,
+                        reasoningEffort = selection.reasoningEffort,
+                    )
+                }
                 updateSession(session.sessionId) {
                     it.copy(selectingModel = false, modelCurrent = receipt.selected)
                 }
@@ -1926,7 +2775,7 @@ class SessionRepository(
         scope.launch {
             _state.update { it.copy(workspacesLoading = true, workspacesError = null) }
             try {
-                val page = api.workspaces(credentials)
+                val page = track(credentials) { api.workspaces(credentials) }
                 _state.update { it.copy(workspacesLoading = false, workspaces = page.items) }
             } catch (error: Exception) {
                 _state.update { it.copy(workspacesLoading = false, workspacesError = error.friendly()) }
@@ -1941,12 +2790,13 @@ class SessionRepository(
         scope.launch {
             _state.update { it.copy(pluginsLoading = true, pluginsError = null) }
             try {
-                val response = api.plugins(credentials, refresh)
+                val response = track(credentials) { api.plugins(credentials, refresh) }
                 _state.update {
                     it.copy(
                         plugins = response.items,
                         pluginGroups = response.groups,
                         pluginsUnavailable = response.unavailable,
+                        pluginRevision = response.revision,
                         pluginsLoading = false,
                     )
                 }
@@ -1968,13 +2818,25 @@ class SessionRepository(
         scope.launch {
             _state.update { it.copy(pluginTogglingId = id, pluginsError = null) }
             try {
-                api.setPluginEnabled(credentials, id, enabled)
-                val response = api.plugins(credentials, refresh = true)
+                val slot = "plugin:$id"
+                val key = idempotencyKey(slot, "$enabled")
+                track(credentials) {
+                    api.setPluginEnabled(
+                        credentials,
+                        id,
+                        enabled,
+                        expectedRevision = _state.value.pluginRevision.ifBlank { null },
+                        idempotencyKey = key,
+                    )
+                }
+                clearIdempotencyKey(slot)
+                val response = track(credentials) { api.plugins(credentials, refresh = true) }
                 _state.update {
                     it.copy(
                         plugins = response.items,
                         pluginGroups = response.groups,
                         pluginsUnavailable = response.unavailable,
+                        pluginRevision = response.revision,
                         pluginTogglingId = null,
                     )
                 }
@@ -1993,13 +2855,25 @@ class SessionRepository(
         scope.launch {
             _state.update { it.copy(pluginTogglingId = lock, pluginsError = null) }
             try {
-                api.setPluginBundleEnabled(credentials, trimmed, enabled)
-                val response = api.plugins(credentials, refresh = true)
+                val slot = "bundle:$trimmed"
+                val key = idempotencyKey(slot, "$enabled")
+                track(credentials) {
+                    api.setPluginBundleEnabled(
+                        credentials,
+                        trimmed,
+                        enabled,
+                        expectedRevision = _state.value.pluginRevision.ifBlank { null },
+                        idempotencyKey = key,
+                    )
+                }
+                clearIdempotencyKey(slot)
+                val response = track(credentials) { api.plugins(credentials, refresh = true) }
                 _state.update {
                     it.copy(
                         plugins = response.items,
                         pluginGroups = response.groups,
                         pluginsUnavailable = response.unavailable,
+                        pluginRevision = response.revision,
                         pluginTogglingId = null,
                     )
                 }
@@ -2009,21 +2883,79 @@ class SessionRepository(
         }
     }
 
-    /** Refresh the current-origin latency used by the drawer signal, throttled to 30s. */
+    /**
+     * Refresh the active route with an authenticated probe. Healthy routes are
+     * throttled to 30s; an unhealthy one may retry after 5s (drawer reopen /
+     * resume) so recovery does not wait for the next SSE reconnect.
+     */
     fun refreshConnection() {
-        val credentials = _state.value.credentials ?: return
-        if (credentials.tunnelEnabled && _state.value.p2pLine.active) return
-        val now = System.currentTimeMillis()
-        if (now - lastConnectionProbeAt < 30_000L) return
+        _state.value.credentials ?: return
+        val now = monotonicMs()
+        val window = if (_state.value.connection.connected) 30_000L else 5_000L
+        val last = lastConnectionProbeAt
+        if (last != null && now - last < window) return
+        if (!connectionProbeRunning.compareAndSet(false, true)) return
         lastConnectionProbeAt = now
-        val url = credentials.baseUrl
         scope.launch {
-            val result = probe(url)
-            _state.update { current ->
-                if (current.credentials?.baseUrl != url) current
-                else current.copy(
-                    transports = applyProbes(current.transports, listOf(result)),
+            try {
+                if (_state.value.peerState in setOf("expiring", "revoked")) {
+                    rehandshakeNow(_state.value.credentials!!, silent = false)
+                } else {
+                    probeCurrentAndApply()
+                }
+            } finally {
+                connectionProbeRunning.set(false)
+            }
+        }
+    }
+
+    /** Explicit re-handshake (also used by the stability diagnostic panel). */
+    fun rehandshake() {
+        val credentials = _state.value.credentials ?: return
+        scope.launch { rehandshakeNow(credentials, silent = false) }
+    }
+
+    /**
+     * Refresh server time/session keys and prove the credential. Throttled to
+     * 30s unless [silent] retries are the stream's own recovery loop.
+     */
+    private suspend fun rehandshakeNow(credentials: Credentials, silent: Boolean) {
+        val now = monotonicMs()
+        val last = lastRehandshakeAt
+        if (last != null && now - last < 30_000L) return
+        lastRehandshakeAt = now
+        _state.update { it.copy(rehandshakeCount = it.rehandshakeCount + 1) }
+        try {
+            val response = track(credentials) { api.rehandshake(credentials) }
+            if (response.serverTime > 0) {
+                val calibrated = credentials.copy(
+                    serverTime = response.serverTime,
+                    clockOffsetMs = response.serverTime - System.currentTimeMillis(),
                 )
+                adoptClockOffset(credentials, calibrated)
+            }
+            _state.update {
+                it.copy(
+                    peerState = "valid",
+                    connectionReason = null,
+                    rehandshakeCount = 0,
+                )
+            }
+            probeCurrentAndApply()
+        } catch (error: Exception) {
+            if (!silent) {
+                _state.update {
+                    val code = (error as? ApiException)?.code
+                    it.copy(
+                        peerState = if (isAuthFailure(error)) "revoked" else "expiring",
+                        connectionReason = when {
+                            code == "clock-skew" -> "clock-skew"
+                            isAuthFailure(error) -> "auth-failed"
+                            else -> "transport-error"
+                        },
+                        lastProbeAtMs = monotonicMs(),
+                    )
+                }
             }
         }
     }
@@ -2038,7 +2970,7 @@ class SessionRepository(
         }
         scope.launch {
             try {
-                val content = api.pluginContent(credentials, session.sessionId)
+                val content = track(credentials) { api.pluginContent(credentials, session.sessionId) }
                 updateSession(session.sessionId) {
                     it.copy(pluginContent = content, pluginContentLoading = false, pluginContentError = null)
                 }
@@ -2061,7 +2993,7 @@ class SessionRepository(
         }
         scope.launch {
             try {
-                val page = api.jobOutput(credentials, session.sessionId, jobId, current.next)
+                val page = track(credentials) { api.jobOutput(credentials, session.sessionId, jobId, current.next) }
                 val text = buildString {
                     append(current.text)
                     for (chunk in page.chunks) append(chunk.text)
@@ -2092,7 +3024,7 @@ class SessionRepository(
         val session = _state.value.session ?: return
         scope.launch {
             try {
-                api.stopJob(credentials, session.sessionId, jobId)
+                track(credentials) { api.stopJob(credentials, session.sessionId, jobId) }
                 loadPluginContent(force = true)
             } catch (error: Exception) {
                 updateSession(session.sessionId) { it.copy(pluginContentError = error.friendly()) }
@@ -2656,7 +3588,9 @@ class SessionRepository(
         }
         scope.launch {
             try {
-                api.promptParts(credentials, session.sessionId, content, clientMessageId, mode = normalizedMode)
+                track(credentials) {
+                    api.promptParts(credentials, session.sessionId, content, clientMessageId, mode = normalizedMode)
+                }
             } catch (error: Exception) {
                 _state.update { state ->
                     val current = state.session ?: return@update state
@@ -2680,7 +3614,7 @@ class SessionRepository(
         val session = _state.value.session ?: return
         scope.launch {
             try {
-                api.cancel(credentials, session.sessionId)
+                track(credentials) { api.cancel(credentials, session.sessionId) }
             } catch (error: Exception) {
                 updateSession(session.sessionId) { it.copy(error = error.friendly()) }
             }
@@ -2706,7 +3640,7 @@ class SessionRepository(
             } ?: return@launch
             val credentials = _state.value.credentials ?: return@launch
             try {
-                api.answerApproval(credentials, rpcId, session.sessionId, outcome)
+                track(credentials) { api.answerApproval(credentials, rpcId, session.sessionId, outcome) }
                 updateSession(session.sessionId) { state ->
                     state.copy(pending = state.pending.filterNot { it.rpcId == rpcId })
                 }
@@ -2721,7 +3655,7 @@ class SessionRepository(
         val session = _state.value.session ?: return
         scope.launch {
             try {
-                api.answerQuestion(credentials, rpcId, session.sessionId, answers)
+                track(credentials) { api.answerQuestion(credentials, rpcId, session.sessionId, answers) }
                 updateSession(session.sessionId) { state ->
                     state.copy(pending = state.pending.filterNot { it.rpcId == rpcId })
                 }
@@ -2738,7 +3672,7 @@ class SessionRepository(
         scope.launch {
             _state.update { it.copy(devicesLoading = true, devicesError = null) }
             try {
-                val page = api.devices(credentials)
+                val page = track(credentials) { api.devices(credentials) }
                 _state.update {
                     it.copy(
                         devices = page.items,
@@ -2942,8 +3876,12 @@ class SessionRepository(
                 state.copy(pending = state.pending.filterNot { it.rpcId == event.data.rpcId })
             }
 
-            is HeartbeatEvent -> updateSession(sessionId) {
-                if (it.connected) it else it.copy(connected = true)
+            is HeartbeatEvent -> {
+                val wasOnline = _state.value.connection.connected
+                updateSession(sessionId) {
+                    if (it.connected) it else it.copy(connected = true)
+                }
+                if (!wasOnline) markConnectionOk(credentials.baseUrl)
             }
 
             is ResyncRequiredEvent -> loadHistory(credentials, sessionId, reset = true)
@@ -2976,12 +3914,23 @@ class SessionRepository(
 
     private suspend fun onBaseline(credentials: Credentials, sessionId: String, event: BaselineEvent) {
         val data = event.data
+        markConnectionOk(credentials.baseUrl)
+        val firstBaseline = _state.value.session?.sessionId == sessionId &&
+            _state.value.session?.baselineAtMs == null
         updateSession(sessionId) {
             it.copy(
                 running = data.running,
                 connected = true,
                 pending = data.pendingInteractions,
                 error = null,
+                generation = data.generation ?: it.generation,
+                baselineAtMs = monotonicMs(),
+                pendingReplayed = firstBaseline,
+                cursorState = when {
+                    data.lastSeq < it.lastSeq -> "stale"
+                    it.lastSeq == 0L || data.lastSeq > it.lastSeq -> "buffered"
+                    else -> "fresh"
+                },
             )
         }
         val state = _state.value.session ?: return
@@ -3001,11 +3950,14 @@ class SessionRepository(
      * retained gap; an unprovable gap asks for a full window rebuild.
      */
     private suspend fun repairGap(credentials: Credentials, sessionId: String, from: Long, target: Long) {
+        _state.update { it.copy(connectionReason = "cursor-stale") }
         updateSession(sessionId) {
-            it.copy(repairing = true, repairFromSeq = from, repairTargetSeq = target)
+            it.copy(repairing = true, repairFromSeq = from, repairTargetSeq = target, cursorState = "stale")
         }
         try {
-            val page = api.messages(credentials, sessionId, limit = 100, after = from)
+            val page = track(credentials) {
+                api.messages(credentials, sessionId, limit = 100, after = from)
+            }
             if (page.resyncRequired) {
                 loadHistory(credentials, sessionId, reset = true)
             } else {
@@ -3020,13 +3972,20 @@ class SessionRepository(
         } catch (error: Exception) {
             updateSession(sessionId) { it.copy(error = error.friendly()) }
         } finally {
-            updateSession(sessionId) { it.copy(repairing = false) }
+            _state.update {
+                if (it.connectionReason == "cursor-stale") it.copy(connectionReason = null) else it
+            }
+            updateSession(sessionId) {
+                it.copy(repairing = false, cursorState = if (it.error == null) "fresh" else it.cursorState)
+            }
         }
     }
 
     private suspend fun loadHistory(credentials: Credentials, sessionId: String, reset: Boolean) {
         try {
-            val page = api.messages(credentials, sessionId, limit = 50)
+            val page = track(credentials) {
+                api.messages(credentials, sessionId, limit = 50)
+            }
             updateSession(sessionId) {
                 it.copy(
                     items = if (reset) page.items else mergeItems(page.items, it.items),
@@ -3090,12 +4049,19 @@ class SessionRepository(
         step = call.step ?: result.step,
     )
 
-    private fun backoff(attempt: Int): Long = when (attempt) {
-        0 -> 500
-        1 -> 1_000
-        2 -> 2_000
-        3 -> 4_000
-        else -> 8_000
+    private fun retryTierBase(attempt: Int): Long = when (attempt) {
+        0 -> 500L
+        1 -> 1_000L
+        2 -> 2_000L
+        3 -> 4_000L
+        4 -> 8_000L
+        else -> 10_000L
+    }
+
+    /** 50%–100% jitter on the current tier so clients do not reconnect in lockstep. */
+    private fun jitteredBackoff(tier: Long): Long {
+        val factor = 0.5 + Random.nextDouble() * 0.5
+        return (tier * factor).toLong().coerceAtLeast(250L)
     }
 
     private fun deviceName(): String = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android 设备"

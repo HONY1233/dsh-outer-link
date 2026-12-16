@@ -64,6 +64,7 @@ test('quick tunnel publishes the trycloudflare URL it prints', { timeout: 10_000
     name: 'Cloudflare 快速隧道',
     transport: 'http',
     source: 'host',
+    stable: false,
   }])
 
   for (const dispose of disposers) dispose()
@@ -91,6 +92,7 @@ test('named tunnel publishes its hostname without waiting on output', { timeout:
     name: '家里',
     transport: 'http',
     source: 'host',
+    stable: true,
   }])
   assert.ok(!JSON.stringify(provider.lines()).includes('secret-token'))
 

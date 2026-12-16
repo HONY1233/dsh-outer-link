@@ -377,6 +377,7 @@ test('the baseline carries pending cards and live frames reuse the watermark', a
   assert.equal(baseline.seq, 5)
   assert.equal(baseline.data.pendingInteractions.length, 1)
   assert.equal(baseline.data.pendingInteractions[0].rpcId, asked.data.rpcId)
+  assert.match(baseline.data.generation, /^[0-9a-f]{16}$/)
 
   // A second card arrives while streaming: it carries the current watermark.
   const question = handlers.get('user-questions/request')(

@@ -20,9 +20,11 @@ FIXTURES = ROOT / "fixtures"
 # edit cannot silently drift from the documented contract.
 RESPONSE_KEYS = {
     "sessions-list.json": {"ok", "items", "hasMore"},
+    "connection.json": {"ok", "serverTime", "scope"},
+    "rehandshake.json": {"ok", "serverTime", "scope", "contract"},
     "messages-page.json": {"ok", "items", "hasMore", "lastSeq"},
     "agent-presets.json": {"ok", "unavailable", "items"},
-    "plugins-grouped.json": {"ok", "unavailable", "items", "groups"},
+    "plugins-grouped.json": {"ok", "unavailable", "items", "groups", "revision"},
 }
 
 

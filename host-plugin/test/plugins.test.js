@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -458,4 +458,67 @@ test('bundle toggle requires admin and rejects unknown or read-only bundles', as
     body: { enabled: false },
   })
   assert.equal((await dispatch(managerDouble({ rows, bundles }), missing)).status, 404)
+})
+
+test('inventory revision rejects stale optimistic toggles', async () => {
+  const device = pairedDevice('admin')
+  const listing = signed(device, { method: 'GET', path: `${BASE}/plugins` })
+  const listed = await dispatch(managerDouble(), listing)
+  const inventory = openResponse(listing, 'GET', `${BASE}/plugins`, listed.response)
+  assert.equal(typeof inventory.revision, 'string')
+  assert.ok(inventory.revision.length > 0)
+
+  let calls = 0
+  const stale = signed(device, {
+    method: 'POST',
+    path: `${BASE}/plugins/entry-1/enabled`,
+    body: { enabled: false, expectedRevision: 'stale_revision' },
+  })
+  const refused = await dispatch(managerDouble({ set: () => { calls += 1 } }), stale)
+  assert.equal(refused.status, 409)
+  assert.equal(calls, 0)
+
+  const fresh = signed(device, {
+    method: 'POST',
+    path: `${BASE}/plugins/entry-1/enabled`,
+    body: { enabled: false, expectedRevision: inventory.revision },
+  })
+  const accepted = await dispatch(managerDouble({ set: () => { calls += 1 } }), fresh)
+  assert.equal(accepted.status, 200)
+  assert.equal(calls, 1)
+})
+
+test('plugin toggles are idempotent and audited without module names', async () => {
+  const device = pairedDevice('admin')
+  let calls = 0
+  const body = { enabled: false }
+  const first = signed(device, {
+    method: 'POST',
+    path: `${BASE}/plugins/entry-1/enabled`,
+    body,
+  })
+  first.request.headers['idempotency-key'] = 'idem-plugin-toggle-1'
+  const second = signed(device, {
+    method: 'POST',
+    path: `${BASE}/plugins/entry-1/enabled`,
+    body,
+  })
+  second.request.headers['idempotency-key'] = 'idem-plugin-toggle-1'
+
+  const manager = managerDouble({ set: () => { calls += 1 } })
+  const a = await dispatch(manager, first)
+  assert.equal(a.status, 200)
+  const b = await dispatch(manager, second)
+  assert.equal(b.status, 200)
+  assert.equal(calls, 1)
+
+  const auditPath = join(process.env.DSH_HOME, 'storages', 'dsh-mobile-gateway', 'audit.jsonl')
+  const lines = readFileSync(auditPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  const record = lines[lines.length - 1]
+  assert.equal(record.action, 'plugin')
+  assert.equal(record.targetId, 'entry-1')
+  assert.equal(record.enabled, false)
+  assert.equal(record.result, 'ok')
+  assert.equal(JSON.stringify(record).includes('some-plugin'), false)
+  assert.equal(statSync(auditPath).mode & 0o777, 0o600)
 })

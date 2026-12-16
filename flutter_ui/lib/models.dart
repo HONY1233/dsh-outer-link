@@ -29,15 +29,17 @@ class DshCredentials {
   }
 
   factory DshCredentials.fromMap(Map<dynamic, dynamic> map) => DshCredentials(
-    baseUrl: map['baseUrl'] as String? ?? '',
-    instanceId: map['instanceId'] as String? ?? '',
-    instanceName: map['instanceName'] as String?,
-    alias: map['alias'] as String?,
-    deviceId: map['deviceId'] as String? ?? '',
+    baseUrl: _str(map['baseUrl']),
+    instanceId: _str(map['instanceId']),
+    instanceName: _optStr(map['instanceName']),
+    alias: _optStr(map['alias']),
+    deviceId: _str(map['deviceId']),
     clockOffsetMs: _int(map['clockOffsetMs']),
-    autoTransport: map['autoTransport'] as bool? ?? true,
-    tunnelEnabled: map['tunnelEnabled'] as bool? ?? false,
-    tailnetEnabled: map['tailnetEnabled'] as bool? ?? false,
+    autoTransport: map['autoTransport'] is bool
+        ? map['autoTransport'] as bool
+        : true,
+    tunnelEnabled: _bool(map['tunnelEnabled']),
+    tailnetEnabled: _bool(map['tailnetEnabled']),
   );
 }
 
@@ -709,7 +711,7 @@ class DshTransport {
   );
 }
 
-/// Derived connection mode and signal for the left drawer host card.
+/// Derived connection phase, signal and four-layer diagnostics.
 class DshConnectionSummary {
   const DshConnectionSummary({
     this.mode = 'offline',
@@ -717,6 +719,20 @@ class DshConnectionSummary {
     this.signal = 0,
     this.latencyMs,
     this.connected = false,
+    this.phase = 'offline',
+    this.generation,
+    this.peerState = 'none',
+    this.cursorState = 'fresh',
+    this.channel,
+    this.lastProbeAtMs,
+    this.reason,
+    this.linkState = 'unknown',
+    this.streamState = 'down',
+    this.pendingApprovals = 0,
+    this.pendingReplayed = false,
+    this.rehandshakeCount = 0,
+    this.retryTierMs,
+    this.contract = '',
   });
 
   final String mode;
@@ -724,15 +740,150 @@ class DshConnectionSummary {
   final int signal;
   final int? latencyMs;
   final bool connected;
+  final String phase;
+  final String? generation;
+  final String peerState;
+  final String cursorState;
+  final String? channel;
+  final int? lastProbeAtMs;
+  final String? reason;
+  final String linkState;
+  final String streamState;
+  final int pendingApprovals;
+  final bool pendingReplayed;
+  final int rehandshakeCount;
+  final int? retryTierMs;
+  final String contract;
 
-  factory DshConnectionSummary.fromMap(Map<dynamic, dynamic> map) =>
-      DshConnectionSummary(
-        mode: map['mode'] as String? ?? 'offline',
-        label: map['label'] as String? ?? '未连接',
-        signal: _int(map['signal']),
-        latencyMs: map['latencyMs'] == null ? null : _int(map['latencyMs']),
-        connected: map['connected'] as bool? ?? false,
-      );
+  factory DshConnectionSummary.fromMap(Map<dynamic, dynamic> map) {
+    String pick(Object? value, Set<String> allowed, String fallback) =>
+        value is String && allowed.contains(value) ? value : fallback;
+    String? text(Object? value) =>
+        value is String && value.isNotEmpty ? value : null;
+    const phases = {'offline', 'connecting', 'connected', 'recovering'};
+    final rawPhase = map['phase'];
+    // Older hosts omit phase entirely: never infer online state without it.
+    final phaseKnown = rawPhase is String && phases.contains(rawPhase);
+    final phase = phaseKnown ? rawPhase : 'offline';
+    final connected =
+        phaseKnown &&
+        phase == 'connected' &&
+        map['connected'] is bool &&
+        map['connected'] == true;
+    final rawSignal = _optInt(map['signal']) ?? 0;
+    final latency = _optInt(map['latencyMs']);
+    final rawRetry = _optInt(map['retryTierMs']);
+    final retryTierMs = const {500, 1000, 2000, 4000, 8000, 10000}.contains(
+      rawRetry,
+    )
+        ? rawRetry
+        : null;
+    final mode = connected
+        ? pick(
+            map['mode'],
+            const {
+              'loopback',
+              'lan',
+              'cloudflare',
+              'https',
+              'p2p',
+              'tailnet',
+            },
+            'offline',
+          )
+        : 'offline';
+    return DshConnectionSummary(
+      mode: mode,
+      label: connected
+          ? (map['label'] is String && (map['label'] as String).isNotEmpty
+                ? map['label'] as String
+                : '已连接')
+          : '未连接',
+      signal: connected ? rawSignal.clamp(0, 4) : 0,
+      latencyMs: connected && latency != null && latency >= 0
+          ? latency
+          : null,
+      connected: connected,
+      phase: phase,
+      generation: text(map['generation']),
+      peerState: pick(
+        map['peerState'],
+        const {'valid', 'expiring', 'revoked', 'none'},
+        'none',
+      ),
+      cursorState: pick(
+        map['cursorState'],
+        const {'fresh', 'buffered', 'stale'},
+        'fresh',
+      ),
+      channel: text(map['channel']),
+      lastProbeAtMs: _optInt(map['lastProbeAtMs']),
+      reason: text(map['reason']) ?? (phaseKnown ? null : 'state-incomplete'),
+      linkState: pick(
+        map['linkState'],
+        const {'up', 'degraded', 'down', 'unknown'},
+        'unknown',
+      ),
+      streamState: pick(
+        map['streamState'],
+        const {'live', 'reopening', 'rebuilding', 'down'},
+        'down',
+      ),
+      pendingApprovals: (_optInt(map['pendingApprovals']) ?? 0).clamp(
+        0,
+        1 << 30,
+      ),
+      pendingReplayed:
+          map['pendingReplayed'] is bool && map['pendingReplayed'] == true,
+      rehandshakeCount: (_optInt(map['rehandshakeCount']) ?? 0).clamp(
+        0,
+        1 << 30,
+      ),
+      retryTierMs: retryTierMs,
+      contract: map['contract'] is String ? map['contract'] as String : '',
+    );
+  }
+}
+
+/// Kotlin-derived one-line connection truth for ConnectionDock.
+class DshConnectionLine {
+  const DshConnectionLine({
+    this.sentence = '未连接',
+    this.word = '需你处理',
+    this.action = '查看诊断',
+    this.signal = 0,
+    this.stale = true,
+  });
+
+  final String sentence;
+  final String word;
+  final String? action;
+  final int signal;
+  final bool stale;
+
+  factory DshConnectionLine.fromMap(Map<dynamic, dynamic> map) {
+    const words = {'可操作', '等待', '需你处理'};
+    const actions = {'探测线路', '重新握手', '重新配对', '查看诊断'};
+    final rawWord = map['word'];
+    final rawAction = map['action'];
+    final rawSentence = map['sentence'];
+    // A malformed line falls back as a whole; never render a sentence with a
+    // word/action pair that did not come from the same Kotlin derivation.
+    if (rawWord is! String || !words.contains(rawWord)) {
+      return const DshConnectionLine();
+    }
+    if (rawSentence is! String || rawSentence.isEmpty) {
+      return const DshConnectionLine();
+    }
+    final rawSignal = _optInt(map['signal']) ?? 0;
+    return DshConnectionLine(
+      sentence: rawSentence,
+      word: rawWord,
+      action: rawAction is String && actions.contains(rawAction) ? rawAction : null,
+      signal: rawSignal.clamp(0, 4),
+      stale: map['stale'] is bool ? map['stale'] as bool : true,
+    );
+  }
 }
 
 class DshP2p {
@@ -1681,6 +1832,11 @@ class DshAppState {
     this.agentPresetsUnavailable = false,
     this.selectingAgentPreset = false,
     this.connection = const DshConnectionSummary(),
+    this.connectionLine = const DshConnectionLine(),
+    this.features = const [],
+    this.p2pSupported = false,
+    this.connectionProbing = false,
+    this.pluginRevision = '',
     this.plugins = const [],
     this.pluginGroups = const [],
     this.pluginsLoading = false,
@@ -1731,8 +1887,25 @@ class DshAppState {
   final bool agentPresetsUnavailable;
   final bool selectingAgentPreset;
 
-  /// Derived connection mode/signal for the drawer host card.
+  /// Derived connection phase/mode/signal and diagnostics.
   final DshConnectionSummary connection;
+
+  /// Single-sentence projection for the dock; raw fields stay in diagnostics.
+  final DshConnectionLine connectionLine;
+
+  /// Capabilities advertised by the host; empty means legacy host.
+  final List<String> features;
+
+  bool hasFeature(String name) => features.contains(name);
+
+  /// Host advertises the p2p capability.
+  final bool p2pSupported;
+
+  /// An authenticated route probe is in flight.
+  final bool connectionProbing;
+
+  /// Opaque plugin inventory revision for optimistic toggles.
+  final String pluginRevision;
 
   /// Installed plugins on the paired computer, display fields only.
   final List<DshPlugin> plugins;
@@ -1769,71 +1942,85 @@ class DshAppState {
 
   factory DshAppState.fromMap(Map<dynamic, dynamic> map) => DshAppState(
     revision: _int(map['revision']),
-    credentials: map['credentials'] == null
-        ? null
-        : DshCredentials.fromMap(map['credentials'] as Map),
-    pairing: map['pairing'] as bool? ?? false,
-    pairError: map['pairError'] as String?,
+    credentials: map['credentials'] is Map
+        ? DshCredentials.fromMap(map['credentials'] as Map)
+        : null,
+    pairing: _bool(map['pairing']),
+    pairError: _optStr(map['pairError']),
     sessions: _list(map['sessions']).map(DshSession.fromMap).toList(),
     archivedSessions: _list(map['archivedSessions']).map(DshSession.fromMap).toList(),
-    sessionsLoading: map['sessionsLoading'] as bool? ?? false,
-    sessionsError: map['sessionsError'] as String?,
-    myScope: map['myScope'] as String? ?? 'operator',
-    creatingSession: map['creatingSession'] as bool? ?? false,
-    createSessionError: map['createSessionError'] as String?,
+    sessionsLoading: _bool(map['sessionsLoading']),
+    sessionsError: _optStr(map['sessionsError']),
+    myScope: map['myScope'] is String ? map['myScope'] as String : 'operator',
+    creatingSession: _bool(map['creatingSession']),
+    createSessionError: _optStr(map['createSessionError']),
     agentPresets: _list(map['agentPresets']).map(DshAgentPreset.fromMap).toList(),
-    agentPresetsLoading: map['agentPresetsLoading'] as bool? ?? false,
-    agentPresetsError: map['agentPresetsError'] as String?,
-    agentPresetsUnavailable: map['agentPresetsUnavailable'] as bool? ?? false,
-    selectingAgentPreset: map['selectingAgentPreset'] as bool? ?? false,
+    agentPresetsLoading: _bool(map['agentPresetsLoading']),
+    agentPresetsError: _optStr(map['agentPresetsError']),
+    agentPresetsUnavailable: _bool(map['agentPresetsUnavailable']),
+    selectingAgentPreset: _bool(map['selectingAgentPreset']),
     connection: DshConnectionSummary.fromMap(
-      map['connection'] as Map? ?? const <String, dynamic>{},
+      map['connection'] is Map
+          ? map['connection'] as Map
+          : const <String, dynamic>{},
     ),
+    connectionLine: map['connectionLine'] is Map
+        ? DshConnectionLine.fromMap(map['connectionLine'] as Map)
+        : const DshConnectionLine(),
+    features: map['features'] is List
+        ? (map['features'] as List).whereType<String>().toList()
+        : const [],
+    p2pSupported: map['p2pSupported'] is bool && map['p2pSupported'] == true,
+    connectionProbing:
+        map['connectionProbing'] is bool && map['connectionProbing'] == true,
+    pluginRevision: map['pluginRevision'] is String
+        ? map['pluginRevision'] as String
+        : '',
     devices: _list(map['devices']).map(DshDevice.fromMap).toList(),
-    devicesLoading: map['devicesLoading'] as bool? ?? false,
-    devicesError: map['devicesError'] as String?,
+    devicesLoading: _bool(map['devicesLoading']),
+    devicesError: _optStr(map['devicesError']),
     transports: _list(map['transports']).map(DshTransport.fromMap).toList(),
-    transportProbing: map['transportProbing'] as bool? ?? false,
-    transportError: map['transportError'] as String?,
-    p2p: DshP2p.fromMap(map['p2p'] as Map? ?? const <String, dynamic>{}),
+    transportProbing: _bool(map['transportProbing']),
+    transportError: _optStr(map['transportError']),
+    p2p: DshP2p.fromMap(_asMap(map['p2p'])),
     p2pTunnel: DshP2pTunnel.fromMap(
-      map['p2pTunnel'] as Map? ?? const <String, dynamic>{},
+      _asMap(map['p2pTunnel']),
     ),
     p2pLine: DshP2pLine.fromMap(
-      map['p2pLine'] as Map? ?? const <String, dynamic>{},
+      _asMap(map['p2pLine']),
     ),
     tailnet: DshTailnet.fromMap(
-      map['tailnet'] as Map? ?? const <String, dynamic>{},
+      _asMap(map['tailnet']),
     ),
-    conversation: map['conversation'] == null
-        ? null
-        : DshConversation.fromMap(map['conversation'] as Map),
+    conversation: map['conversation'] is Map
+        ? DshConversation.fromMap(map['conversation'] as Map)
+        : null,
     search: DshSearchState.fromMap(
-      map['search'] as Map? ?? const <String, dynamic>{},
+      _asMap(map['search']),
     ),
-    renamingSession: map['renamingSession'] as String?,
-    renameError: map['renameError'] as String?,
+    renamingSession: _optStr(map['renamingSession']),
+    renameError: _optStr(map['renameError']),
     workspaces: _list(map['workspaces']).map(DshWorkspace.fromMap).toList(),
-    workspacesLoading: map['workspacesLoading'] as bool? ?? false,
-    workspacesError: map['workspacesError'] as String?,
+    workspacesLoading: _bool(map['workspacesLoading']),
+    workspacesError: _optStr(map['workspacesError']),
     plugins: _list(map['plugins']).map(DshPlugin.fromMap).toList(),
     pluginGroups: _list(map['pluginGroups']).map(DshPluginGroup.fromMap).toList(),
-    pluginsLoading: map['pluginsLoading'] as bool? ?? false,
-    pluginsError: map['pluginsError'] as String?,
-    pluginsUnavailable: map['pluginsUnavailable'] as bool? ?? false,
-    pluginTogglingId: map['pluginTogglingId'] as String?,
+    pluginsLoading: _bool(map['pluginsLoading']),
+    pluginsError: _optStr(map['pluginsError']),
+    pluginsUnavailable: _bool(map['pluginsUnavailable']),
+    pluginTogglingId: _optStr(map['pluginTogglingId']),
     browser: DshWorkspaceBrowser.fromMap(
-      map['browser'] as Map? ?? const <String, dynamic>{},
+      _asMap(map['browser']),
     ),
-    git: DshGitState.fromMap(map['git'] as Map? ?? const <String, dynamic>{}),
+    git: DshGitState.fromMap(_asMap(map['git'])),
     attachmentImages:
         (map['attachmentImages'] as Map?)?.map(
           (key, value) => MapEntry('$key', '$value'),
         ) ??
         const {},
     hosts: _list(map['hosts']).map(DshHost.fromMap).toList(),
-    addingHost: map['addingHost'] as bool? ?? false,
-    webUiUrl: (map['webUi'] as Map?)?['url'] as String? ?? '',
+    addingHost: _bool(map['addingHost']),
+    webUiUrl: _optStr(_asMap(map['webUi'])['url']) ?? '',
   );
 }
 
@@ -1867,6 +2054,15 @@ class DshTailnet {
     waitingForLogin: map['waitingForLogin'] as bool? ?? false,
   );
 }
+
+Map<dynamic, dynamic> _asMap(Object? value) =>
+    value is Map ? value : const <String, dynamic>{};
+
+String _str(Object? value) => value is String ? value : '';
+
+String? _optStr(Object? value) => value is String ? value : null;
+
+bool _bool(Object? value) => value is bool && value;
 
 int _int(Object? value) {
   if (value is int) return value;

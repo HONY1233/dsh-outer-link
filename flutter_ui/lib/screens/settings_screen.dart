@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -32,7 +35,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     _subscription = widget.bridge.states.listen((map) {
       if (!mounted) return;
-      setState(() => _state = DshAppState.fromMap(map));
+      final next = DshAppState.fromMap(map);
+      if (next.revision <= _state.revision) return;
+      setState(() => _state = next);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.bridge.loadDevices();
@@ -186,7 +191,9 @@ class _BridgeStateBuilderState extends State<_BridgeStateBuilder> {
     super.initState();
     _sub = widget.bridge.states.listen((map) {
       if (!mounted) return;
-      setState(() => _state = DshAppState.fromMap(map));
+      final next = DshAppState.fromMap(map);
+      if (next.revision <= _state.revision) return;
+      setState(() => _state = next);
     });
   }
 
@@ -349,6 +356,30 @@ class ConnectionSettingsScreen extends StatelessWidget {
       initial: state,
       body: (context, state) {
         final credentials = state.credentials;
+        DshTransport? currentTransport;
+        for (final transport in state.transports) {
+          if (transport.current) {
+            currentTransport = transport;
+            break;
+          }
+        }
+        final offlineDetail = currentTransport?.error ?? state.transportError;
+        final connectionText = state.connection.connected
+            ? '${state.connection.label}${state.connection.latencyMs == null ? '' : ' · ${state.connection.latencyMs}ms'}'
+            : (offlineDetail == null || offlineDetail.isEmpty
+                  ? '未连接'
+                  : '未连接 · $offlineDetail');
+        final smartOn =
+            credentials != null &&
+            (credentials.autoTransport || credentials.tunnelEnabled);
+        final summary = state.connection;
+        final reasonText = _connectionReason(summary.reason);
+        final phaseText = switch (summary.phase) {
+          'connected' => '已连接',
+          'connecting' => '连接中',
+          'recovering' => '恢复中',
+          _ => '离线',
+        };
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
@@ -373,14 +404,22 @@ class ConnectionSettingsScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          state.connection.connected
-                              ? '${state.connection.label}${state.connection.latencyMs == null ? '' : ' · ${state.connection.latencyMs}ms'}'
-                              : '未连接',
+                          connectionText,
                           style: const TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
+                        if (reasonText != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            reasonText,
+                            style: const TextStyle(
+                              color: DshColors.textMuted,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -394,6 +433,92 @@ class ConnectionSettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(height: 16),
+            const SectionLabel('连接模式'),
+            const SizedBox(height: 6),
+            _SwitchRow(
+              title: '智能连接',
+              subtitle: '自动探测全部线路并按优先级切换；可用时自动建立 P2P，并管理 Tailnet。',
+              value: smartOn,
+              onChanged: credentials == null
+                  ? null
+                  : (enabled) => bridge.setSmartConnection(enabled),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                smartOn
+                    ? (state.p2pSupported
+                          ? '自动选路 · P2P 可用'
+                          : '自动选路 · 宿主未启用 P2P')
+                    : '手动模式 · 使用下方选中的线路',
+                style: const TextStyle(
+                  color: DshColors.textMuted,
+                  fontSize: 11,
+                ),
+              ),
+            ),
+            if (state.hasFeature('connectionSummary')) ...[
+              const SizedBox(height: 12),
+              const SectionLabel('稳定性诊断'),
+              const SizedBox(height: 6),
+              DshGlass(
+              radius: 14,
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _StabilityRow('阶段', phaseText),
+                  _StabilityRow('链路', _linkLabel(summary.linkState)),
+                  _StabilityRow('会话流', _streamLabel(summary.streamState)),
+                  _StabilityRow('凭据', _peerLabel(summary.peerState)),
+                  _StabilityRow('游标', _cursorLabel(summary.cursorState)),
+                  _StabilityRow(
+                    '通道',
+                    summary.channel == null
+                        ? '无'
+                        : (summary.channel == 'switching'
+                              ? '切换中'
+                              : summary.label),
+                  ),
+                  _StabilityRow(
+                    '待审批',
+                    '${summary.pendingApprovals}'
+                        '${summary.pendingReplayed ? ' · 已回放' : ''}',
+                  ),
+                  _StabilityRow('重握手', '${summary.rehandshakeCount} 次'),
+                  if (summary.retryTierMs != null)
+                    _StabilityRow('重试间隔', '${summary.retryTierMs}ms'),
+                  if (summary.reason != null)
+                    _StabilityRow('原因', reasonText ?? summary.reason!),
+                  if (summary.contract.isNotEmpty)
+                    _StabilityRow('契约', summary.contract),
+                  if (summary.generation != null)
+                    _StabilityRow('基线代次', summary.generation!),
+                  const _StabilityRow('推送兜底', '未配置（后台通知依赖前台服务）'),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 4,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () => _copyDiagnostics(context, state),
+                        icon: const Icon(Icons.copy, size: 16),
+                        label: const Text('复制诊断'),
+                      ),
+                      if (state.hasFeature('rehandshake'))
+                        TextButton.icon(
+                          onPressed: state.connectionProbing
+                              ? null
+                              : bridge.rehandshake,
+                          icon: const Icon(Icons.sync, size: 16),
+                          label: const Text('重新握手'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            ],
             const SizedBox(height: 16),
             Row(
               children: [
@@ -417,6 +542,14 @@ class ConnectionSettingsScreen extends StatelessWidget {
                 ),
               ],
             ),
+            if (smartOn)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 6),
+                child: Text(
+                  '智能连接会按 本机 > 局域网 > 公网/P2P/Tailnet 优先级自动选择；点击线路将切换为手动模式。',
+                  style: TextStyle(color: DshColors.textMuted, fontSize: 11),
+                ),
+              ),
             if (state.transportError != null)
               ErrorBanner(state.transportError),
             for (final (index, transport) in state.transports.indexed)
@@ -439,123 +572,235 @@ class ConnectionSettingsScreen extends StatelessWidget {
                     : () => bridge.removeTransport(transport.url),
               ),
             const SizedBox(height: 12),
-            const SectionLabel('连接'),
-            const SizedBox(height: 6),
-            _SwitchRow(
-              title: 'P2P 线路（WebRTC）',
-              subtitle: 'v2 请求经 DataChannel 直达宿主；需保持通道在线。',
-              value: credentials?.tunnelEnabled ?? false,
-              onChanged: state.p2pLine.starting
-                  ? null
-                  : (enabled) => bridge.setP2pTunnel(enabled),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                _lineLabel(state.p2pLine, credentials?.tunnelEnabled ?? false),
-                style: const TextStyle(
-                  color: DshColors.textMuted,
-                  fontSize: 11,
+            Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(top: 4),
+                title: const Text(
+                  '高级诊断',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                 ),
-              ),
-            ),
-            if (state.p2pLine.error != null)
-              ErrorBanner(state.p2pLine.error),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                subtitle: const Text(
+                  '手动测试 P2P 通道、隧道与 Tailnet 登录',
+                  style: TextStyle(color: DshColors.textMuted, fontSize: 11),
+                ),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      _lineLabel(
+                        state.p2pLine,
+                        credentials?.tunnelEnabled ?? false,
+                      ),
+                      style: const TextStyle(
+                        color: DshColors.textMuted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                  if (state.p2pLine.error != null)
+                    ErrorBanner(state.p2pLine.error),
+                  Row(
                     children: [
-                      const SectionLabel('P2P 通道'),
-                      const SizedBox(height: 3),
-                      Text(
-                        _p2pLabel(state.p2p),
-                        style: const TextStyle(fontSize: 13),
+                      Expanded(
+                        child: Text(
+                          _p2pLabel(state.p2p),
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: state.p2p.probing
+                            ? null
+                            : bridge.probeP2p,
+                        child: state.p2p.probing
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Text(state.p2p.connected ? '重测通道' : '测试通道'),
                       ),
                     ],
                   ),
-                ),
-                TextButton(
-                  onPressed: state.p2p.probing ? null : bridge.probeP2p,
-                  child: state.p2p.probing
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(state.p2p.connected ? '重测' : '测试通道'),
-                ),
-              ],
-            ),
-            if (state.p2p.error != null) ErrorBanner(state.p2p.error),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _tunnelLabel(state.p2pTunnel),
-                    style: const TextStyle(fontSize: 12),
+                  if (state.p2p.error != null)
+                    ErrorBanner(state.p2p.error),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _tunnelLabel(state.p2pTunnel),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: state.p2pTunnel.probing
+                            ? null
+                            : bridge.testP2pTunnel,
+                        child: state.p2pTunnel.probing
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text('测试隧道'),
+                      ),
+                    ],
                   ),
-                ),
-                TextButton(
-                  onPressed: state.p2pTunnel.probing
-                      ? null
-                      : bridge.testP2pTunnel,
-                  child: state.p2pTunnel.probing
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('测试隧道'),
-                ),
-              ],
-            ),
-            if (state.p2pTunnel.error != null)
-              ErrorBanner(state.p2pTunnel.error),
-            const SizedBox(height: 12),
-            _SwitchRow(
-              title: '内嵌 Tailnet',
-              subtitle: '仅 tailnet 地址走它，不接管整机 VPN。',
-              value: credentials?.tailnetEnabled ?? false,
-              onChanged: credentials == null
-                  ? null
-                  : (enabled) => bridge.setTailnetEnabled(enabled),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                _tailnetLabel(state.tailnet),
-                style: const TextStyle(
-                  color: DshColors.textMuted,
-                  fontSize: 11,
-                ),
+                  if (state.p2pTunnel.error != null)
+                    ErrorBanner(state.p2pTunnel.error),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 4),
+                    child: Text(
+                      _tailnetLabel(state.tailnet),
+                      style: const TextStyle(
+                        color: DshColors.textMuted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                  if (state.tailnet.waitingForLogin)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: bridge.openTailnetLogin,
+                        icon: const Icon(Icons.open_in_new, size: 16),
+                        label: const Text('打开 Tailscale 登录页'),
+                      ),
+                    ),
+                  if (state.tailnet.error.isNotEmpty)
+                    ErrorBanner(state.tailnet.error),
+                ],
               ),
             ),
-            if (state.tailnet.waitingForLogin)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: bridge.openTailnetLogin,
-                  icon: const Icon(Icons.open_in_new, size: 16),
-                  label: const Text('打开 Tailscale 登录页'),
-                ),
-              ),
-            if (state.tailnet.error.isNotEmpty)
-              ErrorBanner(state.tailnet.error),
-            _SwitchRow(
-              title: '自动选路',
-              subtitle: '启动、回前台或换网时探测并切到可用线路；手动选择会关闭。',
-              value: credentials?.autoTransport ?? true,
-              onChanged: credentials?.tunnelEnabled == true
-                  ? null
-                  : (enabled) => bridge.setAutoTransport(enabled),
+            const SizedBox(height: 16),
+            const Text(
+              '电脑休眠、合盖或 DSH 退出时无法连接；免费隧道无可用性保证，Quick Tunnel 重启后地址变化需重新配对/扫码。',
+              style: TextStyle(color: DshColors.textMuted, fontSize: 11),
             ),
           ],
         );
       },
+    );
+  }
+}
+
+/// Local, user-triggered diagnostic snapshot: closed enums and counts only.
+String _diagnosticSnapshot(DshAppState state) {
+  final c = state.connection;
+  return jsonEncode(<String, Object?>{
+    'contract': c.contract,
+    'phase': c.phase,
+    'mode': c.mode,
+    'label': c.label,
+    'signal': c.signal,
+    'latencyMs': c.latencyMs,
+    'connected': c.connected,
+    'peerState': c.peerState,
+    'cursorState': c.cursorState,
+    'channel': c.channel,
+    'reason': c.reason,
+    'retryTierMs': c.retryTierMs,
+    'linkState': c.linkState,
+    'streamState': c.streamState,
+    'pendingApprovals': c.pendingApprovals,
+    'pendingReplayed': c.pendingReplayed,
+    'rehandshakeCount': c.rehandshakeCount,
+    'generation': c.generation,
+    'lastSeq': state.conversation?.lastSeq,
+    'features': state.features,
+    'p2pSupported': state.p2pSupported,
+  });
+}
+
+void _copyDiagnostics(BuildContext context, DshAppState state) {
+  final text = _diagnosticSnapshot(state);
+  Clipboard.setData(ClipboardData(text: text));
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+    const SnackBar(content: Text('已复制脱敏诊断信息')),
+  );
+}
+
+String? _connectionReason(String? reason) => switch (reason) {
+  null || '' => null,
+  'auth-failed' => '凭据失效',
+  'peer-revoked' => '设备凭据已撤销，需重新配对',
+  'clock-skew' => '设备时钟偏差，已尝试校准',
+  'transport-error' => '传输中断',
+  'unreachable' || 'no-reachable-line' => '没有可用线路',
+  'handshake-failed' => '重握手失败',
+  'baseline-timeout' => '会话基线同步超时',
+  'cursor-stale' => '事件游标出现缺口，正在修复',
+  'stream-silence' => '会话流静默',
+  'route-change' => '正在切换线路',
+  'state-incomplete' => '连接状态不完整',
+  'host-unavailable' => '电脑端暂不可用',
+  'probe-timeout' => '线路探测超时',
+  _ => reason,
+};
+
+String _linkLabel(String value) => switch (value) {
+  'up' => '正常',
+  'degraded' => '降级',
+  'down' => '中断',
+  _ => '未知',
+};
+
+String _streamLabel(String value) => switch (value) {
+  'live' => '实时',
+  'reopening' => '重连中',
+  'rebuilding' => '重建中',
+  _ => '未连接',
+};
+
+String _peerLabel(String value) => switch (value) {
+  'valid' => '有效',
+  'expiring' => '即将过期',
+  'revoked' => '已撤销',
+  _ => '未认证',
+};
+
+String _cursorLabel(String value) => switch (value) {
+  'buffered' => '缓冲',
+  'stale' => '缺口修复中',
+  _ => '最新',
+};
+
+class _StabilityRow extends StatelessWidget {
+  const _StabilityRow(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 72,
+            child: Text(
+              label,
+              style: const TextStyle(
+                color: DshColors.textMuted,
+                fontSize: 11.5,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 12.5),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

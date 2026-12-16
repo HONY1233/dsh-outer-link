@@ -148,6 +148,8 @@ test('registers the public and device routes', () => {
   assert.deepEqual(routes.map((item) => `${item.kind}:${item.path}`).sort(), [
     `exact:${BASE}/agent-presets`,
     `exact:${BASE}/capabilities`,
+    `exact:${BASE}/connection`,
+    `exact:${BASE}/connection/rehandshake`,
     `exact:${BASE}/health`,
     `exact:${BASE}/pair/claim`,
     `prefix:/api/mobile-gateway/panel`,
@@ -168,11 +170,94 @@ test('health reports the service identity', async () => {
   assert.equal(body.service, 'dsh-mobile')
 })
 
+test('connection probe authenticates the device and reports scope', async () => {
+  const { DeviceStore } = await import('../src/store.js')
+  const deviceKey = randomBytes(32).toString('base64url')
+  const keyId = randomBytes(8).toString('hex')
+  const token = randomBytes(32).toString('base64url')
+  const store = new DeviceStore()
+  const created = store.create({ name: 'Probe', keyId, deviceKey, credential: token, scope: 'viewer' })
+  try {
+    const probeReq = signedRequest({
+      deviceKey, keyId, token, method: 'GET', path: `${BASE}/connection`,
+    })
+    const probe = await call(route('/connection'), probeReq.request)
+    assert.equal(probe.status, 200)
+    const body = openResponse(
+      probeReq.keys, 'GET', `${BASE}/connection`, probeReq.ts, probeReq.nonce, JSON.stringify(probe.body),
+    )
+    assert.equal(body.ok, true)
+    assert.equal(body.scope, 'viewer')
+    assert.equal(typeof body.serverTime, 'number')
+
+    const missing = await call(route('/connection'), { method: 'GET', url: `${BASE}/connection` })
+    assert.equal(missing.status, 401)
+    assert.equal(missing.body.error.code, 'unpaired')
+  } finally {
+    store.remove(created.deviceId)
+  }
+})
+
+test('rehandshake authenticates a viewer and refreshes server time', async () => {
+  const { DeviceStore } = await import('../src/store.js')
+  const deviceKey = randomBytes(32).toString('base64url')
+  const keyId = randomBytes(8).toString('hex')
+  const token = randomBytes(32).toString('base64url')
+  const store = new DeviceStore()
+  const created = store.create({ name: 'Handshake', keyId, deviceKey, credential: token, scope: 'viewer' })
+  try {
+    const request = signedRequest({
+      deviceKey, keyId, token, method: 'POST', path: `${BASE}/connection/rehandshake`,
+    })
+    const response = await call(route('/connection/rehandshake'), request.request)
+    assert.equal(response.status, 200)
+    const body = openResponse(
+      request.keys, 'POST', `${BASE}/connection/rehandshake`, request.ts, request.nonce, JSON.stringify(response.body),
+    )
+    assert.equal(body.ok, true)
+    assert.equal(body.scope, 'viewer')
+    assert.equal(typeof body.serverTime, 'number')
+    assert.equal(typeof body.contract, 'string')
+
+    const get = signedRequest({
+      deviceKey, keyId, token, method: 'GET', path: `${BASE}/connection/rehandshake`,
+    })
+    const wrong = await call(route('/connection/rehandshake'), get.request)
+    assert.equal(wrong.status, 405)
+  } finally {
+    store.remove(created.deviceId)
+  }
+})
+
+test('idempotency cache replays once and rejects body mismatch', async () => {
+  const { idempotent, clearIdempotencyCache } = await import('../src/idempotency.js')
+  clearIdempotencyCache()
+  let calls = 0
+  const context = {
+    req: { headers: { 'idempotency-key': 'idem-test-1' } },
+    deviceId: 'dev_1',
+    method: 'POST',
+    path: `${BASE}/sessions`,
+    body: { workspaceId: 'w1' },
+  }
+  const first = await idempotent(context, async () => ({ ok: true, value: ++calls }))
+  const second = await idempotent(context, async () => ({ ok: true, value: ++calls }))
+  assert.deepEqual(first, second)
+  assert.equal(calls, 1)
+  await assert.rejects(
+    () => idempotent({ ...context, body: { workspaceId: 'w2' } }, async () => ({ ok: true })),
+    (error) => error.status === 409,
+  )
+  // A different device or path is a different scope.
+  await idempotent({ ...context, deviceId: 'dev_2' }, async () => ({ ok: true, value: ++calls }))
+  assert.equal(calls, 2)
+})
+
 test('capabilities match the frozen contract shape', async () => {
   const { status, body } = await call(route('/capabilities'))
   assert.equal(status, 200)
   assert.equal(body.proto, 2)
-  assert.deepEqual(body.features, ['sessions', 'stream', 'prompt', 'cancel', 'approvals', 'questions', 'tools', 'create', 'rename', 'search', 'models', 'workspaces', 'files', 'attachments', 'stats', 'git', 'terminal', 'plugins', 'pluginContent', 'sessionLifecycle', 'agentPresets'])
+  assert.deepEqual(body.features, ['sessions', 'stream', 'prompt', 'cancel', 'approvals', 'questions', 'tools', 'create', 'rename', 'search', 'models', 'workspaces', 'files', 'attachments', 'stats', 'git', 'terminal', 'plugins', 'pluginContent', 'sessionLifecycle', 'agentPresets', 'pluginGroups', 'connectionSummary', 'sessionRepair', 'rehandshake', 'p2p'])
   assert.deepEqual(body.host, { instanceId: INSTANCE, name: 'WSL Dev' })
   assert.deepEqual(body.limits, { messagePage: 50, attachmentBytes: 26_214_400, eventBatch: 200 })
   assert.deepEqual(body.lines, [])

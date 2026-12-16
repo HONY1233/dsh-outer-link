@@ -206,6 +206,8 @@ App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍�
 | `resync-required` | 409 | 是（重拉） | 窗口失效 → 重新 baseline |
 | `invalid-argument` | 400 | 否 | 参数错误（客户端 bug） |
 | `host-error` | 500 | 是 | 宿主内部错误 → 退避重试 |
+| `capability-disabled` | 409 | 否 | 宿主未启用对应能力位 → 隐藏/降级入口 |
+| `stale-revision` | 409 | 否 | 插件清单已变化 → 刷新清单后重新确认 |
 
 要求：
 - `code` 稳定、可枚举；`message` 可本地化，客户端**不得**按 message 分支。
@@ -234,6 +236,51 @@ App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍�
 - `contract` 低于 App 的 `minContract` → 进入只读页并提示升级宿主。
 - `minApp` 高于 App 版本 → 宿主提示升级 App。
 - 新增能力只加 `features` 项，不改变既有语义。
+- 可选 `lines`：宿主运行时线路数组 `{url, name, transport:"http", source:"host", stable?}`；手机只读展示。`stable === false`（如 Cloudflare quick tunnel，`*.trycloudflare.com`）不得进入配对二维码。
+
+### 5.1 已认证连接探测
+
+`GET /connection`（需 **viewer** 及以上，走 v2 签名 + E2EE）返回逻辑 JSON：
+
+```json
+{"ok":true,"serverTime":1765502400000,"scope":"viewer","contract":"2026-12-12"}
+```
+
+- App 用它确认线路不仅 TCP/公开 `/health` 可达，而且设备凭据、时钟偏移、签名与响应解密都有效。
+- 只有健康检查与已认证探测同时通过，线路才标记为可达；401（`unpaired`/`credential-expired`/`clock-skew`）表示凭据层不可用，UI 必须离线并提示对应原因，而不是显示“已连接”。
+- 兼容旧宿主：`/connection` 返回 404 时，App 回退到已认证的 `GET /sessions` 完成同一判定。
+- 宿主未启用 `connectionSummary` 能力位时返回 `409 capability-disabled`。
+- 返回时间 `serverTime` 用于校准客户端时钟偏移；`contract` 用于稳定性面板展示。
+
+### 5.2 重新握手
+
+`POST /connection/rehandshake`（需 **viewer** 及以上，走 v2 签名 + E2EE，无业务副作用）返回：
+
+```json
+{"ok":true,"serverTime":1765502400000,"scope":"viewer","contract":"2026-12-12"}
+```
+
+- 用途：凭据层恢复（`peerState=expiring`/`none`）、手动“重新握手”、401 `clock-skew` 校准。
+- 客户端 30s 节流；刷新 `clockOffsetMs`、重新探测当前 origin 并按会话水位重开流或修复缺口。
+- 设备凭据失效/撤销（401 `unpaired`/`credential-expired`）短路重连循环，置 `peerState=revoked`，UI 提示重新配对。
+- 宿主未启用 `rehandshake` 能力位时返回 `409 capability-disabled`；旧宿主 404 时客户端隐藏按钮并按旧重连路径处理。
+
+### 5.3 0.5.0 增量能力与数据
+
+- `capabilities.features` 新增 `pluginGroups`、`connectionSummary`、`sessionRepair`、`rehandshake`；RTC 开启时追加 `p2p`。
+  未启用对应能力位时宿主返回 `409 capability-disabled`（`pluginGroups` 关闭时插件清单退回旧扁平结构，不含 `groups`/`revision`）。
+- `baseline` 事件新增可选 `generation`（16 位十六进制短串）；旧宿主缺失时为 `null`。
+- `GET /plugins` 新增可选 `revision`（清单内容与启用状态的稳定短哈希）；开关请求可带
+  `expectedRevision`，不一致返回 `409 stale-revision`；成功开关写入本地脱敏审计
+  `$DSH_HOME/storages/dsh-mobile-gateway/audit.jsonl`（0600，5 MiB 轮转，仅 deviceId/action/targetId/enabled/result）。
+- 写操作 `Idempotency-Key`：`POST /sessions`、`POST /sessions/{id}/mode`、
+  `POST /plugins/{id}/enabled`、`POST /plugins/bundles/{groupId}/enabled` 在宿主内存去重 5 分钟，
+  缓存键 `(deviceId, method, path, key)`，同 key 不同请求体返回 409 `invalid-argument`；
+  客户端重试复用同一 key，成功后清除。
+- 连接摘要（Kotlin 派生，Flutter 仅渲染）扩展 `phase/generation/peerState/cursorState/channel/lastProbeAtMs/reason/linkState/streamState/pendingApprovals/pendingReplayed/rehandshakeCount/retryTierMs/contract`；
+  `phase != connected` 时信号为 0，`peerState=revoked` 时不重试。缺 `phase` 的旧快照按 `offline` 保守降级并记 `reason=state-incomplete`。
+- 客户端重连退避档位 500/1000/2000/4000/8000/10000ms，50%–100% 抖动；基线首帧超时 15s；
+  Bridge 状态 revision 单调，Flutter 丢弃 `<=` 重复/迟到快照。
 
 ---
 
@@ -300,6 +347,8 @@ shell/工作目录/环境由宿主决定，客户端只能给行列与行输入�
 `plugins/{id}/enabled`（需 **admin**，立即在电脑端加载/卸载插件；受保护、宿主自身与只读条目返回 409）、
 `plugins/bundles/{groupId}/enabled`（需 **admin**，开关官方可选或自装插件包；内置基础包、受保护与只读返回 409，
 未知 id 返回 404，宿主服务不可用返回 503）。
+
+已落地（P1，连接稳定性）：`connection`（需 **viewer**，轻量已认证探测，校验设备凭据、签名时钟与 E2EE 信封；旧宿主无此路由时客户端回退到 `sessions`）、`connection/rehandshake`（需 **viewer**，POST，重新鉴权并返回服务器时间；无业务副作用）。
 
 已落地（P2，会话模式）：`agent-presets`（需 **viewer**，读取 Agent 预设清单，内置模式解析中文名称与说明，
 不可用预设只标 `available: false`，不下发诊断文本；宿主无预设服务返回 `unavailable: true`）、

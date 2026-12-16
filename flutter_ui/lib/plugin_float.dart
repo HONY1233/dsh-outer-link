@@ -46,7 +46,9 @@ class _PluginFloatWindowState extends State<PluginFloatWindow> {
     _state = widget.initialState;
     _sub = widget.bridge.states.listen((raw) {
       if (!mounted) return;
-      setState(() => _state = DshAppState.fromMap(raw));
+      final next = DshAppState.fromMap(raw);
+      if (next.revision <= _state.revision) return;
+      setState(() => _state = next);
     });
     widget.bridge.loadPluginContent();
     _poll = Timer.periodic(const Duration(seconds: 1), (_) => _tick());

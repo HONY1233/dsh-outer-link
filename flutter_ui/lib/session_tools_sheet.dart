@@ -24,6 +24,8 @@ class SessionToolsSheet extends StatefulWidget {
     required this.onStats,
     required this.onWebPanel,
     required this.onOpenFloat,
+    this.embedded = false,
+    this.onClose,
   });
 
   final DshBridge bridge;
@@ -34,6 +36,10 @@ class SessionToolsSheet extends StatefulWidget {
   final VoidCallback onStats;
   final VoidCallback onWebPanel;
   final VoidCallback onOpenFloat;
+
+  /// Embedded in the overlay right drawer instead of a modal bottom sheet.
+  final bool embedded;
+  final VoidCallback? onClose;
 
   @override
   State<SessionToolsSheet> createState() => _SessionToolsSheetState();
@@ -54,7 +60,9 @@ class _SessionToolsSheetState extends State<SessionToolsSheet> {
     _state = widget.initialState;
     _sub = widget.bridge.states.listen((raw) {
       if (!mounted) return;
-      setState(() => _state = DshAppState.fromMap(raw));
+      final next = DshAppState.fromMap(raw);
+      if (next.revision <= _state.revision) return;
+      setState(() => _state = next);
     });
     widget.bridge.loadPluginContent();
     _poll = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
@@ -87,8 +95,16 @@ class _SessionToolsSheetState extends State<SessionToolsSheet> {
     if (id != null) widget.bridge.loadJobOutput(id);
   }
 
+  void _closeShell() {
+    if (widget.onClose != null) {
+      widget.onClose!();
+    } else {
+      Navigator.of(context).maybePop();
+    }
+  }
+
   void _openSubagent(DshSubagent subagent) {
-    Navigator.of(context).pop();
+    _closeShell();
     widget.bridge.openSubagent(
       subagent.id,
       title: (subagent.title?.isNotEmpty ?? false)
@@ -99,7 +115,7 @@ class _SessionToolsSheetState extends State<SessionToolsSheet> {
   }
 
   void _runThenClose(VoidCallback action) {
-    Navigator.of(context).pop();
+    _closeShell();
     action();
   }
 
@@ -144,11 +160,23 @@ class _SessionToolsSheetState extends State<SessionToolsSheet> {
         : DshColors.primary;
     final statusLabel = connected ? (running ? '运行中' : '已连接') : '重连中';
 
+    final presetLabel = state.agentPresetsUnavailable
+        ? '—'
+        : _presetLabel(
+            conversation.agentPreset ??
+                state.agentPresets
+                    .where((item) => item.isDefault)
+                    .map((item) => item.id)
+                    .firstOrNull,
+          );
+    final modelLabel = conversation.modelCurrent?.label ?? '—';
     return SafeArea(
       top: false,
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+          maxHeight: widget.embedded
+              ? double.infinity
+              : MediaQuery.sizeOf(context).height * 0.86,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -167,7 +195,7 @@ class _SessionToolsSheetState extends State<SessionToolsSheet> {
                     ),
                   ),
                   IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: _closeShell,
                     tooltip: '关闭',
                     icon: const Icon(Icons.close, size: 20),
                   ),
@@ -234,6 +262,16 @@ class _SessionToolsSheetState extends State<SessionToolsSheet> {
                               : (workspace?.path ?? '—'),
                         ),
                         DshDrawerInfoRow(
+                          icon: Icons.auto_awesome_outlined,
+                          label: '会话模式',
+                          value: presetLabel,
+                        ),
+                        DshDrawerInfoRow(
+                          icon: Icons.memory,
+                          label: '模型',
+                          value: modelLabel,
+                        ),
+                        DshDrawerInfoRow(
                           icon: Icons.call_split,
                           label: '分支',
                           value: workspace == null ? '—' : branch,
@@ -263,8 +301,8 @@ class _SessionToolsSheetState extends State<SessionToolsSheet> {
                       alignment: Alignment.centerLeft,
                       child: OutlinedButton.icon(
                         onPressed: () {
+                          _closeShell();
                           widget.onOpenFloat();
-                          Navigator.of(context).pop();
                         },
                         icon: const Icon(Icons.picture_in_picture_alt, size: 16),
                         label: const Text('在浮窗中查看插件内容'),
@@ -329,6 +367,14 @@ class _SessionToolsSheetState extends State<SessionToolsSheet> {
         ),
       ),
     );
+  }
+
+  String _presetLabel(String? id) {
+    if (id == null || id.isEmpty) return '默认模式';
+    for (final preset in _state.agentPresets) {
+      if (preset.id == id) return preset.displayName;
+    }
+    return id;
   }
 
   DshWorkspace? _workspaceFor(DshConversation conversation, DshAppState state) {

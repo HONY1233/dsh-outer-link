@@ -9,6 +9,7 @@ import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 
 import { authenticate, reply } from './auth.js'
+import { idempotent } from './idempotency.js'
 import { sendError, sendJson } from './http.js'
 import { readDeliverable, readJobOutput, readPluginContent, stopJob } from './plugin-content.js'
 import { readSessionStats } from './stats.js'
@@ -240,6 +241,14 @@ export async function readMessages(controller, sessionId, { beforeSeq, afterSeq,
  * @returns {{ status: number, code: string, message: string, retryable?: boolean, details?: object }} contract failure.
  */
 function hostFailure(error) {
+  if (error !== null && typeof error === 'object' && Number.isInteger(error.status)) {
+    return {
+      status: error.status,
+      code: typeof error.code === 'string' ? error.code : 'host-error',
+      message: error instanceof Error ? error.message : '请求被拒绝',
+      ...(typeof error.retryable === 'boolean' ? { retryable: error.retryable } : {}),
+    }
+  }
   const hostCode = error !== null && typeof error === 'object' && typeof error.code === 'string' ? error.code : ''
   const message = error instanceof Error ? error.message : '宿主拒绝了这次请求'
   if (hostCode === 'session/not-found') {
@@ -755,6 +764,7 @@ export async function streamSession(controller, req, res, auth, sessionId, path)
   // Snapshot and subscribe in the same tick, so an interaction that starts
   // afterwards is always queued behind the baseline instead of arriving before it.
   const pendingNow = pendingInteractions(sessionId)
+  const generation = randomBytes(8).toString('hex')
   const queued = []
   let live = false
   const unsubscribe = subscribe(sessionId, (frame) => {
@@ -768,6 +778,7 @@ export async function streamSession(controller, req, res, auth, sessionId, path)
     time: Date.now(),
     data: {
       lastSeq,
+      generation,
       // Advisory only: the gateway has no event log, so a resuming client
       // reconciles the gap through /messages?after=. Replay is best-effort.
       ...(resumeFrom === undefined ? {} : { resumeFrom }),
@@ -931,7 +942,10 @@ export function registerSessionRoutes(ctx, config) {
       }
       try {
         const targetSession = decodeURIComponent(modeSegments[1])
-        const body = await selectAgentPreset(ctx, controller, targetSession, auth.body?.agentPreset)
+        const body = await idempotent(
+          { req, deviceId: auth.device.deviceId, method: 'POST', path: url.pathname, body: auth.body },
+          () => selectAgentPreset(ctx, controller, targetSession, auth.body?.agentPreset),
+        )
         reply(req, res, auth, body, sendJson)
       } catch (error) {
         const status = Number.isInteger(error?.status) ? error.status : 503
@@ -954,7 +968,11 @@ export function registerSessionRoutes(ctx, config) {
           return
         }
         try {
-          reply(req, res, auth, await createSession(controller, auth.body), sendJson)
+          const body = await idempotent(
+            { req, deviceId: auth.device.deviceId, method: 'POST', path: url.pathname, body: auth.body },
+            () => createSession(controller, auth.body),
+          )
+          reply(req, res, auth, body, sendJson)
         } catch (error) {
           const failure = hostFailure(error)
           sendError(res, failure.status, failure.code, failure.message, {

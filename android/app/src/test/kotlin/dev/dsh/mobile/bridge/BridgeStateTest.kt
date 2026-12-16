@@ -253,6 +253,13 @@ class BridgeStateTest {
         val map = BridgeState.app(
             AppState(
                 credentials = credentials.copy(tunnelEnabled = true),
+                transports = listOf(
+                    dev.dsh.mobile.data.TransportRow(
+                        url = credentials.baseUrl,
+                        current = true,
+                        reachable = true,
+                    ),
+                ),
                 p2pLine = dev.dsh.mobile.data.P2pLineStatus(active = true),
                 p2p = P2pStatus(connected = true, latencyMs = 22),
                 agentPresets = listOf(

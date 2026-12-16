@@ -5,19 +5,21 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bridge.dart';
 import '../composer_usage.dart';
+import '../connection_dock.dart';
 import '../glass.dart';
 import '../host_switcher.dart';
+import '../layout_shell.dart';
 import '../model_picker.dart';
 import '../models.dart';
+import '../panel_gesture.dart';
 import '../plugin_float.dart';
-import '../session_list_panel.dart';
 import '../session_tools_sheet.dart';
 import '../streaming_markdown.dart';
 import '../theme.dart';
 import '../vector_motion.dart';
 import '../widgets.dart';
-import 'plugins_screen.dart';
-import 'settings_screen.dart';
+import 'host_page.dart';
+import 'settings_page.dart';
 import 'workspace_screen.dart';
 
 enum _AttachSource { image, file, workspace }
@@ -27,17 +29,20 @@ class ConversationScreen extends StatefulWidget {
     super.key,
     required this.bridge,
     required this.state,
+    this.openDockSheetInitially = false,
   });
 
   final DshBridge bridge;
   final DshAppState state;
+
+  /// Deep link `target=dock` opens the DockSheet on the first frame.
+  final bool openDockSheetInitially;
 
   @override
   State<ConversationScreen> createState() => _ConversationScreenState();
 }
 
 class _ConversationScreenState extends State<ConversationScreen> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final _input = TextEditingController();
   final _scroll = ScrollController();
 
@@ -63,8 +68,18 @@ class _ConversationScreenState extends State<ConversationScreen> {
   String? _pendingFirstSend;
   Timer? _firstSendTimer;
 
-  /// Left drawer is the only drawer in v4; system back closes it first.
+  /// Left navigation shell overlay (pure navigation; no connection fields).
   bool _leftDrawerOpen = false;
+
+  /// Right context drawer overlay (existing session tools content).
+  bool _rightDrawerOpen = false;
+
+  /// DockSheet overlay, anchored above the always-visible ConnectionDock.
+  bool _dockSheetOpen = false;
+
+  /// Horizontal swipe state for middle-of-message-flow panel gesture.
+  double? _swipeStartX;
+  double _swipeDx = 0;
 
   /// In-app plugin float (v4 P1). It sits below the drawer scrim.
   bool _floatOpen = false;
@@ -72,6 +87,14 @@ class _ConversationScreenState extends State<ConversationScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.openDockSheetInitially) {
+      _dockSheetOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        widget.bridge.refreshConnection();
+        widget.bridge.loadDevices();
+      });
+    }
     _scroll.addListener(_onScroll);
     _images = {...widget.state.attachmentImages};
     _imageSub = widget.bridge.attachmentImages.listen((batch) {
@@ -493,12 +516,343 @@ class _ConversationScreenState extends State<ConversationScreen> {
     );
   }
 
-  void _openSettings() {
+  void _openHostPage() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) =>
-            SettingsScreen(bridge: widget.bridge, state: widget.state),
+            HostPage(bridge: widget.bridge, state: widget.state),
       ),
+    );
+  }
+
+  void _openSettingsPage() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            SettingsPage(bridge: widget.bridge, state: widget.state),
+      ),
+    );
+  }
+
+  void _openContextPanel() {
+    widget.bridge.refreshConnection();
+    final conversation = widget.state.conversation;
+    if (conversation != null) {
+      final workspace = _workspaceFor(conversation);
+      if (workspace != null) widget.bridge.loadGit(workspace.workspaceId);
+      widget.bridge.loadPluginContent();
+    }
+    setState(() {
+      _rightDrawerOpen = true;
+      _leftDrawerOpen = false;
+      _dockSheetOpen = false;
+    });
+  }
+
+  void _openNavShell() {
+    widget.bridge.refreshConnection();
+    setState(() {
+      _leftDrawerOpen = true;
+      _rightDrawerOpen = false;
+      _dockSheetOpen = false;
+    });
+  }
+
+  void _toggleNavShell() {
+    if (_leftDrawerOpen) {
+      setState(() => _leftDrawerOpen = false);
+    } else {
+      _openNavShell();
+    }
+  }
+
+  void _toggleContextPanel() {
+    if (_rightDrawerOpen) {
+      setState(() => _rightDrawerOpen = false);
+    } else {
+      _openContextPanel();
+    }
+  }
+
+  Widget _panelScrim(VoidCallback onTap) {
+    return _swipeRegion(
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ColoredBox(color: Colors.black.withValues(alpha: 0.38)),
+      ),
+    );
+  }
+
+  void _closePanels() {
+    if (!_leftDrawerOpen && !_rightDrawerOpen && !_dockSheetOpen) return;
+    setState(() {
+      _leftDrawerOpen = false;
+      _rightDrawerOpen = false;
+      _dockSheetOpen = false;
+    });
+  }
+
+  void _openDockSheet() {
+    setState(() {
+      _dockSheetOpen = true;
+      _leftDrawerOpen = false;
+      _rightDrawerOpen = false;
+    });
+  }
+
+  Future<void> _repairFromDock() async {
+    final ok = await showDshDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('重新配对？'),
+        content: const Text('当前设备凭据已失效或被撤销，需要删除本机配对后重新扫码。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('重新配对'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) widget.bridge.unpair();
+  }
+
+  void _onSwipeStart(DragStartDetails details, double width) {
+    if (_floatOpen) {
+      _swipeStartX = null;
+      return;
+    }
+    final x = details.localPosition.dx;
+    // Edges belong to the system back gesture and never open panels.
+    if (x < 24 || x > width - 24) {
+      _swipeStartX = null;
+      return;
+    }
+    _swipeStartX = x;
+    _swipeDx = 0;
+  }
+
+  void _onSwipeUpdate(DragUpdateDetails details) {
+    if (_swipeStartX == null) return;
+    _swipeDx += details.delta.dx;
+  }
+
+  void _applyLogicalSwipe(double logical) {
+    if (!mounted || _dockSheetOpen || logical.abs() < 48) return;
+    setState(() {
+      if (logical > 0) {
+        // Logical forward swipe opens the left navigation shell.
+        if (_leftDrawerOpen) {
+          _leftDrawerOpen = false;
+        } else {
+          _rightDrawerOpen = false;
+          _leftDrawerOpen = true;
+          _dockSheetOpen = false;
+        }
+      } else {
+        if (_rightDrawerOpen) {
+          _rightDrawerOpen = false;
+        } else if (widget.state.conversation != null) {
+          _leftDrawerOpen = false;
+          _rightDrawerOpen = true;
+          _dockSheetOpen = false;
+          widget.bridge.refreshConnection();
+          widget.bridge.loadPluginContent();
+        }
+      }
+    });
+  }
+
+  void _onSwipeEnd(DragEndDetails details) {
+    if (_swipeStartX == null) return;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final logical = rtl ? -_swipeDx : _swipeDx;
+    _swipeStartX = null;
+    _swipeDx = 0;
+    _applyLogicalSwipe(logical);
+  }
+
+  /// G4/G5: a horizontal code block/table consumes its own drag; once it is
+  /// pinned to an edge it dispatches [PanelEdgeSwipeNotification].
+  bool _onPanelEdgeSwipe(PanelEdgeSwipeNotification notification) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final logical = rtl ? -notification.dx : notification.dx;
+    _applyLogicalSwipe(logical);
+    return true;
+  }
+
+  Widget _swipeRegion(Widget child) {
+    return NotificationListener<PanelEdgeSwipeNotification>(
+      onNotification: _onPanelEdgeSwipe,
+      child: LayoutBuilder(
+        builder: (context, constraints) => GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragStart: (d) => _onSwipeStart(d, constraints.maxWidth),
+          onHorizontalDragUpdate: _onSwipeUpdate,
+          onHorizontalDragEnd: _onSwipeEnd,
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  Widget _withShell({
+    required PreferredSizeWidget appBar,
+    required Widget body,
+    required bool conversationMode,
+  }) {
+    final state = widget.state;
+    final line = state.connectionLine;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_leftDrawerOpen || _rightDrawerOpen || _dockSheetOpen) {
+          _closePanels();
+          return;
+        }
+        if (_floatOpen) {
+          setState(() => _floatOpen = false);
+          return;
+        }
+        if (conversationMode) _leaveConversation();
+      },
+      child: DshBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: appBar,
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              return Column(
+                children: [
+                  Expanded(
+                    child: Stack(
+                      children: [
+                        Positioned.fill(child: body),
+                        if (_leftDrawerOpen) ...[
+                          Positioned.fill(
+                            child: _panelScrim(
+                              () => setState(() => _leftDrawerOpen = false),
+                            ),
+                          ),
+                          Positioned(
+                            top: 0,
+                            bottom: 0,
+                            left: Directionality.of(context) == TextDirection.rtl
+                                ? null
+                                : 0,
+                            right: Directionality.of(context) == TextDirection.rtl
+                                ? 0
+                                : null,
+                            child: NavShell(
+                              bridge: widget.bridge,
+                              state: state,
+                              onOpenSession: widget.bridge.openSession,
+                              onNewSession: _startBlankSession,
+                              onOpenHostPage: _openHostPage,
+                              onOpenSettingsPage: _openSettingsPage,
+                              onManageHosts: _showHosts,
+                              onClose: () =>
+                                  setState(() => _leftDrawerOpen = false),
+                            ),
+                          ),
+                        ],
+                        if (_rightDrawerOpen) ...[
+                          Positioned.fill(
+                            child: _panelScrim(
+                              () => setState(() => _rightDrawerOpen = false),
+                            ),
+                          ),
+                          Positioned(
+                            top: 0,
+                            bottom: 0,
+                            right: Directionality.of(context) == TextDirection.rtl
+                                ? null
+                                : 0,
+                            left: Directionality.of(context) == TextDirection.rtl
+                                ? 0
+                                : null,
+                            child: RightDrawerShell(
+                              child: _rightPanel(),
+                            ),
+                          ),
+                        ],
+                        if (_floatOpen)
+                          PluginFloatWindow(
+                            bridge: widget.bridge,
+                            initialState: state,
+                            onClose: () => setState(() => _floatOpen = false),
+                          ),
+                        if (_dockSheetOpen) ...[
+                          Positioned.fill(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () =>
+                                  setState(() => _dockSheetOpen = false),
+                              child: ColoredBox(
+                                color: Colors.black.withValues(alpha: 0.38),
+                              ),
+                            ),
+                          ),
+                          Positioned.fill(
+                            child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: DockSheet(
+                                bridge: widget.bridge,
+                                initialState: state,
+                                onClose: () =>
+                                    setState(() => _dockSheetOpen = false),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  ConnectionDock(
+                    line: line,
+                    scopeText: scopeLabel(state.myScope),
+                    waiting: line.word == '等待',
+                    onProbe: widget.bridge.refreshConnection,
+                    onRehandshake: widget.bridge.rehandshake,
+                    onRepair: _repairFromDock,
+                    onOpenDockSheet: _openDockSheet,
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _rightPanel() {
+    final conversation = widget.state.conversation;
+    if (conversation == null) {
+      return const Center(
+        child: Text(
+          '打开一个会话后查看上下文',
+          style: TextStyle(color: DshColors.textMuted, fontSize: 12),
+        ),
+      );
+    }
+    return SessionToolsSheet(
+      bridge: widget.bridge,
+      initialState: widget.state,
+      embedded: true,
+      onClose: () => setState(() => _rightDrawerOpen = false),
+      onOpenWorkspace: _openWorkspace,
+      onTerminal: _openTerminal,
+      onGit: _openGit,
+      onStats: _openStats,
+      onWebPanel: _openWebPanel,
+      onOpenFloat: _openPluginFloat,
     );
   }
 
@@ -552,25 +906,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
   }
 
   Future<void> _openToolsSheet() async {
-    final conversation = widget.state.conversation;
-    if (conversation == null) return;
-    final workspace = _workspaceFor(conversation);
-    if (workspace != null) widget.bridge.loadGit(workspace.workspaceId);
-    await showDshSheet<void>(
-      context: context,
-      showDragHandle: false,
-      isScrollControlled: true,
-      builder: (_) => SessionToolsSheet(
-        bridge: widget.bridge,
-        initialState: widget.state,
-        onOpenWorkspace: _openWorkspace,
-        onTerminal: _openTerminal,
-        onGit: _openGit,
-        onStats: _openStats,
-        onWebPanel: _openWebPanel,
-        onOpenFloat: _openPluginFloat,
-      ),
-    );
+    if (widget.state.conversation == null) return;
+    _openContextPanel();
   }
 
   void _openPluginFloat() {
@@ -614,14 +951,6 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
   }
 
-  void _openPlugins() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            PluginsScreen(bridge: widget.bridge, state: widget.state),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -634,221 +963,184 @@ class _ConversationScreenState extends State<ConversationScreen> {
         ? modelDisplayName(conversation)
         : '${modelDisplayName(conversation)} · $effort';
 
-    return PopScope(
-      // System back returns to the blank home; a child returns to its parent.
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (_leftDrawerOpen) {
-          _scaffoldKey.currentState?.closeDrawer();
-          return;
-        }
-        _leaveConversation();
-      },
-      child: DshBackdrop(
-        child: Scaffold(
-          key: _scaffoldKey,
-          backgroundColor: Colors.transparent,
-          drawerEnableOpenDragGesture: false,
-          drawerScrimColor: Colors.black.withValues(alpha: 0.38),
-          onDrawerChanged: (open) {
-            if (open) widget.bridge.refreshConnection();
-            if (open != _leftDrawerOpen) {
-              setState(() => _leftDrawerOpen = open);
-            }
-          },
-          drawer: _chatDrawer(),
-          appBar: DshGlassAppBar(
-            leading: conversation.isSubagent
-                ? IconButton(
-                    onPressed: _leaveConversation,
-                    tooltip: '返回上级会话',
-                    icon: const Icon(Icons.arrow_back),
-                  )
-                : IconButton(
-                    onPressed: () =>
-                        _scaffoldKey.currentState?.openDrawer(),
-                    tooltip: '导航',
-                    icon: const Icon(Icons.menu, size: 22),
-                  ),
-            titleSpacing: 0,
-            title: InkWell(
-              onTap: _rename,
-              borderRadius: BorderRadius.circular(6),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Text(
-                  conversation.displayTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    height: 1.25,
-                  ),
-                ),
+    final appBar = DshGlassAppBar(
+      leading: conversation.isSubagent
+          ? IconButton(
+              onPressed: _leaveConversation,
+              tooltip: '返回上级会话',
+              icon: const Icon(Icons.arrow_back),
+            )
+          : Semantics(
+              button: true,
+              excludeSemantics: true,
+              label: _leftDrawerOpen ? '打开会话导航，已展开' : '打开会话导航',
+              child: IconButton(
+                onPressed: _toggleNavShell,
+                tooltip: '导航',
+                icon: const Icon(Icons.menu, size: 22),
               ),
             ),
-            actions: [
-              PopupMenuButton<String>(
-                tooltip: '更多',
-                icon: const Icon(Icons.more_vert, size: 22),
-                onSelected: (value) {
-                  switch (value) {
-                    case 'rename':
-                      _rename();
-                    case 'tools':
-                      _openToolsSheet();
-                    case 'float':
-                      _openPluginFloat();
-                    case 'stop':
-                      widget.bridge.cancel();
-                    case 'close':
-                      _leaveConversation();
-                  }
-                },
-                itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'rename', child: Text('重命名会话')),
-                  const PopupMenuItem(value: 'tools', child: Text('会话工具…')),
-                  const PopupMenuItem(
-                    value: 'float',
-                    child: Text('插件浮窗'),
-                  ),
-                  if (conversation.running)
-                    const PopupMenuItem(value: 'stop', child: Text('停止生成')),
-                  const PopupMenuDivider(),
-                  const PopupMenuItem(value: 'close', child: Text('结束会话')),
-                ],
-              ),
-            ],
-          ),
-          body: Stack(
-            children: [
-              Column(
-                children: [
-                  if (!conversation.connected)
-                    const _ReconnectBar()
-                  else if (conversation.repairing)
-                    _RepairingBar(
-                      from: conversation.repairFromSeq,
-                      to: conversation.repairTargetSeq,
-                    )
-                  else if (conversation.error != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                      child: ErrorBanner(conversation.error),
-                    )
-                  else if (conversation.modelsError != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                      child: ErrorBanner(conversation.modelsError),
-                    )
-                  else if (conversation.modeError != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                      child: ErrorBanner(conversation.modeError),
-                    ),
-                  Expanded(
-                    child: conversation.loading && conversation.items.isEmpty
-                        ? const Center(child: CircularProgressIndicator())
-                        : Stack(
-                            children: [
-                              ListView.builder(
-                                controller: _scroll,
-                                keyboardDismissBehavior:
-                                    ScrollViewKeyboardDismissBehavior.onDrag,
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  8,
-                                  16,
-                                  16,
-                                ),
-                                itemCount: entries.length,
-                                itemBuilder: (_, index) => entries[index],
-                              ),
-                              if (!_stickToBottom)
-                                Positioned(
-                                  right: 16,
-                                  bottom: 12,
-                                  child: _JumpToBottom(
-                                    onTap: () {
-                                      setState(() => _stickToBottom = true);
-                                      _scrollToBottom();
-                                    },
-                                  ),
-                                ),
-                            ],
-                          ),
-                  ),
-                  if (conversation.readOnlySubagent)
-                    _ReadOnlyNotice(mode: conversation.subagentMode)
-                  else
-                    _Composer(
-                      controller: _input,
-                      running: conversation.running,
-                      connected: conversation.connected,
-                      onSend: _send,
-                      onCancel: widget.bridge.cancel,
-                      onAttach: _showAttachMenu,
-                      draftImages: conversation.draftImages,
-                      draftFiles: conversation.draftFiles,
-                      uploading: conversation.uploading,
-                      uploadError: conversation.uploadError,
-                      onRemoveImage: widget.bridge.removeDraftImage,
-                      onRemoveFile: widget.bridge.removeDraftFile,
-                      onClearUploadError: widget.bridge.clearUploadError,
-                      stats: conversation.stats,
-                      statsLoading: conversation.statsLoading,
-                      statsError: conversation.statsError,
-                      onRetryStats: _refreshStats,
-                      modelLabel: modelLabel,
-                      onModelTap: _openModelPicker,
-                      modelsLoading: conversation.modelsLoading,
-                      selectingModel: conversation.selectingModel,
-                      modeLabel: _modeLabelFor(conversation),
-                      modeLocked:
-                          !conversation.blank ||
-                          conversation.running ||
-                          !widget.state.isAdmin,
-                      modeBusy: conversation.selectingMode,
-                      onModeTap: () => _openSessionModeSheet(conversation),
-                      sendMode: _sendMode,
-                      onToggleSendMode: () => setState(
-                        () =>
-                            _sendMode = _sendMode == 'steer' ? 'queue' : 'steer',
-                      ),
-                      onUsageTap: conversation.stats == null
-                          ? null
-                          : () => showComposerUsageSheet(
-                              context,
-                              conversation.stats!,
-                            ),
-                    ),
-                ],
-              ),
-              if (_floatOpen)
-                PluginFloatWindow(
-                  bridge: widget.bridge,
-                  initialState: widget.state,
-                  onClose: () => setState(() => _floatOpen = false),
-                ),
-            ],
+      titleSpacing: 0,
+      title: InkWell(
+        onTap: _rename,
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Text(
+            conversation.displayTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              height: 1.25,
+            ),
           ),
         ),
       ),
+      actions: [
+        Semantics(
+          button: true,
+          excludeSemantics: true,
+          label: _rightDrawerOpen ? '打开会话上下文，已展开' : '打开会话上下文',
+          child: IconButton(
+            onPressed: _toggleContextPanel,
+            tooltip: '上下文',
+            icon: const Icon(Icons.view_sidebar_outlined, size: 22),
+          ),
+        ),
+        PopupMenuButton<String>(
+          tooltip: '更多',
+          icon: const Icon(Icons.more_vert, size: 22),
+          onSelected: (value) {
+            switch (value) {
+              case 'rename':
+                _rename();
+              case 'tools':
+                _openToolsSheet();
+              case 'float':
+                _openPluginFloat();
+              case 'stop':
+                widget.bridge.cancel();
+              case 'close':
+                _leaveConversation();
+            }
+          },
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'rename', child: Text('重命名会话')),
+            const PopupMenuItem(value: 'tools', child: Text('会话工具…')),
+            const PopupMenuItem(value: 'float', child: Text('插件浮窗')),
+            if (conversation.running)
+              const PopupMenuItem(value: 'stop', child: Text('停止生成')),
+            const PopupMenuDivider(),
+            const PopupMenuItem(value: 'close', child: Text('结束会话')),
+          ],
+        ),
+      ],
     );
-  }
 
-  Widget _chatDrawer() {
-    return ChatDrawer(
-      bridge: widget.bridge,
-      state: widget.state,
-      onOpenSession: widget.bridge.openSession,
-      onNewSession: _startBlankSession,
-      onOpenPlugins: _openPlugins,
-      onOpenWorkspace: _openWorkspace,
-      onOpenSettings: _openSettings,
-      onManageHosts: _showHosts,
+    final body = Column(
+      children: [
+        if (conversation.repairing)
+          _RepairingBar(
+            from: conversation.repairFromSeq,
+            to: conversation.repairTargetSeq,
+          )
+        else if (conversation.error != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: ErrorBanner(conversation.error),
+          )
+        else if (conversation.modelsError != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: ErrorBanner(conversation.modelsError),
+          )
+        else if (conversation.modeError != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: ErrorBanner(conversation.modeError),
+          ),
+        Expanded(
+          child: _swipeRegion(
+            conversation.loading && conversation.items.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : Stack(
+                    children: [
+                      ListView.builder(
+                        controller: _scroll,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                        itemCount: entries.length,
+                        itemBuilder: (_, index) => entries[index],
+                      ),
+                      if (!_stickToBottom)
+                        Positioned(
+                          right: 16,
+                          bottom: 12,
+                          child: _JumpToBottom(
+                            onTap: () {
+                              setState(() => _stickToBottom = true);
+                              _scrollToBottom();
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+        ),
+        if (!conversation.readOnlySubagent)
+          SessionConfigBar(
+            state: widget.state,
+            conversation: conversation,
+            onOpenRightDrawer: _openContextPanel,
+          ),
+        if (conversation.readOnlySubagent)
+          _ReadOnlyNotice(mode: conversation.subagentMode)
+        else
+          _Composer(
+            controller: _input,
+            running: conversation.running,
+            connected: conversation.connected,
+            onSend: _send,
+            onCancel: widget.bridge.cancel,
+            onAttach: _showAttachMenu,
+            draftImages: conversation.draftImages,
+            draftFiles: conversation.draftFiles,
+            uploading: conversation.uploading,
+            uploadError: conversation.uploadError,
+            onRemoveImage: widget.bridge.removeDraftImage,
+            onRemoveFile: widget.bridge.removeDraftFile,
+            onClearUploadError: widget.bridge.clearUploadError,
+            stats: conversation.stats,
+            statsLoading: conversation.statsLoading,
+            statsError: conversation.statsError,
+            onRetryStats: _refreshStats,
+            modelLabel: modelLabel,
+            onModelTap: _openModelPicker,
+            modelsLoading: conversation.modelsLoading,
+            selectingModel: conversation.selectingModel,
+            modeLabel: _modeLabelFor(conversation),
+            modeLocked:
+                !conversation.blank ||
+                conversation.running ||
+                !widget.state.isAdmin,
+            modeBusy: conversation.selectingMode,
+            onModeTap: () => _openSessionModeSheet(conversation),
+            sendMode: _sendMode,
+            onToggleSendMode: () =>
+                setState(() => _sendMode = _sendMode == 'steer' ? 'queue' : 'steer'),
+            onUsageTap: conversation.stats == null
+                ? null
+                : () => showComposerUsageSheet(context, conversation.stats!),
+          ),
+      ],
+    );
+    return _withShell(
+      appBar: appBar,
+      body: body,
+      conversationMode: true,
     );
   }
 
@@ -860,207 +1152,191 @@ class _ConversationScreenState extends State<ConversationScreen> {
         break;
       }
     }
-    return PopScope(
-      canPop: !_leftDrawerOpen,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        _scaffoldKey.currentState?.closeDrawer();
-      },
-      child: DshBackdrop(
-        child: Scaffold(
-          key: _scaffoldKey,
-          backgroundColor: Colors.transparent,
-          drawerEnableOpenDragGesture: false,
-          drawerScrimColor: Colors.black.withValues(alpha: 0.38),
-          onDrawerChanged: (open) {
-            if (open) widget.bridge.refreshConnection();
-            if (open != _leftDrawerOpen) {
-              setState(() => _leftDrawerOpen = open);
-            }
-          },
-          drawer: _chatDrawer(),
-          body: SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 6, top: 4),
-                    child: IconButton(
-                      onPressed: () =>
-                          _scaffoldKey.currentState?.openDrawer(),
-                      tooltip: '导航',
-                      icon: const Icon(Icons.menu, size: 22),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Center(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(horizontal: 28),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.auto_awesome,
-                            size: 30,
-                            color: DshColors.primary,
-                          ),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'DeepSeek Harness',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _creatingFirst ? '正在创建会话…' : '输入第一条消息，开始一段对话。',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: DshColors.textMuted,
-                              fontSize: 13,
-                              height: 1.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                if (!_creatingFirst)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Wrap(
-                        spacing: 2,
-                        runSpacing: 0,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          InkWell(
-                            onTap: _pickBlankWorkspace,
-                            borderRadius: BorderRadius.circular(12),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 7,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.folder_outlined,
-                                    size: 15,
-                                    color: DshColors.textMuted,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth: MediaQuery.sizeOf(context).width < 360
-                                          ? 150
-                                          : 200,
-                                    ),
-                                    child: Text(
-                                      selected == null
-                                          ? '默认工作目录'
-                                          : (selected.title.isEmpty
-                                                ? selected.path
-                                                : selected.title),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: DshColors.textMuted,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 2),
-                                  const Icon(
-                                    Icons.expand_more,
-                                    size: 16,
-                                    color: DshColors.textMuted,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          if (!widget.state.agentPresetsUnavailable &&
-                              widget.state.agentPresets.isNotEmpty)
-                            InkWell(
-                              onTap: _openBlankModeSheet,
-                              borderRadius: BorderRadius.circular(12),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 7,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      widget.state.isAdmin
-                                          ? Icons.auto_awesome_outlined
-                                          : Icons.lock_outline,
-                                      size: 15,
-                                      color: DshColors.textMuted,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 160,
-                                      ),
-                                      child: Text(
-                                        _presetName(_effectiveBlankPresetId) ??
-                                            '默认模式',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: DshColors.textMuted,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ),
-                                    if (widget.state.isAdmin) ...[
-                                      const SizedBox(width: 2),
-                                      const Icon(
-                                        Icons.expand_more,
-                                        size: 16,
-                                        color: DshColors.textMuted,
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                _Composer(
-                  controller: _input,
-                  running: false,
-                  connected: true,
-                  onSend: _send,
-                  onCancel: () {},
-                  onAttach: _showAttachMenu,
-                  canAttach: false,
-                  modelLabel: null,
-                  onModelTap: null,
-                  stats: null,
-                  statsLoading: false,
-                  statsError: null,
-                  onUsageTap: null,
-                ),
-              ],
-            ),
-          ),
+    final appBar = DshGlassAppBar(
+      leading: Semantics(
+        button: true,
+        excludeSemantics: true,
+        label: _leftDrawerOpen ? '打开会话导航，已展开' : '打开会话导航',
+        child: IconButton(
+          onPressed: _toggleNavShell,
+          tooltip: '导航',
+          icon: const Icon(Icons.menu, size: 22),
         ),
       ),
+      title: const SizedBox.shrink(),
+    );
+    final body = SafeArea(
+      top: false,
+      bottom: false,
+      child: Column(
+        children: [
+          Expanded(
+            child: _swipeRegion(
+              Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.auto_awesome,
+                        size: 30,
+                        color: DshColors.primary,
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'DeepSeek Harness',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _creatingFirst ? '正在创建会话…' : '输入第一条消息，开始一段对话。',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: DshColors.textMuted,
+                          fontSize: 13,
+                          height: 1.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (!_creatingFirst)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  spacing: 2,
+                  runSpacing: 0,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    InkWell(
+                      onTap: _pickBlankWorkspace,
+                      borderRadius: BorderRadius.circular(12),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 7,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.folder_outlined,
+                              size: 15,
+                              color: DshColors.textMuted,
+                            ),
+                            const SizedBox(width: 6),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: MediaQuery.sizeOf(context).width < 360
+                                    ? 150
+                                    : 200,
+                              ),
+                              child: Text(
+                                selected == null
+                                    ? '默认工作目录'
+                                    : (selected.title.isEmpty
+                                          ? selected.path
+                                          : selected.title),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: DshColors.textMuted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            const Icon(
+                              Icons.expand_more,
+                              size: 16,
+                              color: DshColors.textMuted,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (!widget.state.agentPresetsUnavailable &&
+                        widget.state.agentPresets.isNotEmpty)
+                      InkWell(
+                        onTap: _openBlankModeSheet,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 7,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                widget.state.isAdmin
+                                    ? Icons.auto_awesome_outlined
+                                    : Icons.lock_outline,
+                                size: 15,
+                                color: DshColors.textMuted,
+                              ),
+                              const SizedBox(width: 6),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 160),
+                                child: Text(
+                                  _presetName(_effectiveBlankPresetId) ?? '默认模式',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: DshColors.textMuted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                              if (widget.state.isAdmin) ...[
+                                const SizedBox(width: 2),
+                                const Icon(
+                                  Icons.expand_more,
+                                  size: 16,
+                                  color: DshColors.textMuted,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          _Composer(
+            controller: _input,
+            running: false,
+            connected: true,
+            onSend: _send,
+            onCancel: () {},
+            onAttach: _showAttachMenu,
+            canAttach: false,
+            modelLabel: null,
+            onModelTap: null,
+            stats: null,
+            statsLoading: false,
+            statsError: null,
+            onUsageTap: null,
+          ),
+        ],
+      ),
+    );
+    return _withShell(
+      appBar: appBar,
+      body: body,
+      conversationMode: false,
     );
   }
 
@@ -1307,48 +1583,6 @@ class _RepairingBar extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             const DshReconnectSweep(color: DshColors.primary),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ReconnectBar extends StatelessWidget {
-  const _ReconnectBar();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: DshGlass(
-        radius: DshRadius.input,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        color: DshColors.warning.withValues(alpha: 0.08),
-        borderColor: DshColors.warning.withValues(alpha: 0.3),
-        child: const Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                DshVectorProgressArc(
-                  color: DshColors.warning,
-                  size: 12,
-                  strokeWidth: 1.6,
-                ),
-                SizedBox(width: 8),
-                Text(
-                  '正在重连…',
-                  style: TextStyle(
-                    color: DshColors.warning,
-                    fontSize: 12,
-                    height: 1.3,
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: 6),
-            DshReconnectSweep(color: DshColors.warning),
           ],
         ),
       ),
@@ -3779,7 +4013,9 @@ class _ModeSheetState extends State<_ModeSheet> {
     super.initState();
     _sub = widget.bridge.states.listen((raw) {
       if (!mounted) return;
-      setState(() => _state = DshAppState.fromMap(raw));
+      final next = DshAppState.fromMap(raw);
+      if (next.revision <= _state.revision) return;
+      setState(() => _state = next);
     });
   }
 

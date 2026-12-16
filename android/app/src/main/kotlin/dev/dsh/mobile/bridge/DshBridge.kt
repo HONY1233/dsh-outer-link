@@ -755,6 +755,16 @@ class DshBridge(
                     result.success(ok())
                 }
 
+                "setSmartConnection" -> {
+                    repository.setSmartConnection(call.argument<Boolean>("enabled") ?: true)
+                    result.success(ok())
+                }
+
+                "rehandshake" -> {
+                    repository.rehandshake()
+                    result.success(ok())
+                }
+
                 "setP2pTunnel" -> {
                     repository.setP2pTunnel(call.argument<Boolean>("enabled") ?: false)
                     result.success(ok())

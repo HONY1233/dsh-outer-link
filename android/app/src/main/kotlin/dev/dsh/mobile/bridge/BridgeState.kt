@@ -72,13 +72,42 @@ object BridgeState {
         "agentPresetsError" to state.agentPresetsError,
         "agentPresetsUnavailable" to state.agentPresetsUnavailable,
         "selectingAgentPreset" to state.selectingAgentPreset,
-        "connection" to linkedMapOf(
-            "mode" to state.connection.mode,
-            "label" to state.connection.label,
-            "signal" to state.connection.signal,
-            "latencyMs" to state.connection.latencyMs,
-            "connected" to state.connection.connected,
-        ),
+        "connection" to state.connection.let { c ->
+            linkedMapOf(
+                "mode" to c.mode,
+                "label" to c.label,
+                "signal" to c.signal,
+                "latencyMs" to c.latencyMs,
+                "connected" to c.connected,
+                "phase" to c.phase,
+                "generation" to c.generation,
+                "peerState" to c.peerState,
+                "cursorState" to c.cursorState,
+                "channel" to c.channel,
+                "lastProbeAtMs" to c.lastProbeAtMs,
+                "reason" to c.reason,
+                "linkState" to c.linkState,
+                "streamState" to c.streamState,
+                "pendingApprovals" to c.pendingApprovals,
+                "pendingReplayed" to c.pendingReplayed,
+                "rehandshakeCount" to c.rehandshakeCount,
+                "retryTierMs" to c.retryTierMs,
+                "contract" to c.contract,
+            )
+        },
+        "connectionLine" to state.connectionLine.let { line ->
+            linkedMapOf(
+                "sentence" to line.sentence,
+                "word" to line.word,
+                "action" to line.action,
+                "signal" to line.signal,
+                "stale" to line.stale,
+            )
+        },
+        "features" to state.features,
+        "p2pSupported" to state.p2pSupported,
+        "connectionProbing" to state.connectionProbing,
+        "pluginRevision" to state.pluginRevision,
         "devices" to state.devices.map { device ->
             linkedMapOf(
                 "deviceId" to device.deviceId,

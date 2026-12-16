@@ -49,6 +49,49 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Capabilities" }
 
+  /connection:
+    get:
+      summary: 已认证连接探测
+      description: |
+        需要 **viewer** 及以上。确认设备凭据、签名时钟与 E2EE 信封仍然可用，
+        供 App 判定线路“已连接且可用”，而不是只看到公开 `/health` 端口开放。
+        旧宿主没有此端点时 App 回退到已认证的 `GET /sessions` 探测。
+      x-stage: P1
+      responses:
+        "200":
+          description: 连接链路与凭据均可用
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConnectionInfoResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: 宿主未启用 connectionSummary 能力（capability-disabled）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /connection/rehandshake:
+    post:
+      summary: 重新握手并刷新服务器时间
+      description: |
+        需要 **viewer** 及以上，走 v2 签名 + E2EE。仅重新鉴权并返回服务器时间，
+        不创建或修改任何业务状态。宿主未启用 rehandshake 能力时返回 409 capability-disabled。
+      x-stage: P1
+      responses:
+        "200":
+          description: 凭据有效
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConnectionInfoResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: 宿主未启用 rehandshake 能力（capability-disabled）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /pair/claim:
     post:
       summary: 用一次性票据完成配对
@@ -1400,6 +1443,15 @@ components:
         version: { type: string }
         time: { type: integer, format: int64 }
 
+    ConnectionInfoResponse:
+      type: object
+      required: [ok, serverTime, scope]
+      properties:
+        ok: { type: boolean, const: true }
+        serverTime: { type: integer, format: int64 }
+        scope: { type: string, enum: [viewer, operator, admin] }
+        contract: { type: string }
+
     Capabilities:
       type: object
       required: [proto, contract, features, limits]
@@ -1435,6 +1487,11 @@ components:
               - pluginContent
               - sessionLifecycle
               - agentPresets
+              - pluginGroups
+              - connectionSummary
+              - sessionRepair
+              - rehandshake
+              - p2p
         limits:
           type: object
           properties:
@@ -1456,6 +1513,20 @@ components:
           description: 仅当主人显式配置了手机可访问的桌面 Web UI 时出现；空则手机隐藏实验入口。
           properties:
             url: { type: string }
+        lines:
+          type: array
+          description: 宿主运行时线路（如 Cloudflare）；手机只读展示，绝不回传。
+          items:
+            type: object
+            required: [url, name, transport, source]
+            properties:
+              url: { type: string }
+              name: { type: string }
+              transport: { type: string, enum: [http] }
+              source: { type: string, enum: [host] }
+              stable:
+                type: boolean
+                description: 仅稳定线路可进入配对二维码；quick tunnel 为 false，缺省按稳定处理。
 
     SealedResponse:
       type: object
@@ -2418,6 +2489,9 @@ components:
         unavailable:
           type: boolean
           description: 宿主没有加载插件管理服务；客户端显示兼容空态
+        revision:
+          type: string
+          description: 可选增量字段；插件清单乐观并发版本（不透明短串），用于 expectedRevision
 
     PluginBundleState:
       type: object
@@ -2452,6 +2526,9 @@ components:
       required: [enabled]
       properties:
         enabled: { type: boolean }
+        expectedRevision:
+          type: string
+          description: 可选；与宿主当前插件清单 revision 不一致时返回 409 stale-revision
 
     PluginToggleResponse:
       type: object

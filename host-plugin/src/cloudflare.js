@@ -189,6 +189,8 @@ export function installCloudflare(ctx, config) {
   })
 
   return {
-    lines: () => (url === '' ? [] : [{ url, name: label, transport: 'http', source: 'host' }]),
+    lines: () => (url === ''
+      ? []
+      : [{ url, name: label, transport: 'http', source: 'host', stable: settings.mode !== 'quick' }]),
   }
 }

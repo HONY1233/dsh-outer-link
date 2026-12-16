@@ -127,7 +127,7 @@ export function registerRoutes(ctx, config, options = {}) {
       proto: 2,
       contract: config.contract,
       minApp: 0,
-      features: [...config.features],
+      features: [...config.features, ...(config.rtc?.enabled === true ? ['p2p'] : [])],
       limits: { ...config.limits },
       host: {
         instanceId: config.instanceId,
@@ -144,6 +144,50 @@ export function registerRoutes(ctx, config, options = {}) {
       lines: hostLines(),
     })
   })
+
+  const connection = guard((req, res) => {
+    if (!config.features.includes('connectionSummary')) {
+      sendError(res, 409, 'capability-disabled', '当前宿主未启用连接摘要能力')
+      return
+    }
+    const auth = authenticate(req, Buffer.alloc(0))
+    if (!auth.ok) {
+      sendError(res, auth.status, auth.code, auth.message)
+      return
+    }
+    if (!scopeAllows(auth.device, 'viewer')) {
+      sendError(res, 403, 'scope-denied', '这台设备不能探测连接')
+      return
+    }
+    reply(req, res, auth, {
+      ok: true,
+      serverTime: Date.now(),
+      scope: auth.device.scope,
+      contract: config.contract,
+    }, sendJson)
+  })
+
+  const rehandshake = guard((req, res) => {
+    if (!config.features.includes('rehandshake')) {
+      sendError(res, 409, 'capability-disabled', '当前宿主未启用重新握手能力')
+      return
+    }
+    const auth = authenticate(req, Buffer.alloc(0))
+    if (!auth.ok) {
+      sendError(res, auth.status, auth.code, auth.message)
+      return
+    }
+    if (!scopeAllows(auth.device, 'viewer')) {
+      sendError(res, 403, 'scope-denied', '这台设备不能重新握手')
+      return
+    }
+    reply(req, res, auth, {
+      ok: true,
+      serverTime: Date.now(),
+      scope: auth.device.scope,
+      contract: config.contract,
+    }, sendJson)
+  }, 'POST')
 
   const claim = guard(async (req, res) => {
     const source = req.socket?.remoteAddress ?? 'unknown'
@@ -277,6 +321,18 @@ export function registerRoutes(ctx, config, options = {}) {
     path: `${base}/capabilities`,
     auth: 'anonymous',
     handler: capabilities,
+  }))
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: `${base}/connection`,
+    auth: 'anonymous',
+    handler: connection,
+  }))
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: `${base}/connection/rehandshake`,
+    auth: 'anonymous',
+    handler: rehandshake,
   }))
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',

@@ -46,6 +46,7 @@
           "properties": {
             "lastSeq": { "type": "integer", "minimum": 0 },
             "resumeFrom": { "type": "integer", "minimum": 0 },
+            "generation": { "type": "string" },
             "running": { "type": "boolean" },
             "status": { "type": "string", "enum": ["idle", "running", "failed", "interrupted"] },
             "pendingInteractions": {

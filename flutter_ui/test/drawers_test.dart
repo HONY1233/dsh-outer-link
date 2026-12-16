@@ -1,9 +1,12 @@
 import 'package:dsh_flutter_ui/bridge.dart';
+import 'package:dsh_flutter_ui/connection_dock.dart';
+import 'package:dsh_flutter_ui/layout_shell.dart';
 import 'package:dsh_flutter_ui/models.dart';
 import 'package:dsh_flutter_ui/screens/conversation_screen.dart';
 import 'package:dsh_flutter_ui/screens/sessions_screen.dart';
 import 'package:dsh_flutter_ui/screens/settings_screen.dart';
 import 'package:dsh_flutter_ui/theme.dart';
+import 'package:dsh_flutter_ui/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -214,11 +217,11 @@ void main() {
 
     await tester.tap(find.byTooltip('导航'));
     await tester.pumpAndSettle();
-    expect(find.text('移动控制台'), findsOneWidget);
+    expect(find.byType(NavShell), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('移动控制台'), findsNothing);
+    expect(find.byType(NavShell), findsNothing);
     expect(calls, isNot(contains('closeSession')));
 
     await tester.binding.handlePopRoute();
@@ -250,6 +253,8 @@ void main() {
     expect(find.text('文件'), findsOneWidget);
     expect(find.text('终端'), findsOneWidget);
     expect(find.text('变更'), findsWidgets);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -420));
+    await tester.pumpAndSettle();
     expect(find.text('统计'), findsOneWidget);
     expect(find.text('更换模型'), findsNothing);
     expect(find.text('电脑 Web 面板'), findsNothing);
@@ -324,43 +329,96 @@ void main() {
     expect(calls, contains('cancel'));
   });
 
-  testWidgets('left drawer host card shows connection mode, signal and latency', (
-    tester,
-  ) async {
+  Map<String, dynamic> connectionMap({
+    required String sentence,
+    required String word,
+    required String? action,
+    required int signal,
+    required bool stale,
+  }) {
     final map = _state(withConversation: true);
+    map['connectionLine'] = {
+      'sentence': sentence,
+      'word': word,
+      'action': action,
+      'signal': signal,
+      'stale': stale,
+    };
     map['connection'] = {
       'mode': 'p2p',
       'label': 'P2P 直连',
-      'signal': 4,
+      'signal': signal,
       'latencyMs': 22,
-      'connected': true,
+      'connected': word == '可操作',
+      'phase': word == '可操作' ? 'connected' : 'offline',
+      'peerState': word == '可操作' ? 'valid' : 'none',
+      'linkState': word == '可操作' ? 'up' : 'down',
+      'streamState': word == '可操作' ? 'live' : 'down',
+      'cursorState': 'fresh',
     };
+    return map;
+  }
+
+  testWidgets('connection dock shows mode, signal and latency while nav has none', (
+    tester,
+  ) async {
+    final map = connectionMap(
+      sentence: 'P2P 直连 · 22ms',
+      word: '可操作',
+      action: '探测线路',
+      signal: 4,
+      stale: false,
+    );
     await tester.pumpWidget(
       _phone(ConversationScreen(bridge: DshBridge(), state: _app(map))),
     );
     await tester.pump();
 
+    expect(find.text('P2P 直连 · 22ms'), findsOneWidget);
+    expect(find.bySemanticsLabel('连接状态：P2P 直连 · 22ms，强，管理员'), findsOneWidget);
+    final bars = tester.widget<DshSignalBars>(
+      find.descendant(
+        of: find.byType(ConnectionDock),
+        matching: find.byType(DshSignalBars),
+      ),
+    );
+    expect(bars.signal, 4);
+
     await tester.tap(find.byTooltip('导航'));
     await tester.pumpAndSettle();
 
-    expect(find.text('P2P 直连 · 22ms · 管理员'), findsOneWidget);
-    final semantics = tester.getSemantics(
-      find.bySemanticsLabel('WSL，信号强，P2P 直连 · 22ms · 管理员，双击切换电脑'),
+    expect(find.byType(NavShell), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(NavShell),
+        matching: find.textContaining('22ms'),
+      ),
+      findsNothing,
     );
-    expect(semantics.label, contains('信号强'));
+    expect(
+      find.descendant(
+        of: find.byType(NavShell),
+        matching: find.byType(DshSignalBars),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.bySemanticsLabel('WSL，双击切换电脑，切换主机'),
+      findsOneWidget,
+    );
     expect(calls, contains('refreshConnection'));
   });
 
-  testWidgets('offline left drawer card drops the signal bars to none', (
+  testWidgets('offline dock shows conservative line and drops signal bars to none', (
     tester,
   ) async {
-    final map = _state(withConversation: true);
-    map['connection'] = {
-      'mode': 'offline',
-      'label': '未连接',
-      'signal': 0,
-      'connected': false,
-    };
+    final map = connectionMap(
+      sentence: '未连接',
+      word: '需你处理',
+      action: '重新配对',
+      signal: 0,
+      stale: true,
+    );
     final conversation = map['conversation'] as Map<String, dynamic>;
     conversation['connected'] = false;
     await tester.pumpWidget(
@@ -368,13 +426,33 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byTooltip('导航'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(find.text('重连中 · 管理员'), findsOneWidget);
+    expect(find.text('未连接'), findsOneWidget);
     expect(
-      find.bySemanticsLabel('WSL，信号无信号，重连中 · 管理员，双击切换电脑'),
+      find.bySemanticsLabel('连接状态：未连接，无信号，管理员，离线数据'),
+      findsOneWidget,
+    );
+    final bars = tester.widget<DshSignalBars>(
+      find.descendant(
+        of: find.byType(ConnectionDock),
+        matching: find.byType(DshSignalBars),
+      ),
+    );
+    expect(bars.signal, 0);
+  });
+
+  testWidgets('missing connectionLine falls back conservatively to offline', (
+    tester,
+  ) async {
+    final map = _state(withConversation: true);
+    map['connectionLine'] = {'sentence': '44ms', 'word': 'broken'};
+    await tester.pumpWidget(
+      _phone(ConversationScreen(bridge: DshBridge(), state: _app(map))),
+    );
+    await tester.pump();
+
+    expect(find.text('未连接'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('连接状态：未连接，无信号，管理员，离线数据'),
       findsOneWidget,
     );
   });

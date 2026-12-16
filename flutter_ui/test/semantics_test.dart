@@ -63,10 +63,10 @@ void main() {
       await tester.pumpAndSettle();
 
       final data = tester
-          .getSemantics(find.text('P2P 线路（WebRTC）'))
+          .getSemantics(find.text('智能连接'))
           .getSemanticsData();
-      expect(data.label, contains('P2P 线路（WebRTC）'));
-      expect(data.label, contains('需保持通道在线'));
+      expect(data.label, contains('智能连接'));
+      expect(data.label, contains('自动探测全部线路'));
       expect(data.flagsCollection.isToggled, isNot(Tristate.none));
       expect(data.hasAction(SemanticsAction.tap), isTrue);
     } finally {

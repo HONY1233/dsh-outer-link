@@ -225,8 +225,21 @@ class FlutterMainActivity : FlutterActivity() {
             return linkedMapOf("type" to "pair", "uri" to uri)
         }
         val sessionId = intent?.getStringExtra(StreamService.EXTRA_SESSION_ID)
+        val rawTarget = intent?.getStringExtra(EXTRA_TARGET)
+        val target = when (rawTarget) {
+            "connection", "stability" -> "dock"
+            "dock" -> "dock"
+            else -> null
+        }
         if (!sessionId.isNullOrBlank()) {
-            return linkedMapOf("type" to "session", "sessionId" to sessionId)
+            return linkedMapOf(
+                "type" to "session",
+                "sessionId" to sessionId,
+                "target" to target,
+            )
+        }
+        if (target != null) {
+            return linkedMapOf("type" to "session", "target" to target)
         }
         return null
     }
@@ -235,6 +248,7 @@ class FlutterMainActivity : FlutterActivity() {
         const val SCAN_REQUEST = 0x5151
         const val NOTIFICATION_REQUEST = 0x5152
         const val PICK_REQUEST = 0x5153
+        const val EXTRA_TARGET = "target"
         const val MAX_ATTACHMENT_BYTES = 40 * 1024 * 1024
         const val BRIDGE_CHANNEL = "dev.dsh.mobile/bridge"
         const val SPLASH_RETRIES = 10

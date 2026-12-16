@@ -5,6 +5,7 @@ import dev.dsh.mobile.core.model.ApiErrorEnvelope
 import dev.dsh.mobile.core.model.AttachmentRequest
 import dev.dsh.mobile.core.model.AttachmentResponse
 import dev.dsh.mobile.core.model.Capabilities
+import dev.dsh.mobile.core.model.ConnectionInfoResponse
 import dev.dsh.mobile.core.model.Credentials
 import dev.dsh.mobile.core.model.DevicesResponse
 import dev.dsh.mobile.core.model.DeviceResponse
@@ -120,6 +121,27 @@ class DshApi(
     suspend fun capabilities(baseUrl: String): Capabilities =
         getJson(baseUrl, "/api/mobile/v2/capabilities", Capabilities.serializer())
 
+    /** Re-authenticate and fetch fresh server time without side effects. */
+    suspend fun rehandshake(
+        credentials: Credentials,
+        baseUrl: String = credentials.baseUrl,
+    ): ConnectionInfoResponse {
+        val body = authed(credentials, "POST", "/api/mobile/v2/connection/rehandshake", baseUrl = baseUrl)
+        return json.decodeFromString(ConnectionInfoResponse.serializer(), body)
+    }
+
+    /**
+     * Lightweight authenticated probe. It proves the current credential, signature
+     * clock and E2EE envelope all work, not just that the port is open.
+     */
+    suspend fun connection(
+        credentials: Credentials,
+        baseUrl: String = credentials.baseUrl,
+    ): ConnectionInfoResponse {
+        val body = authed(credentials, "GET", "/api/mobile/v2/connection", baseUrl = baseUrl)
+        return json.decodeFromString(ConnectionInfoResponse.serializer(), body)
+    }
+
     // ── pairing ──────────────────────────────────────────────────────────
 
     /**
@@ -171,9 +193,13 @@ class DshApi(
 
     // ── sessions ─────────────────────────────────────────────────────────
 
-    suspend fun sessions(credentials: Credentials, archived: Boolean = false): SessionsResponse {
+    suspend fun sessions(
+        credentials: Credentials,
+        archived: Boolean = false,
+        baseUrl: String = credentials.baseUrl,
+    ): SessionsResponse {
         val target = if (archived) "/api/mobile/v2/sessions?archived=true" else "/api/mobile/v2/sessions"
-        val body = authed(credentials, "GET", target)
+        val body = authed(credentials, "GET", target, baseUrl = baseUrl)
         return json.decodeFromString(SessionsResponse.serializer(), body)
     }
 
@@ -202,12 +228,19 @@ class DshApi(
         cwd: String? = null,
         workspaceId: String? = null,
         agentPreset: String? = null,
+        idempotencyKey: String? = null,
     ): CreateSessionResponse {
         val payload = json.encodeToString(
             CreateSessionRequest.serializer(),
             CreateSessionRequest(cwd = cwd, workspaceId = workspaceId, agentPreset = agentPreset),
         )
-        val body = authed(credentials, "POST", "/api/mobile/v2/sessions", payload)
+        val body = authed(
+            credentials,
+            "POST",
+            "/api/mobile/v2/sessions",
+            payload,
+            extraHeaders = idempotencyHeaders(idempotencyKey),
+        )
         return json.decodeFromString(CreateSessionResponse.serializer(), body)
     }
 
@@ -220,6 +253,7 @@ class DshApi(
         credentials: Credentials,
         sessionId: String,
         agentPreset: String,
+        idempotencyKey: String? = null,
     ): SessionModeResponse {
         val payload = json.encodeToString(
             SessionModeRequest.serializer(),
@@ -230,6 +264,7 @@ class DshApi(
             "POST",
             "/api/mobile/v2/sessions/${encodePath(sessionId)}/mode",
             payload,
+            extraHeaders = idempotencyHeaders(idempotencyKey),
         )
         return json.decodeFromString(SessionModeResponse.serializer(), body)
     }
@@ -341,16 +376,19 @@ class DshApi(
         credentials: Credentials,
         id: String,
         enabled: Boolean,
+        expectedRevision: String? = null,
+        idempotencyKey: String? = null,
     ): PluginToggleResponse {
         val payload = json.encodeToString(
             PluginToggleRequest.serializer(),
-            PluginToggleRequest(enabled = enabled),
+            PluginToggleRequest(enabled = enabled, expectedRevision = expectedRevision),
         )
         val body = authed(
             credentials,
             "POST",
             "/api/mobile/v2/plugins/${encodePath(id)}/enabled",
             payload,
+            extraHeaders = idempotencyHeaders(idempotencyKey),
         )
         return json.decodeFromString(PluginToggleResponse.serializer(), body)
     }
@@ -359,16 +397,19 @@ class DshApi(
         credentials: Credentials,
         groupId: String,
         enabled: Boolean,
+        expectedRevision: String? = null,
+        idempotencyKey: String? = null,
     ): PluginToggleResponse {
         val payload = json.encodeToString(
             PluginToggleRequest.serializer(),
-            PluginToggleRequest(enabled = enabled),
+            PluginToggleRequest(enabled = enabled, expectedRevision = expectedRevision),
         )
         val body = authed(
             credentials,
             "POST",
             "/api/mobile/v2/plugins/bundles/${encodePath(groupId)}/enabled",
             payload,
+            extraHeaders = idempotencyHeaders(idempotencyKey),
         )
         return json.decodeFromString(PluginToggleResponse.serializer(), body)
     }
@@ -764,8 +805,10 @@ class DshApi(
         target: String,
         plainBody: String? = null,
         httpClient: OkHttpClient = client,
+        baseUrl: String = credentials.baseUrl,
+        extraHeaders: List<Pair<String, String>> = emptyList(),
     ): String = withContext(Dispatchers.IO) {
-        val url = url(credentials.baseUrl, target)
+        val url = url(baseUrl, target)
         val keys = E2ee.deriveSessionKeys(E2ee.unb64url(credentials.deviceKey))
         val wire = plainBody?.let {
             val sealed = E2ee.seal(keys.up, it.toByteArray(Charsets.UTF_8), E2ee.upAad(method, url.encodedPath))
@@ -776,6 +819,7 @@ class DshApi(
         }
         val signed = sign(credentials, method, url, wire?.toByteArray(Charsets.UTF_8) ?: ByteArray(0), keys)
         val builder = Request.Builder().url(url).headers(signed.headers)
+        for ((name, value) in extraHeaders) builder.header(name, value)
         when (method) {
             "GET" -> builder.get()
             "DELETE" -> builder.delete()
@@ -795,6 +839,9 @@ class DshApi(
         val nonce: String,
         val headers: okhttp3.Headers,
     )
+
+    private fun idempotencyHeaders(key: String?): List<Pair<String, String>> =
+        if (key.isNullOrBlank()) emptyList() else listOf("Idempotency-Key" to key)
 
     private fun sign(
         credentials: Credentials,

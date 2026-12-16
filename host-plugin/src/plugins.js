@@ -15,7 +15,9 @@ import { readFileSync } from 'node:fs'
 import request from './vendor/e2ee-request.cjs'
 
 import { authenticate, reply } from './auth.js'
+import { appendPluginAudit } from './audit.js'
 import { sendError, sendJson } from './http.js'
+import { idempotent } from './idempotency.js'
 import { scopeAllows } from './store.js'
 
 const { readRawBody } = request
@@ -87,6 +89,32 @@ function localized(value) {
 function opaqueId(prefix, value) {
   const digest = createHash('sha256').update(value).digest('hex').slice(0, 12)
   return `${prefix}_${digest}`
+}
+
+/**
+ * Opaque revision of the projected inventory for optimistic plugin toggles.
+ * @param {{ items: object[], groups?: object[] }} body - projected inventory.
+ * @returns {string} stable short revision.
+ */
+function inventoryRevision(body) {
+  return createHash('sha256')
+    .update(JSON.stringify({ items: body.items ?? [], groups: body.groups ?? [] }))
+    .digest('hex')
+    .slice(0, 16)
+}
+
+/**
+ * Reject a toggle based on an inventory snapshot that has already changed.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {unknown} expectedRevision - optional client revision.
+ * @returns {Promise<void>} resolves when current or unchecked.
+ */
+async function assertExpectedRevision(ctx, expectedRevision) {
+  if (expectedRevision === undefined || expectedRevision === null || expectedRevision === '') return
+  const inventory = await readPlugins(ctx, { refresh: true })
+  if (inventory.revision !== expectedRevision) {
+    throw failure(409, 'stale-revision', '插件清单已变化，请刷新后重试', false)
+  }
 }
 
 /**
@@ -431,6 +459,7 @@ export async function readPlugins(ctx, options = {}) {
   }
 
   const body = { ok: true, unavailable: false, items, groups }
+  body.revision = inventoryRevision(body)
   caches.set(ctx, { at: Date.now(), body, bundles: bundleMap })
   return body
 }
@@ -441,13 +470,15 @@ export async function readPlugins(ctx, options = {}) {
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
  * @param {string} id - entry id from the inventory.
  * @param {boolean} enabled - desired state.
+ * @param {{ expectedRevision?: string, deviceId?: string }} [options] - concurrency/audit context.
  * @returns {Promise<{ ok: true, enabled: boolean }>} result.
  */
-export async function setPluginEnabled(ctx, id, enabled) {
+export async function setPluginEnabled(ctx, id, enabled, options = {}) {
   const manager = managerOf(ctx)
   if (manager === null || typeof manager.setPluginEnabled !== 'function') {
     throw failure(503, 'plugin-manager-unavailable', '宿主没有加载插件管理服务', false)
   }
+  await assertExpectedRevision(ctx, options.expectedRevision)
   const rows = await manager.listPlugins()
   const row = rows.find((item) => String(item.entryId) === id)
   if (row === undefined) throw failure(404, 'not-found', '插件不存在', false)
@@ -458,6 +489,13 @@ export async function setPluginEnabled(ctx, id, enabled) {
     throw failure(409, 'plugin-protected', '不能关闭手机连接所在的插件', false)
   }
   await manager.setPluginEnabled(row.entryId, enabled)
+  appendPluginAudit({
+    deviceId: options.deviceId,
+    action: 'plugin',
+    targetId: id,
+    enabled,
+    result: 'ok',
+  })
   caches.delete(ctx)
   titleCaches.delete(ctx)
   return { ok: true, enabled }
@@ -468,13 +506,15 @@ export async function setPluginEnabled(ctx, id, enabled) {
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
  * @param {string} id - opaque group id from the inventory.
  * @param {boolean} enabled - desired state.
+ * @param {{ expectedRevision?: string, deviceId?: string }} [options] - concurrency/audit context.
  * @returns {Promise<{ ok: true, enabled: boolean }>} result.
  */
-export async function setPluginBundleEnabled(ctx, id, enabled) {
+export async function setPluginBundleEnabled(ctx, id, enabled, options = {}) {
   const manager = managerOf(ctx)
   if (manager === null || typeof manager.setBundleEnabled !== 'function') {
     throw failure(503, 'plugin-manager-unavailable', '宿主没有加载插件管理服务', false)
   }
+  await assertExpectedRevision(ctx, options.expectedRevision)
   let cached = caches.get(ctx)
   if (cached === undefined) {
     await readPlugins(ctx, { refresh: true })
@@ -508,6 +548,13 @@ export async function setPluginBundleEnabled(ctx, id, enabled) {
   } catch {
     throw failure(503, 'host-error', '切换插件包失败', true)
   }
+  appendPluginAudit({
+    deviceId: options.deviceId,
+    action: 'bundle',
+    targetId: id,
+    enabled,
+    result: 'ok',
+  })
   caches.delete(ctx)
   titleCaches.delete(ctx)
   return { ok: true, enabled }
@@ -570,7 +617,11 @@ export function registerPluginRoutes(ctx, config) {
       }
       try {
         const body = await readPlugins(ctx, { refresh: url.searchParams.get('refresh') === '1' })
-        reply(req, res, auth, body, sendJson)
+        // Feature off keeps the old flat inventory without bundle groups or revision.
+        const projected = config.features.includes('pluginGroups')
+          ? body
+          : { ok: body.ok, unavailable: body.unavailable, items: body.items }
+        reply(req, res, auth, projected, sendJson)
       } catch (error) {
         const status = Number.isInteger(error?.status) ? error.status : 503
         sendError(
@@ -600,15 +651,30 @@ export function registerPluginRoutes(ctx, config) {
       sendError(res, 403, 'scope-denied', '需要管理员设备才能开关插件')
       return
     }
+    if (!config.features.includes('pluginGroups') && /^\/bundles\//.test(suffix)) {
+      sendError(res, 409, 'capability-disabled', '当前宿主未启用插件分组能力')
+      return
+    }
     if (typeof auth.body?.enabled !== 'boolean') {
       sendError(res, 400, 'invalid-argument', 'enabled 必须是布尔值')
       return
     }
+    if (auth.body?.expectedRevision !== undefined && typeof auth.body.expectedRevision !== 'string') {
+      sendError(res, 400, 'invalid-argument', 'expectedRevision 必须是字符串')
+      return
+    }
     try {
       const id = decodeURIComponent(match[1])
-      const body = bundleMatch !== null
-        ? await setPluginBundleEnabled(ctx, id, auth.body.enabled)
-        : await setPluginEnabled(ctx, id, auth.body.enabled)
+      const options = {
+        expectedRevision: auth.body?.expectedRevision,
+        deviceId: auth.device.deviceId,
+      }
+      const body = await idempotent(
+        { req, deviceId: auth.device.deviceId, method: 'POST', path: url.pathname, body: auth.body },
+        () => bundleMatch !== null
+          ? setPluginBundleEnabled(ctx, id, auth.body.enabled, options)
+          : setPluginEnabled(ctx, id, auth.body.enabled, options),
+      )
       reply(req, res, auth, body, sendJson)
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 503

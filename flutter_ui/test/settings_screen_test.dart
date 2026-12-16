@@ -159,6 +159,8 @@ void main() {
     await tester.tap(find.text('连接与线路'));
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(find.text('http://100.64.0.5:3090'), 200);
+    await tester.pumpAndSettle();
     expect(find.text('当前 · 可达 · 12ms'), findsOneWidget);
     expect(find.text('不可达 · 连不上'), findsOneWidget);
 
@@ -172,6 +174,45 @@ void main() {
     await tester.pump();
 
     expect(probed?.method, 'probeTransports');
+  });
+
+  testWidgets('connection card explains why the route is offline', (
+    tester,
+  ) async {
+    final state = DshAppState.fromMap({
+      'revision': 1,
+      'credentials': {
+        'baseUrl': 'http://127.0.0.1:3090',
+        'instanceId': 'dev4001',
+        'deviceId': 'd1',
+      },
+      'myScope': 'operator',
+      'connection': {
+        'mode': 'offline',
+        'label': '未连接',
+        'signal': 0,
+        'connected': false,
+      },
+      'transports': [
+        {
+          'url': 'http://127.0.0.1:3090',
+          'current': true,
+          'reachable': false,
+          'error': '设备已被撤销，请重新配对',
+        },
+      ],
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDshTheme(),
+        home: SettingsScreen(bridge: DshBridge(), state: state),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('未连接 · 设备已被撤销，请重新配对'), findsOneWidget);
   });
 
   testWidgets('add transport dialog submits the typed URL', (tester) async {
@@ -268,14 +309,14 @@ void main() {
     });
     // The event travels through the platform message queue.
     await tester.pumpAndSettle();
-
+    await tester.scrollUntilVisible(find.text('当前 · 可达 · 7ms'), 200);
     expect(find.text('当前 · 可达 · 7ms'), findsOneWidget);
   });
 
-  testWidgets('auto transport switch forwards the new value', (tester) async {
+  testWidgets('smart connection switch forwards the new value', (tester) async {
     MethodCall? seen;
     messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'setAutoTransport') seen = call;
+      if (call.method == 'setSmartConnection') seen = call;
       return {'ok': true};
     });
 
@@ -308,7 +349,7 @@ void main() {
     await tester.tap(autoSwitch);
     await tester.pump();
 
-    expect(seen?.method, 'setAutoTransport');
+    expect(seen?.method, 'setSmartConnection');
     expect(seen?.arguments['enabled'], false);
   });
 
@@ -345,6 +386,11 @@ void main() {
     await tester.tap(find.text('连接与线路'));
     await tester.pumpAndSettle();
 
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byIcon(Icons.arrow_downward).first);
+    await tester.pumpAndSettle();
     // The first fallback can move down; the second can move up.
     await tester.tap(find.byIcon(Icons.arrow_downward).first);
     await tester.pump();
@@ -415,9 +461,15 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('连接与线路'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('高级诊断'), 200);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('高级诊断'));
+    await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(find.text('重测通道'), 120);
+    await tester.pumpAndSettle();
     expect(find.text('已连接 · dsh · 9ms'), findsOneWidget);
-    await tester.tap(find.text('重测'));
+    await tester.tap(find.text('重测通道'));
     await tester.pump();
 
     expect(probed?.method, 'probeP2p');
@@ -450,6 +502,10 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('连接与线路'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('高级诊断'), 200);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('高级诊断'));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('测试隧道'), 200);
     await tester.pumpAndSettle();
 
@@ -459,10 +515,12 @@ void main() {
 
     expect(tunneled?.method, 'testP2pTunnel');
   });
-  testWidgets('p2p line toggle forwards the new value', (tester) async {
+  testWidgets('smart connection status and diagnostics render', (tester) async {
     MethodCall? toggled;
+    MethodCall? rehandshook;
     messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'setP2pTunnel') toggled = call;
+      if (call.method == 'setSmartConnection') toggled = call;
+      if (call.method == 'rehandshake') rehandshook = call;
       return {'ok': true};
     });
 
@@ -472,9 +530,30 @@ void main() {
         'baseUrl': 'http://127.0.0.1:3091',
         'instanceId': 'dev4001',
         'deviceId': 'd1',
+        'autoTransport': false,
         'tunnelEnabled': false,
       },
-      'p2pLine': {'active': true, 'localUrl': 'http://127.0.0.1:40000'},
+      'features': ['connectionSummary', 'rehandshake'],
+      'p2pSupported': true,
+      'connection': {
+        'mode': 'p2p',
+        'label': 'P2P 直连',
+        'signal': 4,
+        'latencyMs': 22,
+        'connected': true,
+        'phase': 'connected',
+        'peerState': 'valid',
+        'cursorState': 'fresh',
+        'channel': 'p2p',
+        'linkState': 'up',
+        'streamState': 'live',
+        'pendingApprovals': 2,
+        'pendingReplayed': true,
+        'rehandshakeCount': 1,
+        'retryTierMs': 2000,
+        'contract': '2026-12-01',
+        'generation': 'gen_1',
+      },
     });
 
     await tester.pumpWidget(
@@ -487,12 +566,27 @@ void main() {
     await tester.tap(find.text('连接与线路'));
     await tester.pumpAndSettle();
 
-    expect(find.text('P2P 线路已启用 · http://127.0.0.1:40000'), findsOneWidget);
-    await tester.tap(find.byType(Switch).first);
+    expect(find.text('智能连接'), findsOneWidget);
+    expect(find.text('稳定性诊断'), findsOneWidget);
+    expect(find.text('基线代次'), findsOneWidget);
+    expect(find.text('gen_1'), findsOneWidget);
+    expect(find.text('2 · 已回放'), findsOneWidget);
+
+    final smartSwitch = find.byType(Switch).first;
+    await tester.ensureVisible(smartSwitch);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(smartSwitch).value, isFalse);
+    await tester.tap(smartSwitch);
     await tester.pump();
 
-    expect(toggled?.method, 'setP2pTunnel');
+    expect(toggled?.method, 'setSmartConnection');
     expect(toggled?.arguments['enabled'], true);
+
+    await tester.scrollUntilVisible(find.text('重新握手'), 200);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重新握手'));
+    await tester.pump();
+    expect(rehandshook?.method, 'rehandshake');
   });
 
   testWidgets('about shows the host version and bundled license', (
@@ -544,12 +638,17 @@ void main() {
         'deviceId': 'd1',
       },
       'myScope': 'admin',
+      'features': ['connectionSummary', 'rehandshake'],
       'connection': {
         'mode': 'p2p',
         'label': 'P2P 直连',
         'signal': 4,
         'latencyMs': 22,
         'connected': true,
+        'phase': 'connected',
+        'peerState': 'valid',
+        'linkState': 'up',
+        'streamState': 'live',
       },
       'transports': [
         {
@@ -584,8 +683,12 @@ void main() {
     await tester.tap(find.text('连接与线路'));
     await tester.pumpAndSettle();
     expect(find.text('当前连接'), findsOneWidget);
-    expect(find.text('P2P 线路（WebRTC）'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('自动选路'), 200);
-    expect(find.text('自动选路'), findsOneWidget);
+    expect(find.text('智能连接'), findsOneWidget);
+    expect(find.text('稳定性诊断'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('高级诊断'), 200);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('高级诊断'));
+    await tester.pumpAndSettle();
+    expect(find.text('测试隧道'), findsOneWidget);
   });
 }

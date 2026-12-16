@@ -24,6 +24,15 @@ data class Health(
     val time: Long = 0,
 )
 
+/** Authenticated liveness probe: confirms the device credential and E2EE envelope still work. */
+@Serializable
+data class ConnectionInfoResponse(
+    val ok: Boolean = true,
+    val serverTime: Long = 0,
+    val scope: String = "",
+    val contract: String? = null,
+)
+
 @Serializable
 data class Capabilities(
     val proto: Int = 2,
@@ -785,10 +794,15 @@ data class PluginsResponse(
     val items: List<PluginInfo> = emptyList(),
     val groups: List<PluginGroupInfo> = emptyList(),
     val unavailable: Boolean = false,
+    /** Opaque inventory revision for optimistic toggle requests. */
+    val revision: String = "",
 )
 
 @Serializable
-data class PluginToggleRequest(val enabled: Boolean)
+data class PluginToggleRequest(
+    val enabled: Boolean,
+    val expectedRevision: String? = null,
+)
 
 @Serializable
 data class PluginToggleResponse(val ok: Boolean = true, val enabled: Boolean = false)

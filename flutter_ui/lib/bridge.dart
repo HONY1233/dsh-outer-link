@@ -406,6 +406,11 @@ class DshBridge {
   Future<void> setP2pTunnel(bool enabled) =>
       _invoke('setP2pTunnel', {'enabled': enabled});
 
+  Future<void> setSmartConnection(bool enabled) =>
+      _invoke('setSmartConnection', {'enabled': enabled});
+
+  Future<void> rehandshake() => _invoke('rehandshake');
+
   /// Keep the embedded tsnet node running; tailnet origins then use its SOCKS5.
   Future<void> setTailnetEnabled(bool enabled) =>
       _invoke('setTailnetEnabled', {'enabled': enabled});

@@ -198,4 +198,123 @@ void main() {
     expect(child(mode: 'continuable').readOnlySubagent, isFalse);
     expect(child().readOnlySubagent, isFalse);
   });
+
+  _connectionSummaryTests();
+}
+
+
+void _connectionSummaryTests() {
+  test('missing phase degrades conservatively to offline', () {
+    final summary = DshConnectionSummary.fromMap({
+      'mode': 'p2p',
+      'label': 'P2P 直连',
+      'signal': 4,
+      'latencyMs': 22,
+      'connected': true,
+    });
+    expect(summary.phase, 'offline');
+    expect(summary.connected, isFalse);
+    expect(summary.mode, 'offline');
+    expect(summary.label, '未连接');
+    expect(summary.signal, 0);
+    expect(summary.latencyMs, isNull);
+    expect(summary.reason, 'state-incomplete');
+  });
+
+  test('connection summary clamps values and validates enums', () {
+    final summary = DshConnectionSummary.fromMap({
+      'mode': 'p2p',
+      'label': 'P2P 直连',
+      'signal': 99,
+      'latencyMs': -5,
+      'connected': true,
+      'phase': 'connected',
+      'peerState': 'bogus',
+      'cursorState': 'stale',
+      'linkState': 'degraded',
+      'streamState': 'reopening',
+      'pendingApprovals': -3,
+      'rehandshakeCount': -1,
+      'retryTierMs': 1234,
+      'generation': 'abc123',
+      'contract': 42,
+    });
+    expect(summary.connected, isTrue);
+    expect(summary.signal, 4);
+    expect(summary.latencyMs, isNull);
+    expect(summary.peerState, 'none');
+    expect(summary.cursorState, 'stale');
+    expect(summary.linkState, 'degraded');
+    expect(summary.streamState, 'reopening');
+    expect(summary.pendingApprovals, 0);
+    expect(summary.rehandshakeCount, 0);
+    expect(summary.retryTierMs, isNull);
+    expect(summary.generation, 'abc123');
+    expect(summary.contract, '');
+  });
+
+  test('non-connected phase forces zero signal and offline mode', () {
+    final summary = DshConnectionSummary.fromMap({
+      'mode': 'p2p',
+      'label': 'P2P 直连',
+      'signal': 4,
+      'latencyMs': 22,
+      'connected': true,
+      'phase': 'recovering',
+      'peerState': 'valid',
+      'retryTierMs': 4000,
+    });
+    expect(summary.connected, isFalse);
+    expect(summary.phase, 'recovering');
+    expect(summary.mode, 'offline');
+    expect(summary.signal, 0);
+    expect(summary.latencyMs, isNull);
+    expect(summary.retryTierMs, 4000);
+  });
+
+  test('connection line parses conservatively', () {
+    final line = DshConnectionLine.fromMap({
+      'sentence': 'P2P 直连 · 32ms',
+      'word': '可操作',
+      'action': '探测线路',
+      'signal': 9,
+      'stale': false,
+    });
+    expect(line.sentence, 'P2P 直连 · 32ms');
+    expect(line.word, '可操作');
+    expect(line.action, '探测线路');
+    expect(line.signal, 4);
+    expect(line.stale, isFalse);
+
+    final bad = DshConnectionLine.fromMap({
+      'sentence': 3,
+      'word': 'x',
+      'action': 'hack',
+      'signal': 'strong',
+      'stale': 'no',
+    });
+    expect(bad.sentence, '未连接');
+    expect(bad.word, '需你处理');
+    expect(bad.action, '查看诊断');
+    expect(bad.signal, 0);
+    expect(bad.stale, isTrue);
+  });
+
+  test('malformed app state maps do not throw', () {
+    final state = DshAppState.fromMap({
+      'revision': 'bad',
+      'credentials': 'not-a-map',
+      'connection': 7,
+      'features': 'nope',
+      'p2p': [],
+      'tailnet': 'x',
+      'conversation': 3,
+    });
+    expect(state.revision, 0);
+    expect(state.credentials, isNull);
+    expect(state.connection.phase, 'offline');
+    expect(state.features, isEmpty);
+    expect(state.p2p.connected, isFalse);
+    expect(state.conversation, isNull);
+  });
 }
