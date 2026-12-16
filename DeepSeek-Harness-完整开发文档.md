@@ -1,7 +1,7 @@
 # DeepSeek Harness Android 完整开发文档
 
 > 面向维护、扩展、构建、测试与发布 DeepSeek Harness 移动端（Android）的开发者。
-> 当前版本：`0.5.2 (8)` · 文档日期：2026-12-16（0.5.2 为宿主身份持久化与稳定性工具 CI 补丁；0.5.0 连接与布局变更以总纲及两份 0.5.0 现行专项方案为准）
+> 当前版本：`0.5.3 (9)` · 文档日期：2026-12-16（0.5.3 为稳定性矩阵验收口径与工具夹具补丁；0.5.2 为宿主身份持久化与 CI 门禁；0.5.0 连接与布局变更以总纲及两份 0.5.0 现行专项方案为准）
 > 协议：v2（`/api/mobile/v2`） · 许可证：客户端 `AGPL-3.0-only`，第三方声明见 `THIRD_PARTY_NOTICES.md`，目录级授权见 `LICENSING.md`。
 
 本文是项目的维护手册；项目总入口为 [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md)。APK 发布细节、界面设计、协议字段和专项方案分别有独立文档（见末尾索引）；与总纲冲突时以总纲为准并同步修正。
@@ -20,12 +20,12 @@ DeepSeek Harness 移动端由三部分组成：
 
 它不是 WebView 套壳：除了宿主显式配置 `webUi.url` 后出现的实验 Web 面板，日常界面全部由 Flutter 原生绘制；业务数据在应用层加密后再经 TLS/隧道传输。
 
-### 1.2 当前状态（0.5.2）
+### 1.2 当前状态（0.5.3）
 
 | 项 | 值 |
 |---|---|
 | applicationId | `dev.dsh.mobile` |
-| versionName / versionCode | `0.5.2` / `8` |
+| versionName / versionCode | `0.5.3` / `9` |
 | minSdk / targetSdk / compileSdk | `26` / `36` / `36` |
 | NDK | `28.2.13676358`（固定，避免 release Flutter 引擎符号未剥离） |
 | Flutter | `3.50.3` stable |
@@ -37,8 +37,9 @@ DeepSeek Harness 移动端由三部分组成：
 | 宿主插件测试基线 | 145 个测试 |
 | 契约夹具 | `contract/fixtures/*`，由 `contract/validate.py` 校验 |
 
-当前能力（0.5.2 补丁与 0.4.0/0.5.0 增量）：
+当前能力（0.5.3 补丁与 0.4.0/0.5.0 增量）：
 
+- **稳定性矩阵口径（0.5.3）**：`tools/stability_matrix.sh` 的流式 `gap` 场景要求重连后游标到达 `fresh` 且观测到 baseline，补齐重复计数与命令失败原因；`wifi`/`sleep` 必须有显式 `--wifi-cmd`/`--sleep-cmd` 并观察到恢复才可通过，不再把手机侧 adb 飞行模式误当作宿主侧探针的中断；`tools/stability_probe.mjs watch` 原始输出 `firstRetryMs` 置空，仅用 `recoveryMs`；新增 `tools/test_stability_matrix.sh` 离线夹具。
 - **宿主身份与工具门禁（0.5.2）**：未配置 `instanceId` 时首次生成 8 位实例号并原子持久化到 `$DSH_HOME/storages/dsh-mobile-gateway/instance.json`（0600），重启复用且显式配置优先；`tools/pair.mjs new` 省略 `--instance` 时读取该文件；CI `host` job 增加稳定性探针/矩阵语法与无凭据 `skipped` 路径检查。
 - **连接稳定性（0.5.0）**：固定底部 `ConnectionDock`/上拉 `DockSheet` 以 Kotlin 派生 `ConnectionLine` 为唯一真相面；状态机 `phase`（`offline/connecting/connected/recovering`）与 `peerState`（`valid/expiring/revoked/none`）、单调时钟退避、baseline 首帧 15s 超时、SSE 心跳 15s/看门狗 35s、`POST /connection/rehandshake` 30s 节流；`Idempotency-Key` 去重、插件 `expectedRevision`/`stale-revision` 乐观锁与 `audit.jsonl` 脱敏审计；能力位未启用返回 `409 capability-disabled`。
 - **会话模式**：宿主 `/agent-presets` 与 `/sessions/{id}/mode`；空白首页选择模式并随 `createSession(agentPreset)` 提交；未开始的会话可在输入区切换，开始后锁定只读；非管理员仅查看；旧宿主无该服务时隐藏选择器。
@@ -726,6 +727,9 @@ python3 contract/validate.py
 # 宿主插件（Node 内置 test runner）
 cd host-plugin && npm ci && npm test      # 145 tests
 
+# 稳定性工具离线夹具
+bash tools/test_stability_matrix.sh
+
 # Flutter
 cd flutter_ui
 flutter analyze                            # 0 issues
@@ -768,7 +772,7 @@ DSH_PAIR_URI="$URI" ./gradlew :core:net:testDebugUnitTest \
 | job | 内容 |
 |---|---|
 | `contract` | Python 3.12 + `jsonschema`，运行 `python3 contract/validate.py` |
-| `host` | Node 24，`npm ci && npm test`（`working-directory: host-plugin`）；检查 `tools/stability_probe.mjs` / `tools/stability_matrix.sh` 语法，并运行无凭据矩阵断言四场景均为 `skipped`/非 `pass` |
+| `host` | Node 24，`npm ci && npm test`（`working-directory: host-plugin`）；检查 `tools/stability_probe.mjs` / `tools/stability_matrix.sh` 语法，并运行 `tools/test_stability_matrix.sh`（无凭据跳过、严格通过、失败原因与显式命令门槛夹具） |
 | `flutter` | Flutter 3.50.3，`flutter pub get`、`flutter analyze`、`flutter test` |
 | `android` | Temurin 21；使用 runner 预装 SDK，显式安装 platform 35/36、build-tools 36.0.0、platform-tools、NDK `28.2.13676358`、CMake `3.22.1`；`flutter pub get && flutter build apk --config-only` 生成 `flutter_ui/.android`；运行 `:core:model`、`:core:net`、`:core:design`、`:app` 单测与 `:app:lintDebug`，失败时上传测试报告 artifact |
 

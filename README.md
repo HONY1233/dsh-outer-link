@@ -4,7 +4,7 @@ DeepSeek Harness 的 Android 客户端与宿主插件。**Flutter 是唯一用�
 
 | 项 | 值 |
 |---|---|
-| 应用 | `dev.dsh.mobile`，`0.5.2 (8)`，minSdk 26 / targetSdk 36 |
+| 应用 | `dev.dsh.mobile`，`0.5.3 (9)`，minSdk 26 / targetSdk 36 |
 | 协议 | v2（`/api/mobile/v2`），契约与夹具在 [`contract/`](contract/) |
 | 前端 | Flutter 3.50.3（add-to-app，Android only） |
 | 基线 | Flutter 206 个测试 / 12 张 golden；宿主插件 145 个测试；契约夹具通过；Kotlin JVM 测试 + lint 通过 |
@@ -142,7 +142,8 @@ cd contract && python3 validate.py
 
 # 稳定性探针（需已配对设备凭据，默认 /tmp/dsh-mobile-pair.json；不打印凭据）
 node tools/stability_probe.mjs check
-tools/stability_matrix.sh --out /tmp/dsh-stability   # 四场景编排；缺设备/命令写 skipped
+tools/stability_matrix.sh --out /tmp/dsh-stability   # 四场景；wifi/sleep 需 --wifi-cmd/--sleep-cmd，否则 skipped
+bash tools/test_stability_matrix.sh                  # 离线伪探针夹具：跳过/通过/失败口径回归
 
 # Kotlin JVM 测试 + lint
 cd android

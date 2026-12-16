@@ -38,20 +38,11 @@ jobs:
         working-directory: host-plugin
       - run: npm test
         working-directory: host-plugin
-      - name: Stability tool syntax and no-credential skip path
+      - name: Stability tool syntax and matrix fixture tests
         run: |
           node --check tools/stability_probe.mjs
           bash -n tools/stability_matrix.sh
-          rm -rf /tmp/dsh-stability-ci
-          tools/stability_matrix.sh --creds /tmp/does-not-exist.json --out /tmp/dsh-stability-ci
-          python3 - <<'PY'
-          import json
-          summary = json.load(open('/tmp/dsh-stability-ci/summary.json', encoding='utf-8'))
-          assert summary['passed'] == 0 and summary['failed'] == 0 and summary['skipped'] == 4, summary
-          for case in summary['cases']:
-              assert case['skipped'] is True and case['pass'] is False and case['reason'], case
-          print('stability tools ok')
-          PY
+          bash tools/test_stability_matrix.sh
 
   flutter:
     name: Flutter analyze and test

@@ -18,7 +18,7 @@ DeepSeek Harness APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 项 | 值 |
 |---|---|
 | applicationId | `dev.dsh.mobile` |
-| versionName / versionCode | `0.5.2` / `8` |
+| versionName / versionCode | `0.5.3` / `9` |
 | minSdk / targetSdk / compileSdk | 26 / 36 / 36 |
 | NDK | `28.2.13676358`（固定，见 §5） |
 | Flutter | 3.50.3 stable |
@@ -27,7 +27,7 @@ DeepSeek Harness APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 发布 ABI | `arm64-v8a` |
 | Debug 默认 ABI | `x86_64`（模拟器）；真机用 `-PdshDebugAbi=arm64-v8a` |
 
-当前工作区实测体积：Debug 约 125 MB（x86_64）；Release 0.5.2 为 64,845,038 B（约 61.8 MB，arm64，本地构建已核验），0.5.0 为 64,845,038 B（已发布），0.4.0 为 64,861,422 B，0.3.1 为 64,845,038 B。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
+当前工作区实测体积：Debug 约 125 MB（x86_64）；Release 0.5.3 为 64,845,038 B（约 61.8 MB，arm64，本地构建已核验），0.5.2 为 64,845,038 B（本地构建已核验），0.5.0 为 64,845,038 B（已发布），0.4.0 为 64,861,422 B，0.3.1 为 64,845,038 B。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
 
 ## 2. APK 分层
 
@@ -352,6 +352,16 @@ npm test
 - [ ] 后台通知、审批动作、会话恢复符合改动范围
 - [ ] 未验证项在发布记录中明确列出，不写成“已通过”
 
+### 0.5.3 验收记录（2026-12-16）
+
+| 项 | 结果 |
+|---|---|
+| 构建门禁 | ✅ `contract/validate.py` 通过；宿主 145/145；`flutter analyze` 0 issue / 206 测试（12 golden）通过；Android `:core:model:testDebugUnitTest`、`:core:net:testDebugUnitTest`、`:core:design:testDebugUnitTest`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过；`tools/test_stability_matrix.sh` 离线夹具通过 |
+| 0.5.3 补丁 | ✅ 矩阵 `gap` 要求重连后游标 `fresh`、重复计数 0、观测到 baseline；`wifi`/`sleep` 需显式 `--wifi-cmd`/`--sleep-cmd` 并观测到恢复，移除误导性的手机 adb 飞行模式自动分支；命令失败带原因；`watch` 原始 `firstRetryMs` 置空；CI `host` job 改跑离线夹具；协议、UI、E2EE/Keystore 边界无改动 |
+| 包体与签名 | ✅ 64,845,038 B，`0.5.3 (9)`，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `0054b38ae252065197a445edfad93656ee400bc1ebd50d9111cf8c0ed0f0014f`，`zipalign -c -P 16 4` 通过；构建时注入 `DSH_SOURCE_URL` |
+| GitHub Release 资产 | ⏳ 尚未创建 tag `v0.5.3` / 上传 `dsh-mobile-0.5.3-arm64-v8a.apk`（对外发布需用户明确确认） |
+| 未验证 | ⚠️ 未启动模拟器或真机做 0.5.3 手动验收；0.5.3 为稳定性矩阵/工具/CI 补丁，APK 仅版本递增，待按上文清单补覆盖安装与关键路径冒烟 |
+
 ### 0.5.2 验收记录（2026-12-16）
 
 | 项 | 结果 |
@@ -434,7 +444,7 @@ npm test
 - **P2P 未做 ICE restart/弱网矩阵**：网络切换会重建隧道，期间可能短暂回退直连。
 - **tsnet 不支持 MagicDNS**：只对 `100.64.0.0/10` 等地址走 SOCKS5。
 - **minSdk 26**：理论支持 Android 8+，当前主要在 Android 16 模拟器/真机验证；旧 WebView/厂商后台策略未覆盖。
-- **Release 历史尚短**：当前源码 `0.5.2 (8)`，发布记录必须自行维护，不能依赖应用商店。
+- **Release 历史尚短**：当前源码 `0.5.3 (9)`，发布记录必须自行维护，不能依赖应用商店。
 
 ## 11. 故障排查
 

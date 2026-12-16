@@ -2,7 +2,7 @@
 
 DeepSeek Harness 的 Android 客户端。Flutter 是唯一前端（`FlutterMainActivity` 为 launcher），协议层仍是 Kotlin。协议是 `contract/` 里的 v2：设备凭据 + 每请求签名 + AES-256-GCM 信封，SSE 每帧单独加密。
 
-> 当前源码版本 `0.5.2 (8)`，applicationId `dev.dsh.mobile`，minSdk 26 / targetSdk 36。APK 构建、签名、发布、安装与验收见 [`../DeepSeek-Harness-APK开发文档.md`](../DeepSeek-Harness-APK开发文档.md)；Flutter 结构见 [`../flutter_ui/README.md`](../flutter_ui/README.md)。
+> 当前源码版本 `0.5.3 (9)`，applicationId `dev.dsh.mobile`，minSdk 26 / targetSdk 36。APK 构建、签名、发布、安装与验收见 [`../DeepSeek-Harness-APK开发文档.md`](../DeepSeek-Harness-APK开发文档.md)；Flutter 结构见 [`../flutter_ui/README.md`](../flutter_ui/README.md)。
 >
 > Debug 与 Release 共用同一个 applicationId 但签名不同，不能互相覆盖安装；不要用卸载来切换，否则会丢 Android Keystore 中的配对凭据。
 

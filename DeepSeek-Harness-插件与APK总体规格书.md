@@ -2,7 +2,7 @@
 
 > **状态**：生效（v1.0 · 2026-12-16）；由《DeepSeek Harness 插件与 APK 总体规格书》整理而来，已按三项拍板结果本地化
 > **定位**：项目唯一总纲。架构、宿主插件、APK、契约、发布与验收口径以本文为准；专项方案与本文冲突时以本文为准，并回写专项文档或降为历史对照
-> **当前基线**：应用 `0.5.2 (8)`，协议 v2（`/api/mobile/v2`），宿主插件 `host-plugin/`（`dsh-mobile-gateway`）
+> **当前基线**：应用 `0.5.3 (9)`，协议 v2（`/api/mobile/v2`），宿主插件 `host-plugin/`（`dsh-mobile-gateway`）
 > **拍板记录**：① 保留独立 `host-plugin`，不迁移薄 fork；② 保留桌面配对/设备管理面板；③ 本文为新总纲
 > **关联**：[`README.md`](README.md)、[`contract/PROTOCOL.md`](contract/PROTOCOL.md)、[`DeepSeek-Harness-完整开发文档.md`](DeepSeek-Harness-完整开发文档.md)、[`DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md`](DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md)、[`DeepSeek-Harness-界面布局重构方案-v1.1.md`](DeepSeek-Harness-界面布局重构方案-v1.1.md)
 

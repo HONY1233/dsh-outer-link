@@ -307,7 +307,7 @@ function summarizeWatch(samples, startedAt, capabilities) {
     },
     firstFailureAtMs,
     recoveryMs,
-    firstRetryMs: recoveryMs,
+    firstRetryMs: null,
     phaseTrace,
     peerStateTrace,
     cursorStateTrace: [],

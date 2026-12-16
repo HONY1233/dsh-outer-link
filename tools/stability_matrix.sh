@@ -11,7 +11,8 @@
 #   --interval MS          Watch probe interval (default 500)
 #   --cases LIST           Comma list: wifi,gap,restart,sleep (default all)
 #   --stream-session ID    Session used for the gap scenario
-#   --adb-serial SERIAL    Android device for the Wi-Fi scenario
+#   --wifi-cmd CMD         Command that interrupts this probe client's network
+#                          (Wi-Fi/cellular switch); run on the client side
 #   --gap-cmd CMD          Command that interrupts the stream / creates backlog
 #   --restart-cmd CMD      Command that restarts the DSH host
 #   --sleep-cmd CMD        Optional sleep/hibernate simulation command
@@ -22,7 +23,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROBE="$ROOT/tools/stability_probe.mjs"
+PROBE="${DSH_PROBE:-$ROOT/tools/stability_probe.mjs}"
 CREDS="${DSH_CREDS:-/tmp/dsh-mobile-pair.json}"
 BASE=""
 OUT=""
@@ -30,7 +31,7 @@ DURATION=20
 INTERVAL=500
 CASES="wifi,gap,restart,sleep"
 STREAM_SESSION=""
-ADB_SERIAL=""
+WIFI_CMD=""
 GAP_CMD=""
 RESTART_CMD=""
 SLEEP_CMD=""
@@ -48,7 +49,7 @@ while [ $# -gt 0 ]; do
     --interval) INTERVAL="${2:-}"; shift 2 ;;
     --cases) CASES="${2:-}"; shift 2 ;;
     --stream-session) STREAM_SESSION="${2:-}"; shift 2 ;;
-    --adb-serial) ADB_SERIAL="${2:-}"; shift 2 ;;
+    --wifi-cmd) WIFI_CMD="${2:-}"; shift 2 ;;
     --gap-cmd) GAP_CMD="${2:-}"; shift 2 ;;
     --restart-cmd) RESTART_CMD="${2:-}"; shift 2 ;;
     --sleep-cmd) SLEEP_CMD="${2:-}"; shift 2 ;;
@@ -108,23 +109,38 @@ if raw_path and pathlib.Path(raw_path).exists():
         data["duplicateEvents"] = raw.get("duplicateEvents") or 0
         data["duplicateApprovals"] = raw.get("duplicateApprovals") or 0
         data["generation"] = raw.get("generation")
-        if raw.get("error"):
+        if raw.get("error") and not (pass_override == "false" and reason):
             data["reason"] = raw.get("error")
         if skipped != "1":
             if mode == "stream":
                 recovered = int(raw.get("connections") or 0) >= 2
+                trace = data["cursorStateTrace"]
+                fresh_after_reconnect = bool(trace) and isinstance(trace[-1], dict) and trace[-1].get("state") == "fresh"
+                has_baseline = raw.get("baselineMs") is not None
                 data["pass"] = bool(
                     raw.get("ok") is True
                     and int(data["duplicateEvents"] or 0) == 0
+                    and int(data["duplicateApprovals"] or 0) == 0
                     and recovered
+                    and fresh_after_reconnect
+                    and has_baseline
                 )
-                if raw.get("ok") is True and not recovered and not data.get("reason"):
-                    data["reason"] = "stream did not reconnect; outage not observed"
+                if raw.get("ok") is True and not data["pass"] and not data.get("reason"):
+                    if not recovered:
+                        data["reason"] = "stream did not reconnect; outage not observed"
+                    elif not fresh_after_reconnect:
+                        data["reason"] = "cursor did not reach fresh after reconnect"
+                    elif not has_baseline:
+                        data["reason"] = "baseline latency not observed"
             else:
                 recovered = raw.get("recoveryMs") is not None
-                data["pass"] = bool(raw.get("ok") is True and recovered)
-                if raw.get("ok") is True and not recovered and not data.get("reason"):
-                    data["reason"] = "host never became unavailable; restart/outage not observed"
+                has_baseline = raw.get("baselineMs") is not None
+                data["pass"] = bool(raw.get("ok") is True and recovered and has_baseline)
+                if raw.get("ok") is True and not data["pass"] and not data.get("reason"):
+                    if not recovered:
+                        data["reason"] = "host never became unavailable; restart/outage not observed"
+                    elif not has_baseline:
+                        data["reason"] = "baseline latency not observed"
 if pass_override == "true":
     data["pass"] = True
 elif pass_override == "false":
@@ -143,18 +159,6 @@ has_case() {
   esac
 }
 
-# Resolve an adb serial if possible; echoes empty when unavailable.
-resolve_adb() {
-  if ! command -v adb >/dev/null 2>&1; then return 0; fi
-  if [ -n "$ADB_SERIAL" ]; then
-    if adb -s "$ADB_SERIAL" get-state >/dev/null 2>&1; then
-      echo "$ADB_SERIAL"
-    fi
-    return 0
-  fi
-  adb devices 2>/dev/null | awk 'NR>1 && $2=="device" {print $1; exit}'
-}
-
 cleanup_bg() {
   if [ -n "${BG_PID:-}" ] && kill -0 "$BG_PID" 2>/dev/null; then
     kill "$BG_PID" 2>/dev/null || true
@@ -171,22 +175,25 @@ if [ ! -f "$CREDS" ]; then
     fi
   done
 else
-  # ① Wi-Fi <-> cellular: requires a real adb device.
+  # ① Wi-Fi <-> cellular / network switch: requires a command that interrupts
+  #    the probe client's own connectivity. Toggling a phone's airplane mode
+  #    from adb does not affect a host-side probe and is not treated as a pass.
   if has_case wifi; then
-    serial="$(resolve_adb)"
-    if [ -z "$serial" ]; then
-      build_case wifi "" 1 "no adb device available" false watch
+    if [ -z "$WIFI_CMD" ]; then
+      build_case wifi "" 1 "requires --wifi-cmd (client-side network switch; phone airplane mode does not affect a host-side probe)" false watch
     else
       RAW="$OUT/raw_wifi.json"
       node "$PROBE" watch "${PROBE_ARGS[@]}" --duration "$DURATION" --interval "$INTERVAL" --json >"$RAW" 2>"$OUT/wifi.err" &
       BG_PID=$!
       sleep 1
-      adb -s "$serial" shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || true
-      sleep 3
-      adb -s "$serial" shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || true
-      wait "$BG_PID" 2>/dev/null || true
-      BG_PID=""
-      build_case wifi "$RAW" 0 "" "" watch
+      if bash -lc "$WIFI_CMD" >"$OUT/wifi-cmd.log" 2>&1; then
+        wait "$BG_PID" 2>/dev/null || true
+        BG_PID=""
+        build_case wifi "$RAW" 0 "" "" watch
+      else
+        cleanup_bg
+        build_case wifi "$RAW" 0 "wifi command failed; see wifi-cmd.log" false watch
+      fi
     fi
   fi
 
@@ -199,10 +206,14 @@ else
       node "$PROBE" stream "${PROBE_ARGS[@]}" --session "$STREAM_SESSION" --duration "$DURATION" --reconnect --json >"$RAW" 2>"$OUT/gap.err" &
       BG_PID=$!
       sleep 2
-      bash -lc "$GAP_CMD" >/dev/null 2>&1 || true
-      wait "$BG_PID" 2>/dev/null || true
-      BG_PID=""
-      build_case gap "$RAW" 0 "" "" stream
+      if bash -lc "$GAP_CMD" >"$OUT/gap-cmd.log" 2>&1; then
+        wait "$BG_PID" 2>/dev/null || true
+        BG_PID=""
+        build_case gap "$RAW" 0 "" "" stream
+      else
+        cleanup_bg
+        build_case gap "$RAW" 0 "gap command failed; see gap-cmd.log" false stream
+      fi
     fi
   fi
 
@@ -236,10 +247,14 @@ else
       node "$PROBE" watch "${PROBE_ARGS[@]}" --duration "$DURATION" --interval "$INTERVAL" --json >"$RAW" 2>"$OUT/sleep.err" &
       BG_PID=$!
       sleep 1
-      bash -lc "$SLEEP_CMD" >"$OUT/sleep-cmd.log" 2>&1 || true
-      wait "$BG_PID" 2>/dev/null || true
-      BG_PID=""
-      build_case sleep "$RAW" 0 "" "" watch
+      if bash -lc "$SLEEP_CMD" >"$OUT/sleep-cmd.log" 2>&1; then
+        wait "$BG_PID" 2>/dev/null || true
+        BG_PID=""
+        build_case sleep "$RAW" 0 "" "" watch
+      else
+        cleanup_bg
+        build_case sleep "$RAW" 0 "sleep command failed; see sleep-cmd.log" false watch
+      fi
     fi
   fi
 fi
