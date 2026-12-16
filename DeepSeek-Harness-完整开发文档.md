@@ -851,6 +851,8 @@ unzip -l "$APK" | grep -E 'libgojni|libflutter|libapp.so|assets/legal'
 5. 创建 GitHub Release，上传资产命名 `dsh-mobile-<version>-arm64-v8a.apk`，核对 GitHub asset digest 与本地 SHA-256 一致；补充文档发布记录提交。
 6. 标签/资产需与代码提交对应；不要再把未验证项写成已通过。
 
+0.5.0 发布物参考：`dsh-mobile-0.5.0-arm64-v8a.apk`，大小 `64,845,038 B`，SHA-256 `e708f8dbf417894c142e5a6c626c49a2d3cc0dfc24af4d86fac4e2d68403ceb8`，签名证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`；tag `v0.5.0`，自动化门禁与 release 构建/下载校验通过，未做真机/模拟器手动验收。
+
 0.4.0 发布物参考：`dsh-mobile-0.4.0-arm64-v8a.apk`，大小 `64,861,422 B`，SHA-256 `bd2e1bcf08c457b0814cd33de01d4c44e2f357a762d624869b3b4a807c46ea95`，签名证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`；0.4.0 已完成自动化测试与构建，但未做真机/模拟器手动验收。
 
 ---

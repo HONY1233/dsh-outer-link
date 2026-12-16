@@ -27,7 +27,7 @@ DeepSeek Harness APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 发布 ABI | `arm64-v8a` |
 | Debug 默认 ABI | `x86_64`（模拟器）；真机用 `-PdshDebugAbi=arm64-v8a` |
 
-当前工作区实测体积：Debug 约 125 MB（x86_64）；Release 最近已发布 0.4.0 为 64,861,422 B（约 61.8 MB，arm64），0.3.1 为 64,845,038 B；0.5.0 待构建后回填。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
+当前工作区实测体积：Debug 约 125 MB（x86_64）；Release 0.5.0 为 64,845,038 B（约 61.8 MB，arm64，已发布），0.4.0 为 64,861,422 B，0.3.1 为 64,845,038 B。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
 
 ## 2. APK 分层
 
@@ -352,13 +352,15 @@ npm test
 - [ ] 后台通知、审批动作、会话恢复符合改动范围
 - [ ] 未验证项在发布记录中明确列出，不写成“已通过”
 
-### 0.5.0 开发门禁（2026-12-16，待发布）
+### 0.5.0 验收记录（2026-12-16）
 
 | 项 | 结果 |
 |---|---|
 | 构建门禁 | ✅ `contract/validate.py` 通过；宿主 144/144；`flutter analyze` 0 issue / 206 测试（12 golden）通过；Android `:core:model:testDebugUnitTest`、`:core:net:testDebugUnitTest`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过 |
 | 0.5.0 功能 | ✅ 连接四层/状态机、`ConnectionLine`、`ConnectionDock`/`DockSheet`、布局 v1.1（左右 overlay、纯导航壳、只读配置条、横滑交接）、插件状态分组、单页「设置」与「这台电脑」、重握手/幂等/乐观锁/审计/能力位、线路 `stable` 与 quick URL 排除 |
-| 未验证/待执行 | ⏳ 0.5.0 release APK 尚未构建；模拟器/真机手动验收未执行；GitHub Release 未创建 |
+| 包体与签名 | ✅ 64,845,038 B，`0.5.0 (7)`，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `e708f8dbf417894c142e5a6c626c49a2d3cc0dfc24af4d86fac4e2d68403ceb8`，`zipalign -c -P 16 4` 通过；构建时注入 `DSH_SOURCE_URL`（对应仓库 tag `v0.5.0`） |
+| GitHub Release 资产 | ✅ `dsh-mobile-0.5.0-arm64-v8a.apk` 已上传至 tag `v0.5.0`，大小 64,845,038 B；远端资产下载复核 SHA-256 与本地一致 |
+| 未验证 | ⚠️ 本会话未启动模拟器或真机做 0.5.0 手动验收；需按上文清单补一次覆盖安装与关键路径冒烟 |
 
 ### 0.4.0 验收记录（2026-12-15）
 
