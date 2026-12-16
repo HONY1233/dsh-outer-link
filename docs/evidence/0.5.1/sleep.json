@@ -1,0 +1,14 @@
+{
+  "case": "sleep",
+  "firstRetryMs": null,
+  "baselineMs": null,
+  "cursorStateTrace": [],
+  "phaseTrace": [],
+  "peerStateTrace": [],
+  "duplicateEvents": 0,
+  "duplicateApprovals": 0,
+  "generation": null,
+  "pass": false,
+  "skipped": true,
+  "reason": "manual-only: host sleep/hibernate is not automated"
+}

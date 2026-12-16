@@ -410,6 +410,7 @@ I6: 去重键优先级 官方事件 seq → rpcId → clientMessageId；无重�
 **工具**：
 - 公共 `/health` 可用 `curl` 检查存活；业务请求用 `tools/stability_probe.mjs`（Node 24，复用 `host-plugin` 的 E2EE 实现或共享测试向量/工具，通过设备凭据签名+加密，不依赖 bearer/`curl`）。
 - `tools/stability_matrix.sh` 负责编排/记录：adb 切 Wi-Fi/蜂窝/飞行模式（设备可用时）、宿主 kill/重启、运行长任务制造大量事件、输出 JSON 结果。无设备时对应场景标记 `skipped/unverified`，不得写成 pass。
+  - **已提供（0.5.1 迭代，2026-12-16）**：`node tools/stability_probe.mjs check|watch|stream …` 与 `tools/stability_matrix.sh --out <dir> …`；输出每场景 JSON 与 `summary.json`。本地 WSL `mobile-dev` 宿主证据见 `docs/evidence/0.5.1/`：`gap`（`connections=2`、`firstRetryMs=500`、`duplicateEvents=0`）与 `restart`（`recoveryMs≈4019`、`duplicateEvents=0`）通过；`wifi` 因无 adb 设备 skipped、`sleep` 为手工项 skipped。真实设备/公网弱网证据仍待按 §4.5 补录，未执行场景保持 `skipped: true, pass: false`。
 - 压测参数不写死 2100 帧：先读 `/capabilities`/`/health` 获取限制与能力；以实际触发 `resyncRequired` 或超过修复窗口为准。
 - HTTPS 使用系统信任证书/代理可信 CA；禁止 `curl -k` 或关闭 TLS 校验；开发回环 HTTP 场景标注仅限本地调试。
 

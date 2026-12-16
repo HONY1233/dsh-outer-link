@@ -1,0 +1,128 @@
+{
+  "case": "restart",
+  "firstRetryMs": null,
+  "baselineMs": 3,
+  "cursorStateTrace": [],
+  "phaseTrace": [
+    {
+      "atMs": 46,
+      "phase": "connected"
+    },
+    {
+      "atMs": 552,
+      "phase": "connected"
+    },
+    {
+      "atMs": 1053,
+      "phase": "offline",
+      "error": "fetch failed"
+    },
+    {
+      "atMs": 1555,
+      "phase": "offline",
+      "error": "fetch failed"
+    },
+    {
+      "atMs": 2056,
+      "phase": "offline",
+      "error": "fetch failed"
+    },
+    {
+      "atMs": 2557,
+      "phase": "offline",
+      "error": "fetch failed"
+    },
+    {
+      "atMs": 3058,
+      "phase": "offline",
+      "error": "fetch failed"
+    },
+    {
+      "atMs": 3560,
+      "phase": "offline",
+      "error": "fetch failed"
+    },
+    {
+      "atMs": 4062,
+      "phase": "offline",
+      "error": "fetch failed"
+    },
+    {
+      "atMs": 4563,
+      "phase": "offline",
+      "error": "fetch failed"
+    },
+    {
+      "atMs": 5072,
+      "phase": "connected"
+    },
+    {
+      "atMs": 5577,
+      "phase": "connected"
+    },
+    {
+      "atMs": 6082,
+      "phase": "connected"
+    },
+    {
+      "atMs": 6586,
+      "phase": "connected"
+    },
+    {
+      "atMs": 7091,
+      "phase": "connected"
+    },
+    {
+      "atMs": 7595,
+      "phase": "connected"
+    },
+    {
+      "atMs": 8099,
+      "phase": "connected"
+    },
+    {
+      "atMs": 8603,
+      "phase": "connected"
+    },
+    {
+      "atMs": 9108,
+      "phase": "connected"
+    },
+    {
+      "atMs": 9611,
+      "phase": "connected"
+    },
+    {
+      "atMs": 10115,
+      "phase": "connected"
+    },
+    {
+      "atMs": 10618,
+      "phase": "connected"
+    },
+    {
+      "atMs": 11122,
+      "phase": "connected"
+    },
+    {
+      "atMs": 11627,
+      "phase": "connected"
+    },
+    {
+      "atMs": 12004,
+      "phase": "connected"
+    }
+  ],
+  "peerStateTrace": [
+    {
+      "atMs": 46,
+      "peerState": "valid"
+    }
+  ],
+  "duplicateEvents": 0,
+  "duplicateApprovals": 0,
+  "generation": null,
+  "pass": true,
+  "skipped": false,
+  "recoveryMs": 4019
+}

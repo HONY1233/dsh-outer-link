@@ -1,0 +1,91 @@
+{
+  "case": "gap",
+  "firstRetryMs": 500,
+  "baselineMs": 1,
+  "cursorStateTrace": [
+    {
+      "atMs": 50,
+      "state": "fresh",
+      "seq": 3
+    },
+    {
+      "atMs": 9556,
+      "state": "buffered"
+    },
+    {
+      "atMs": 9557,
+      "state": "fresh",
+      "seq": 3
+    }
+  ],
+  "phaseTrace": [
+    {
+      "atMs": 0,
+      "phase": "connecting"
+    },
+    {
+      "atMs": 49,
+      "phase": "connected"
+    },
+    {
+      "atMs": 2028,
+      "phase": "recovering",
+      "reason": "eof"
+    },
+    {
+      "atMs": 2028,
+      "phase": "recovering",
+      "retryInMs": 500
+    },
+    {
+      "atMs": 2531,
+      "phase": "offline",
+      "reason": "fetch failed"
+    },
+    {
+      "atMs": 2531,
+      "phase": "recovering",
+      "retryInMs": 1000
+    },
+    {
+      "atMs": 3534,
+      "phase": "offline",
+      "reason": "fetch failed"
+    },
+    {
+      "atMs": 3534,
+      "phase": "recovering",
+      "retryInMs": 2000
+    },
+    {
+      "atMs": 5537,
+      "phase": "offline",
+      "reason": "fetch failed"
+    },
+    {
+      "atMs": 5537,
+      "phase": "recovering",
+      "retryInMs": 4000
+    },
+    {
+      "atMs": 9556,
+      "phase": "connected"
+    },
+    {
+      "atMs": 12001,
+      "phase": "offline"
+    }
+  ],
+  "peerStateTrace": [
+    {
+      "atMs": 2028,
+      "peerState": "valid"
+    }
+  ],
+  "duplicateEvents": 0,
+  "duplicateApprovals": 0,
+  "generation": "5ea4b5b1529fab01",
+  "pass": true,
+  "skipped": false,
+  "connections": 2
+}

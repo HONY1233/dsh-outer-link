@@ -140,6 +140,10 @@ cd host-plugin && npm test
 # 契约夹具
 cd contract && python3 validate.py
 
+# 稳定性探针（需已配对设备凭据，默认 /tmp/dsh-mobile-pair.json；不打印凭据）
+node tools/stability_probe.mjs check
+tools/stability_matrix.sh --out /tmp/dsh-stability   # 四场景编排；缺设备/命令写 skipped
+
 # Kotlin JVM 测试 + lint
 cd android
 ./gradlew :app:testDebugUnitTest :app:lintDebug -PskipDependencyChecks=true
