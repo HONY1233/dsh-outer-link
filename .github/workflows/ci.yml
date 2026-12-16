@@ -41,8 +41,11 @@ jobs:
       - name: Stability tool syntax and matrix fixture tests
         run: |
           node --check tools/stability_probe.mjs
+          node --check tools/panel.mjs
           bash -n tools/stability_matrix.sh
+          bash -n tools/verify-release.sh
           bash tools/test_stability_matrix.sh
+          node tools/test_panel_cli.mjs
 
   flutter:
     name: Flutter analyze and test

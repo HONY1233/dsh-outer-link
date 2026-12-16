@@ -1,7 +1,7 @@
 # DeepSeek Harness Android 完整开发文档
 
 > 面向维护、扩展、构建、测试与发布 DeepSeek Harness 移动端（Android）的开发者。
-> 当前版本：`0.5.3 (9)` · 文档日期：2026-12-16（0.5.3 为稳定性矩阵验收口径与工具夹具补丁；0.5.2 为宿主身份持久化与 CI 门禁；0.5.0 连接与布局变更以总纲及两份 0.5.0 现行专项方案为准）
+> 当前版本：`0.5.4 (10)` · 文档日期：2026-12-16（0.5.4 为发布自动核验与本地 CLI 面板启动，原 0.6 轨道并入 0.5.x；0.5.3 为稳定性矩阵口径与夹具；0.5.2 为宿主身份持久化与 CI 门禁；0.5.0 连接与布局变更以总纲及两份 0.5.0 现行专项方案为准）
 > 协议：v2（`/api/mobile/v2`） · 许可证：客户端 `AGPL-3.0-only`，第三方声明见 `THIRD_PARTY_NOTICES.md`，目录级授权见 `LICENSING.md`。
 
 本文是项目的维护手册；项目总入口为 [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md)。APK 发布细节、界面设计、协议字段和专项方案分别有独立文档（见末尾索引）；与总纲冲突时以总纲为准并同步修正。
@@ -20,12 +20,12 @@ DeepSeek Harness 移动端由三部分组成：
 
 它不是 WebView 套壳：除了宿主显式配置 `webUi.url` 后出现的实验 Web 面板，日常界面全部由 Flutter 原生绘制；业务数据在应用层加密后再经 TLS/隧道传输。
 
-### 1.2 当前状态（0.5.3）
+### 1.2 当前状态（0.5.4）
 
 | 项 | 值 |
 |---|---|
 | applicationId | `dev.dsh.mobile` |
-| versionName / versionCode | `0.5.3` / `9` |
+| versionName / versionCode | `0.5.4` / `10` |
 | minSdk / targetSdk / compileSdk | `26` / `36` / `36` |
 | NDK | `28.2.13676358`（固定，避免 release Flutter 引擎符号未剥离） |
 | Flutter | `3.50.3` stable |
@@ -37,8 +37,9 @@ DeepSeek Harness 移动端由三部分组成：
 | 宿主插件测试基线 | 145 个测试 |
 | 契约夹具 | `contract/fixtures/*`，由 `contract/validate.py` 校验 |
 
-当前能力（0.5.3 补丁与 0.4.0/0.5.0 增量）：
+当前能力（0.5.4 补丁与 0.4.0/0.5.0 增量）：
 
+- **发布核验与本地 CLI 面板（0.5.4）**：`tools/verify-release.sh` 自动核验 release APK 的包名/版本/标签/ABI、v2+v3 签名、zipalign、源码地址注入与 SHA-256；`tools/panel.mjs` 以本地 CLI 提供 `status/pair/devices/rename/scope/revoke`，只调用 `/api/mobile-gateway/panel/*` 并沿用本地来源守卫，不发送设备凭据。原 0.6 轨道已拆为 W1–W11 并入 `0.5.x`，P-01/P-02/P-03 正式立项（见立项书）。
 - **稳定性矩阵口径（0.5.3）**：`tools/stability_matrix.sh` 的流式 `gap` 场景要求重连后游标到达 `fresh` 且观测到 baseline，补齐重复计数与命令失败原因；`wifi`/`sleep` 必须有显式 `--wifi-cmd`/`--sleep-cmd` 并观察到恢复才可通过，不再把手机侧 adb 飞行模式误当作宿主侧探针的中断；`tools/stability_probe.mjs watch` 原始输出 `firstRetryMs` 置空，仅用 `recoveryMs`；新增 `tools/test_stability_matrix.sh` 离线夹具。
 - **宿主身份与工具门禁（0.5.2）**：未配置 `instanceId` 时首次生成 8 位实例号并原子持久化到 `$DSH_HOME/storages/dsh-mobile-gateway/instance.json`（0600），重启复用且显式配置优先；`tools/pair.mjs new` 省略 `--instance` 时读取该文件；CI `host` job 增加稳定性探针/矩阵语法与无凭据 `skipped` 路径检查。
 - **连接稳定性（0.5.0）**：固定底部 `ConnectionDock`/上拉 `DockSheet` 以 Kotlin 派生 `ConnectionLine` 为唯一真相面；状态机 `phase`（`offline/connecting/connected/recovering`）与 `peerState`（`valid/expiring/revoked/none`）、单调时钟退避、baseline 首帧 15s 超时、SSE 心跳 15s/看门狗 35s、`POST /connection/rehandshake` 30s 节流；`Idempotency-Key` 去重、插件 `expectedRevision`/`stale-revision` 乐观锁与 `audit.jsonl` 脱敏审计；能力位未启用返回 `409 capability-disabled`。
@@ -944,7 +945,8 @@ unzip -l "$APK" | grep -E 'libgojni|libflutter|libapp.so|assets/legal'
 |---|---|
 | `README.md` | 项目速览、快速开始、安全底线、目录与测试/发布命令 |
 | `DeepSeek-Harness-插件与APK总体规格书.md` | 项目唯一总纲（独立宿主、APK、协议、面板与发布口径） |
-| `DeepSeek-Harness-总纲落地计划书.md` | 总纲落地 WBS、里程碑、验收门禁与候选池 |
+| `DeepSeek-Harness-总纲落地计划书.md` | 总纲落地 WBS、里程碑、验收门禁与 0.5.x 队列 |
+| `DeepSeek-Harness-后续迭代立项书.md` | 原 0.6 轨道并入 0.5.x 与 P-01/P-02/P-03 正式立项 |
 | `DeepSeek-Harness-完整开发文档.md`（本文） | 维护手册：架构、模块、协议、扩展、测试、发布、安全与排障 |
 | `DeepSeek-Harness-APK开发文档.md` | APK 构建矩阵、签名、安装配对、发布验收清单与历次发布记录 |
 | `DeepSeek-Harness-界面布局重构方案-v1.1.md` | 0.5.0 界面布局唯一入口 |

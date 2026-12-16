@@ -1,10 +1,10 @@
 # DeepSeek Harness 插件与 APK 总体规格书
 
-> **状态**：生效（v1.0 · 2026-12-16）；由《DeepSeek Harness 插件与 APK 总体规格书》整理而来，已按三项拍板结果本地化
+> **状态**：生效（v1.02 · 2026-12-16）；由《DeepSeek Harness 插件与 APK 总体规格书》整理而来，已按三项拍板结果本地化，并按 2026-12-16 指示把原 0.6 事项并入 0.5.x、启用 P-01/P-02/P-03 立项
 > **定位**：项目唯一总纲。架构、宿主插件、APK、契约、发布与验收口径以本文为准；专项方案与本文冲突时以本文为准，并回写专项文档或降为历史对照
-> **当前基线**：应用 `0.5.3 (9)`，协议 v2（`/api/mobile/v2`），宿主插件 `host-plugin/`（`dsh-mobile-gateway`）
-> **拍板记录**：① 保留独立 `host-plugin`，不迁移薄 fork；② 保留桌面配对/设备管理面板；③ 本文为新总纲
-> **关联**：[`README.md`](README.md)、[`contract/PROTOCOL.md`](contract/PROTOCOL.md)、[`DeepSeek-Harness-完整开发文档.md`](DeepSeek-Harness-完整开发文档.md)、[`DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md`](DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md)、[`DeepSeek-Harness-界面布局重构方案-v1.1.md`](DeepSeek-Harness-界面布局重构方案-v1.1.md)
+> **当前基线**：应用 `0.5.4 (10)`，协议 v2（`/api/mobile/v2`），宿主插件 `host-plugin/`（`dsh-mobile-gateway`）
+> **拍板记录**：① 保留独立 `host-plugin`，不迁移薄 fork；② 保留桌面配对/设备管理面板；③ 本文为新总纲；④ 原 0.6 轨道并入 `0.5.x`，未立项候选正式立项（见立项书）
+> **关联**：[`README.md`](README.md)、[`contract/PROTOCOL.md`](contract/PROTOCOL.md)、[`DeepSeek-Harness-完整开发文档.md`](DeepSeek-Harness-完整开发文档.md)、[`DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md`](DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md)、[`DeepSeek-Harness-界面布局重构方案-v1.1.md`](DeepSeek-Harness-界面布局重构方案-v1.1.md)、[`DeepSeek-Harness-后续迭代立项书.md`](DeepSeek-Harness-后续迭代立项书.md)
 
 ---
 
@@ -94,7 +94,7 @@ Node host-plugin (host-plugin/, dsh-mobile-gateway)
 - 落点：桌面设置面板（`dsh.client` + `host-plugin/client/client.js`），路由前缀 `/api/mobile-gateway/panel`。
 - 端点：`GET /status`、`POST /pairing`（生成配对串与二维码 SVG）、`GET /devices`、`PATCH /devices/<id>`（改名/作用域）、`DELETE /devices/<id>`（撤销）。
 - 访问守卫：仅本机/私人网络同源；拒绝转发头与跨站请求；不返回 token。
-- 本地 Web 面板或 CLI 如后续需要可另行增量提供，不撤销桌面面板。
+- 本地 Web 面板 / CLI 入口已按 P-02 立项（见 [`DeepSeek-Harness-后续迭代立项书.md`](DeepSeek-Harness-后续迭代立项书.md)）：阶段 1 `tools/panel.mjs` 复用上述面板路由与本地来源守卫；不撤销、不替代桌面面板。
 
 ---
 
@@ -145,18 +145,19 @@ Node host-plugin (host-plugin/, dsh-mobile-gateway)
 
 ---
 
-## 6. 发布列车（评估结论：不纳入本期）
+## 6. 发布列车（已立项，纳入 0.5.x）
 
 总纲原稿的发布列车（`releaseId`、manifest、`skewBudget`、整列回滚、兼容矩阵与 F/A/J 门禁）**尚未实现**。
 
-**评估结论（2026-12-16）**：不将发布列车转入 0.5.0 本期方案，保留为后续候选（P2）。理由：
+**历史评估（2026-12-16 早先，保留为背景）**：曾因当前发布单元是单个 APK + 独立宿主插件 + v2 契约、三者版本独立、已有能力位协商与单包 release 核验而延后，列为 P2 候选。
 
-1. **现状收益有限**：当前发布单元是单个 APK + 独立宿主插件 + v2 契约，三者版本独立；客户端已有 `proto`/`contract`/`minApp`/`features` 交集协商，旧宿主缺字段/缺能力时降级路径明确，未见需要“整列回滚”的跨组件批次。
-2. **成本高**：`releaseId`/manifest/`skewBudget`/列级回滚需要宿主发布系统、客户端升级编排、批次状态存储与新的兼容矩阵门禁，远超当前独立发布的复杂度。
-3. **现有替代机制已覆盖主要风险**：契约版本与能力位协商、可选字段向后兼容、宿主与 APK 各自版本回滚、CI 全量门禁、release 签名与源码地址核验。
-4. **触发条件**：若未来出现多端/多宿主同批发布、或出现必须整批回滚的强耦合迁移，再单独立项评估。
+**立项决定（2026-12-16，用户指示）**：不再以 0.6 或“触发制”延后，正式立项为 **P-01 发布列车**，纳入 `0.5.x` 分阶段交付；原 0.6 轨道一并并入 `0.5.x`。范围、里程碑与验收见 [`DeepSeek-Harness-后续迭代立项书.md`](DeepSeek-Harness-后续迭代立项书.md)。约束：
 
-在此之前不得以发布列车名义阻塞当前发布；§7 中 G9 状态同步为“不纳入本期”。
+1. 可选叠加，不替代现有 `0.5.x` 独立版本发布与 `tools/verify-release.sh` 核验；
+2. 先做离线 manifest/兼容矩阵校验，再接批次状态与整列回滚；
+3. 不改变既有签名、Keystore、E2EE 与发布确认边界。
+
+§7 中 G9 状态同步为“已立项（P-01，纳入 0.5.x）”。
 
 ---
 
@@ -167,7 +168,7 @@ Node host-plugin (host-plugin/, dsh-mobile-gateway)
 | G6 | quick tunnel URL 进入配对二维码 | **已修复（2026-12-16）**：Cloudflare 线路带 `stable` 标记（quick 为 `false`），`pairingUrls()` 过滤 `stable === false` 与 `*.trycloudflare.com`；宿主 144/144 测试通过 | 无需再改 |
 | G7 | Cloudflare `protocol` 表述 | 已按 §3.5 分层澄清 | 总纲/文档统一用词 |
 | G8 | 文档版本基线 | 0.4.0/0.5.0 方案状态头与版本数字滞后 | 文档整理时统一刷新 |
-| G9 | 发布列车 | 未实现 | 评估结论：不纳入本期，保留 P2 候选（§6） |
+| G9 | 发布列车 | 未实现（原 0.6 轨道其他项一并并入 0.5.x） | 已立项 **P-01**，纳入 `0.5.x` 分阶段交付（§6、立项书） |
 
 ---
 
@@ -175,7 +176,7 @@ Node host-plugin (host-plugin/, dsh-mobile-gateway)
 
 - **总纲**：本文（唯一权威）。
 - **协议**：`contract/PROTOCOL.md`、`contract/openapi.yaml`、`contract/events.schema.json`、夹具。
-- **现行专项**：0.5.0 连接方案、界面布局重构 v1.1、完整开发文档、APK 开发文档、`host-plugin/README.md`（宿主插件安装/配置/端点参考）。
+- **现行专项**：0.5.0 连接方案、界面布局重构 v1.1、完整开发文档、APK 开发文档、`host-plugin/README.md`（宿主插件安装/配置/端点参考）、[`DeepSeek-Harness-后续迭代立项书.md`](DeepSeek-Harness-后续迭代立项书.md)（0.6 并入 0.5.x 与 P-01/P-02/P-03 立项）。
 - **阶段记录（冻结）**：0.4.0 优化方案、0.3.0 系列方案（界面 v4、美化、矢量动效、插件悬浮窗、命名对齐、下一阶段计划）。
 - **历史对照**：`移动端开发方案.v1.md`、界面设计方案 v3、插件集成方案 v4（薄 fork 路线未采用，仅保留历史参考）。
 
@@ -187,3 +188,4 @@ Node host-plugin (host-plugin/, dsh-mobile-gateway)
 |---|---|
 | 2026-12-16 | v1.0：以外部总纲为底稿整理为项目唯一总纲；按拍板保留独立 `host-plugin` 与桌面面板；明确 v2-only、`cloudflare.protocol` 分层、quick URL 不进二维码、发布列车列为未实施目标 |
 | 2026-12-16 | v1.01：补 §4.2.1 连接四层/状态机/退避/重握手/幂等/能力位摘要；G6 标记已修复 |
+| 2026-12-16 | v1.02：按用户指示原 0.6 轨道并入 0.5.x；§6 发布列车改为已立项 P-01；§3.7 本地 CLI 面板按 P-02 启动；新增后续迭代立项书引用，G9 同步 |

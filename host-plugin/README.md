@@ -35,6 +35,7 @@ DeepSeek Harness Host 内的桌面插件与移动网关：对原生 Android 客�
 - 配对地址按顺序聚合：`hostLines()` 的运行时稳定线路（跳过 `stable === false` 与 `*.trycloudflare.com`；quick 隧道每次重启变化，不进二维码）→ 启用时的 `ingress.host:ingress.port`（`0.0.0.0`/`::` 枚举非回环 IPv4）→ 未产生地址时回退到 `webServer.host:port`（默认 `127.0.0.1:3090`，供 `adb reverse` 开发用）。
 - 二维码由依赖 `qrcode` 在宿主本地生成 SVG，不请求外部服务；面板 UI 用 `<img src="data:image/svg+xml,...">` 展示，避免 `innerHTML`。
 - 开发验证：`tools/dev.sh restart` 后执行 `curl -s http://127.0.0.1:3090/api/mobile-gateway/panel/status`；改插件客户端 JS 后需要重启宿主让 client module 重新取 bundle。
+- 本地 CLI（P-02 阶段 1）：`node tools/panel.mjs status|pair|devices|rename <id> --name …|scope <id> --scope …|revoke <id> [--base http://127.0.0.1:3090] [--json]`；仅调用以上面板路由，不发送设备凭据、不返回设备密钥，配对串仅由 `pair` 一次性输出。
 
 ## 契约
 

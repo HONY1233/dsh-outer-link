@@ -4,7 +4,7 @@ DeepSeek Harness 的 Android 客户端与宿主插件。**Flutter 是唯一用�
 
 | 项 | 值 |
 |---|---|
-| 应用 | `dev.dsh.mobile`，`0.5.3 (9)`，minSdk 26 / targetSdk 36 |
+| 应用 | `dev.dsh.mobile`，`0.5.4 (10)`，minSdk 26 / targetSdk 36 |
 | 协议 | v2（`/api/mobile/v2`），契约与夹具在 [`contract/`](contract/) |
 | 前端 | Flutter 3.50.3（add-to-app，Android only） |
 | 基线 | Flutter 206 个测试 / 12 张 golden；宿主插件 145 个测试；契约夹具通过；Kotlin JVM 测试 + lint 通过 |
@@ -144,6 +144,18 @@ cd contract && python3 validate.py
 node tools/stability_probe.mjs check
 tools/stability_matrix.sh --out /tmp/dsh-stability   # 四场景；wifi/sleep 需 --wifi-cmd/--sleep-cmd，否则 skipped
 bash tools/test_stability_matrix.sh                  # 离线伪探针夹具：跳过/通过/失败口径回归
+node tools/test_panel_cli.mjs                        # 本地面板 CLI 离线测试（假面板服务）
+
+# 本地 CLI 面板（P-02 阶段 1，调用 /api/mobile-gateway/panel/*，不发设备凭据）
+node tools/panel.mjs status
+node tools/panel.mjs pair                            # 输出一次性配对串
+node tools/panel.mjs devices
+node tools/panel.mjs scope dev_<16hex> --scope operator
+node tools/panel.mjs revoke dev_<16hex>
+
+# 发布产物自动核验（W10；source URL 必须显式传入或通过 DSH_SOURCE_URL 环境变量）
+tools/verify-release.sh --source-url https://github.com/your-org/dsh-mobile \
+  --version 0.5.4 --version-code 10 --expect-sha256 <hex>
 
 # Kotlin JVM 测试 + lint
 cd android
@@ -171,6 +183,10 @@ source tools/env.sh
 # 发布版必须传入源码地址（AGPL §6 的 Corresponding Source）
 DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-mobile' | base64 -w0)
 ./tools/build-android.sh :app:assembleRelease -Pdart-defines="$DEF"
+
+# 产物核验（版本/ABI/签名 v2+v3/zipalign/源码地址/SHA-256）
+tools/verify-release.sh --source-url https://github.com/your-org/dsh-mobile \
+  --version 0.5.4 --version-code 10
 ```
 
 产物：`android/app/build/outputs/apk/release/app-release.apk`（arm64，约 60 MB）。`LICENSE` 与 `THIRD_PARTY_NOTICES.md` 会自动打进 `assets/legal/`，设置 → 关于可阅读。签名、`apksigner`/`zipalign` 核验、ABI/体积检查与装机验收清单见 [`DeepSeek-Harness-APK开发文档.md`](DeepSeek-Harness-APK开发文档.md)。
@@ -193,7 +209,8 @@ DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-mobile' | base64
 |---|---|
 | [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md) | **项目唯一总纲：独立宿主插件、APK、协议、面板、线路与发布口径（2026-12-16）** |
 | [`DeepSeek-Harness-总体规格书对齐整理.md`](DeepSeek-Harness-总体规格书对齐整理.md) | 总纲与现状差距矩阵、文档分层与拍板记录 |
-| [`DeepSeek-Harness-总纲落地计划书.md`](DeepSeek-Harness-总纲落地计划书.md) | 按总纲拆解的 WBS、M0–M4 里程碑、验收门禁、风险与后续候选池 |
+| [`DeepSeek-Harness-总纲落地计划书.md`](DeepSeek-Harness-总纲落地计划书.md) | 按总纲拆解的 WBS、M0–M4 里程碑、验收门禁、风险与 0.5.x 迭代队列 |
+| [`DeepSeek-Harness-后续迭代立项书.md`](DeepSeek-Harness-后续迭代立项书.md) | 原 0.6 轨道并入 `0.5.x`（W1–W11）与 P-01/P-02/P-03 正式立项 |
 | [`DeepSeek-Harness-界面布局重构方案-v1.1.md`](DeepSeek-Harness-界面布局重构方案-v1.1.md) | **0.5.0 界面布局唯一入口：两级三极、ConnectionDock/DockSheet、左右面板、手势与验收清单** |
 | [`DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md`](DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md) | **0.5.0 连接方案（v1.4 整合）：连接四层模型、状态机、幂等/并发/升级与工程硬化** |
 | [`DeepSeek-Harness-完整开发文档.md`](DeepSeek-Harness-完整开发文档.md) | **完整开发手册：架构、模块、协议、扩展、测试、发布、安全与排障** |

@@ -18,7 +18,7 @@ DeepSeek Harness APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 项 | 值 |
 |---|---|
 | applicationId | `dev.dsh.mobile` |
-| versionName / versionCode | `0.5.3` / `9` |
+| versionName / versionCode | `0.5.4` / `10` |
 | minSdk / targetSdk / compileSdk | 26 / 36 / 36 |
 | NDK | `28.2.13676358`（固定，见 §5） |
 | Flutter | 3.50.3 stable |
@@ -27,7 +27,7 @@ DeepSeek Harness APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 发布 ABI | `arm64-v8a` |
 | Debug 默认 ABI | `x86_64`（模拟器）；真机用 `-PdshDebugAbi=arm64-v8a` |
 
-当前工作区实测体积：Debug 约 125 MB（x86_64）；Release 0.5.3 为 64,845,038 B（约 61.8 MB，arm64，本地构建已核验），0.5.2 为 64,845,038 B（本地构建已核验），0.5.0 为 64,845,038 B（已发布），0.4.0 为 64,861,422 B，0.3.1 为 64,845,038 B。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
+当前工作区实测体积：Debug 约 125 MB（x86_64）；Release 0.5.4 为 64,845,038 B（约 61.8 MB，arm64，本地构建已核验），0.5.3 为 64,845,038 B（本地构建已核验），0.5.2 为 64,845,038 B（本地构建已核验），0.5.0 为 64,845,038 B（已发布），0.4.0 为 64,861,422 B，0.3.1 为 64,845,038 B。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
 
 ## 2. APK 分层
 
@@ -352,6 +352,16 @@ npm test
 - [ ] 后台通知、审批动作、会话恢复符合改动范围
 - [ ] 未验证项在发布记录中明确列出，不写成“已通过”
 
+### 0.5.4 验收记录（2026-12-16）
+
+| 项 | 结果 |
+|---|---|
+| 构建门禁 | ✅ `contract/validate.py` 通过；宿主 145/145；`flutter analyze` 0 issue / 206 测试（12 golden）通过；Android `:core:model:testDebugUnitTest`、`:core:net:testDebugUnitTest`、`:core:design:testDebugUnitTest`、`:app:testDebugUnitTest`、`:app:lintDebug` 通过；`tools/test_stability_matrix.sh`、`tools/test_panel_cli.mjs` 通过 |
+| 0.5.4 迭代 | ✅ W10：新增 `tools/verify-release.sh`（版本/包名/ABI/v2+v3 签名/zipalign/源码地址/SHA-256 自动核验）；P-02 阶段 1：新增 `tools/panel.mjs` 本地 CLI 面板（`status/pair/devices/rename/scope/revoke`，仅调用 `/api/mobile-gateway/panel/*`，不发送设备凭据）及离线测试；总纲 v1.02、计划书、`DeepSeek-Harness-后续迭代立项书.md` 将原 0.6 轨道并入 0.5.x（W1–W11）并正式立项 P-01/P-02/P-03；协议、UI、E2EE/Keystore 边界无改动 |
+| 包体与签名 | ✅ 64,845,038 B，`0.5.4 (10)`，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `afa658964c2aeb5c7e88386d0f5bad827e1446fd125e000642cb7d5df23391ae`，`tools/verify-release.sh` 全新核验通过（含 `zipalign -c -P 16 4` 与源码地址注入） |
+| GitHub Release 资产 | ⏳ 尚未创建 tag `v0.5.4` / 上传 `dsh-mobile-0.5.4-arm64-v8a.apk`（对外发布需用户明确确认） |
+| 未验证 | ⚠️ 未启动模拟器或真机做 0.5.4 手动验收；0.5.4 为工具/文档/版本递增，待按上文清单补覆盖安装与关键路径冒烟 |
+
 ### 0.5.3 验收记录（2026-12-16）
 
 | 项 | 结果 |
@@ -434,7 +444,7 @@ npm test
 ## 10. 已知限制
 
 - **Debug/Release 不能共存**：同一个 `dev.dsh.mobile`，签名不同；切换必须卸载并丢配对。未来可考虑 `.debug` 独立包名，当前未实现。
-- **CI 不构建 release、无自动更新**：Actions 只跑测试与 lint；版本检查、下载、安装与签名均需手动完成。
+- **CI 不构建 release、无自动更新**：Actions 只跑测试与 lint；本地可用 `tools/verify-release.sh` 自动核验版本/签名/ABI/对齐/源码地址，GitHub 发布、下载与安装仍需手动完成。
 - **仅 Android**：无 iOS 原生 App；平板仍是单列布局，未做双栏。
 - **抽屉只覆盖根页面**：设置/工作区/终端等深页没有抽屉；边缘滑动打开被禁用，只用按钮。
 - **模型选择在输入区**：`loadModels` 在宿主侧是异步的；选择器会跟随状态刷新，并在 12 秒未返回时提供“重试”（强制刷新）。
@@ -444,7 +454,7 @@ npm test
 - **P2P 未做 ICE restart/弱网矩阵**：网络切换会重建隧道，期间可能短暂回退直连。
 - **tsnet 不支持 MagicDNS**：只对 `100.64.0.0/10` 等地址走 SOCKS5。
 - **minSdk 26**：理论支持 Android 8+，当前主要在 Android 16 模拟器/真机验证；旧 WebView/厂商后台策略未覆盖。
-- **Release 历史尚短**：当前源码 `0.5.3 (9)`，发布记录必须自行维护，不能依赖应用商店。
+- **Release 历史尚短**：当前源码 `0.5.4 (10)`，发布记录必须自行维护，不能依赖应用商店。
 
 ## 11. 故障排查
 
@@ -470,6 +480,7 @@ npm test
 | `README.md` | 项目入口、快速开始、目录与构建摘要 |
 | `DeepSeek-Harness-插件与APK总体规格书.md` | 项目唯一总纲（形态、宿主、APK、契约与发布口径） |
 | `DeepSeek-Harness-总纲落地计划书.md` | 总纲落地的 WBS、里程碑、验证与待办 |
+| `DeepSeek-Harness-后续迭代立项书.md` | 原 0.6 轨道并入 0.5.x（W1–W11）与 P-01/P-02/P-03 正式立项 |
 | `DeepSeek-Harness-界面布局重构方案-v1.1.md` | 0.5.0 界面布局唯一入口 |
 | `DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md` | 0.5.0 连接四层模型、状态机与工程硬化 |
 | `DeepSeek-Harness-完整开发文档.md` | 完整开发手册 |
