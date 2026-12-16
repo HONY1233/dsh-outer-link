@@ -1115,7 +1115,7 @@ Tailscale P2P 可在 2 周内先可用；WebRTC 是独立风险，不阻塞 Flut
 
 | 项 | 结果 |
 |---|---|
-| GitHub Release | ✅ [v0.2.1](https://github.com/HONY1233/dsh-outer-link/releases/tag/v0.2.1)，资产 `dsh-mobile-0.2.1-arm64-v8a.apk`（64,576,252 B） |
+| GitHub Release | ✅ v0.2.1（`<owner>/<repo>` 的 Release 页面），资产 `dsh-mobile-0.2.1-arm64-v8a.apk`（64,576,252 B） |
 | 资产校验 | ✅ 从 Release 下载后 SHA-256 与本地 `app-release.apk` 一致：`d023d6323310deeb32e18c837fadc17a101ac42d8b7537f8ae0907729f2ab618` |
 | CI 首跑 | 93f90ba0 推送触发：contract / host / flutter 三个 job 通过（Host 114、Flutter 146 含 golden）；android job 失败于 `android-actions/setup-android@v3` 的 `sdkmanager "tools"`（cmdline-tools 16.x 已移除该包）。修复：改用 runner 预装 SDK（`/usr/local/lib/android/sdk`）并显式安装 platform 35/36、build-tools 36.0.0、platform-tools、NDK 28.2.13676358、CMake 3.22.1；补 `:core:design:testDebugUnitTest` 与 `PUB_HOSTED_URL` |
 | CI 修复后运行 | ⏳ CI 修复提交尚在本地（需 GitHub `workflow` scope 授权推送；文档提交已推送），推送后回填 run 链接 |

@@ -188,6 +188,7 @@ DEF=$(printf %s 'DSH_SOURCE_URL=https://github.com/your-org/dsh-mobile' | base64
 |---|---|
 | [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md) | **项目唯一总纲：独立宿主插件、APK、协议、面板、线路与发布口径（2026-12-16）** |
 | [`DeepSeek-Harness-总体规格书对齐整理.md`](DeepSeek-Harness-总体规格书对齐整理.md) | 总纲与现状差距矩阵、文档分层与拍板记录 |
+| [`DeepSeek-Harness-总纲落地计划书.md`](DeepSeek-Harness-总纲落地计划书.md) | 总纲落地工作流、里程碑、验证结果与待办 |
 | [`DeepSeek-Harness-界面布局重构方案-v1.1.md`](DeepSeek-Harness-界面布局重构方案-v1.1.md) | **0.5.0 界面布局唯一入口：两级三极、ConnectionDock/DockSheet、左右面板、手势与验收清单** |
 | [`DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md`](DeepSeek-Harness-0.5.0连接稳定性与工程硬化方案.md) | **0.5.0 连接方案（v1.4 整合）：连接四层模型、状态机、幂等/并发/升级与工程硬化** |
 | [`DeepSeek-Harness-完整开发文档.md`](DeepSeek-Harness-完整开发文档.md) | **完整开发手册：架构、模块、协议、扩展、测试、发布、安全与排障** |
