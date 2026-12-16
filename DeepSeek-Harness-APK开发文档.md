@@ -33,7 +33,7 @@ DeepSeek Harness APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 
 | 层 | 内容 |
 |---|---|
-| Flutter UI | `flutter_ui/`：对话（含空白首页）、Markdown、审批/提问、工作区、设置、终端、左抽屉会话列表、会话工具 Sheet、插件浮窗 |
+| Flutter UI | `flutter_ui/`：主场对话（含空白首页/配置条）、Markdown、审批/提问、工作区、全屏「这台电脑」「设置」、终端、底部 `ConnectionDock`/`DockSheet`、左右 overlay 面板、插件状态分组与浮窗 |
 | Bridge | `dev.dsh.mobile/bridge` 方法通道；`dev.dsh.mobile/state` 事件通道，状态整体替换并带 revision |
 | Kotlin 协议层 | `core:net`：E2EE 信封、签名请求、SSE；`core:model`：DTO |
 | 平台能力 | Keystore 凭据、扫码 CameraX + ZXing、前台服务/通知、P2P WebRTC、tsnet |
@@ -53,12 +53,13 @@ APK 内的关键大件：Flutter 引擎（`libflutter.so`）、AOT 代码（`lib
 ### 前端导航事实
 
 - 根导航是状态驱动：splash → 配对 → 空白对话页 ↔ 对话；对话不是 Navigator route，会话列表不再是首页。
-- 抽屉只挂在 `ConversationScreen` 根 Scaffold 上；设置、工作区、终端、Git Diff 等 pushed routes 保留返回箭头。
-- 左抽屉（`ChatDrawer`）= 品牌头 + 当前电脑卡 + 新建会话 + 会话列表（工作区/已归档 Tab、搜索、工作区筛选、置顶/归档/重命名）+ 底部插件/工作区/设置；右抽屉已移除，环境、插件内容六区（交付物/子智能体/共享任务/后台任务/计划与待办/其他插件数据）与工具（文件/终端/变更/统计/电脑 Web 面板）进入 `⋮ → 会话工具` 全高 Sheet。
-- 顶栏根会话只有 `☰ / 标题 / ⋮`，子会话保留返回箭头；`⋮` 包含重命名、会话工具、插件浮窗、停止生成、结束会话；空白页只有悬浮 `☰`、品牌与两行输入卡。
-- 系统返回键：抽屉/Sheet 先关闭；根会话与空白页关闭后回空白页/桌面，子会话回父会话。实现见 `conversation_screen.dart`、`session_list_panel.dart`、`session_tools_sheet.dart` 与 `plugin_float.dart`。
-- 边缘滑动打开抽屉被关闭，避免与 Android 返回手势竞争；入口是显式按钮。
-- 信息架构与验收见 [`DeepSeek-Harness-界面设计方案.md`](DeepSeek-Harness-界面设计方案.md)（v3，已实现）。
+- 根布局遵循 0.5.0 布局 v1.1（`DeepSeek-Harness-界面布局重构方案-v1.1.md`）：`ConversationScreen` 是唯一根 Scaffold，`Column(Expanded(Stack(主内容 + 左/右 overlay 面板 + DockSheet + 浮窗)), ConnectionDock)`；Dock 底行全程可见，任何 overlay 高度止于 Dock 上沿。
+- `ConnectionDock` 只渲染 Kotlin 派生 `ConnectionLine`（一句话/三态/动作/信号/stale）；上拉 `DockSheet` 承载四层健康、四动作（探测线路/重新握手/重新配对/查看诊断）、脱敏诊断、设备区。「这台电脑」「设置」是全屏 pushed 页面（无子页路由）；工作区/终端/Git 保留返回箭头。
+- 左导航壳 `NavShell` 纯导航（主机切换行/会话列表/两台入口，零连接字段）；右抽屉壳原样承载原会话工具内容（环境、插件内容六区、文件/终端/变更/统计/Web 面板）；消息流中段横滑或 AppBar 按钮打开面板，方向跟随 `Directionality`，代码块/宽表格局部横滚优先并在边界交接。
+- 顶栏根会话为 `☰ / 标题 / 上下文 / ⋮`，子会话保留返回箭头；`⋮` 包含重命名、会话工具、插件浮窗、停止生成、结束会话；空白页保留悬浮 `☰`、品牌与两行输入卡。
+- 系统返回键：左右面板、DockSheet、浮窗先关闭；根会话与空白页再回空白页/桌面，子会话回父会话。实现见 `conversation_screen.dart`、`connection_dock.dart`、`layout_shell.dart`、`session_tools_sheet.dart` 与 `plugin_float.dart`。
+- 深链 `target=dock/connection/stability` 映射为打开会话并展开 DockSheet；面板展开态不进入深链。
+- 信息架构与验收以 [`DeepSeek-Harness-界面布局重构方案-v1.1.md`](DeepSeek-Harness-界面布局重构方案-v1.1.md) 为准；v3/v4 方案为历史对照。
 
 ## 3. 环境要求
 
@@ -242,7 +243,7 @@ flutter analyze
 flutter test
 ```
 
-当前基线：**181 个测试全部通过**；golden 共 12 张：`pair`、`chat_blank`、`chat_left_drawer_sessions`、`plugins`、`conversation`、`conversation_left_drawer`、`chat_session_tools`、`conversation_plugin_content`、`chat_plugin_float`、`pixel_whale`、`splash`、`settings`。布局测试覆盖 390×844 @2x 和 320×640，包括空白对话页、左抽屉会话列表、会话工具 Sheet、插件浮窗、模型选择、审批/提问、统计与终端。新增覆盖：空白页首条消息创建会话并发送/失败恢复草稿/附件禁用、左抽屉工作区与已归档 Tab、搜索与归档、会话工具 Sheet、插件浮窗拖动/缩放/最小化/关闭、矢量动效与 reduced-motion 回退、morphnext 图标形变、输入区模型 seat 与两级选择器、排队/插话、插件命名保护态与来源分组、断线缺口修复条、Web 面板入口 gating、TalkBack 合并语义；0.4.0 增加会话模式（空白页选择/未开始切换/锁定/非管理员/不可用隐藏/错误条）、插件分组折叠与插件包开关、设置入口与连接子页、左抽屉信号与连接模式。
+当前基线：**206 个测试全部通过**；golden 共 12 张：`pair`、`chat_blank`、`chat_left_drawer_sessions`、`plugins`、`conversation`、`conversation_left_drawer`、`chat_session_tools`、`conversation_plugin_content`、`chat_plugin_float`、`pixel_whale`、`splash`、`settings`。布局测试覆盖 390×844 @2x 和 320×640，包括空白对话页、左抽屉会话列表、会话工具 Sheet、插件浮窗、模型选择、审批/提问、统计与终端。新增覆盖：空白页首条消息创建会话并发送/失败恢复草稿/附件禁用、左抽屉工作区与已归档 Tab、搜索与归档、会话工具 Sheet、插件浮窗拖动/缩放/最小化/关闭、矢量动效与 reduced-motion 回退、morphnext 图标形变、输入区模型 seat 与两级选择器、排队/插话、插件命名保护态与来源分组、断线缺口修复条、Web 面板入口 gating、TalkBack 合并语义；0.4.0 增加会话模式（空白页选择/未开始切换/锁定/非管理员/不可用隐藏/错误条）、插件分组折叠与插件包开关、设置入口与连接子页、左抽屉信号与连接模式；0.5.0 增加 `layout_refactor_test.dart`（Dock/DockSheet/NavShell/SessionConfigBar/PluginStatusGroups/HostPage/SettingsPage、G1–G12 手势、RTL、320dp@200%、语义互斥）。
 
 视觉改动后重新生成基准图，并人工检查：
 
@@ -323,9 +324,14 @@ npm test
 
 ### 核心界面
 
-- [ ] 会话列表（左抽屉）：搜索、刷新、主机切换、长按重命名/置顶/归档；置顶/运行中/最近/更早/已归档分区；无 FAB、无右抽屉
-- [ ] 左抽屉：新建会话（admin）、插件页、自动化任务占位、工作区过滤、底部设置/版本/状态
-- [ ] 对话：历史、发送、流式 Markdown、工具卡、审批/提问；断线重连显示“重连中”，补缺口显示“补缺口中”
+- [ ] 固定底部 `ConnectionDock`：连接一句话/三态/信号条/动作；所有面板与 DockSheet 下仍可见；`DockSheet` 四层健康/四动作/脱敏诊断/设备区/复制，≤70% 屏高
+- [ ] 左导航壳：主机切换行（无信号/延迟/模式字段）、会话列表（搜索/刷新/长按重命名/置顶/归档/已归档分区）、这台电脑/设置入口；宽度 ≤85% 且 ≥280dp，高度止于 Dock
+- [ ] 右抽屉：环境（目录/分支/变更/会话模式/模型）、插件内容六区、文件/终端/变更/统计/Web 面板；不含连接摘要
+- [ ] 消息流中段左右横滑与 AppBar 按钮等价；RTL 镜像；边缘 24dp 不呼出；代码块局部横滚优先、边界交接；同时只一侧；DockSheet 展开时禁用横滑
+- [ ] 输入区上方配置条只读摘要；点击打开右抽屉；锁定态置灰+锁图标；无预设能力位时隐藏模式段
+- [ ] 「这台电脑」页：主机信息/工作区/插件按状态分组（需要关注/运行中/已关闭、来源行内标签、admin 二次确认开关/包开关）
+- [ ] 「设置」单页：外观/版本基线/关于与许可证/删除配对；设备管理在 DockSheet；无设置子页路由
+- [ ] 对话：历史、发送、流式 Markdown、工具卡、审批/提问；Dock 显示状态/补缺口按 ConnectionLine 呈现
 - [ ] 输入框下方显示上下文/token/回合用量；点击展开明细；打开会话和回合结束后刷新，失败可重试
 - [ ] `+` 菜单包含图片、文件、电脑工作区文件；工作区选文件后出现附件 chip，发送后进入 prompt
 - [ ] 输入区模型 seat 显示模型名/档位；两级 Sheet 可搜索、切模型、切档位；超时可重试
@@ -333,11 +339,11 @@ npm test
 - [ ] 空白会话背景显示桌面端像素鲸鱼，自动播放一次，点击空白重播；有消息后消失
 - [ ] 会话工具 Sheet：环境（目录/分支/变更）、插件内容六区（空区隐藏、5 行折叠、单区重试、计划与待办状态）、工具（文件/终端/变更/统计）、插件浮窗入口
 - [ ] AppBar `⋮`：重命名、统计、终端（admin）、停止（running）、结束会话
-- [ ] 插件页：admin 可确认后开关；非 admin 只读；受保护条目显示“电脑端管理”
-- [ ] 抽屉打开时系统返回只关抽屉；再次返回才离开当前页
+- [ ] 插件分组：admin 可确认后开关；非 admin 只读；受保护条目显示“连接依赖 · 不可关闭”/“电脑端管理”
+- [ ] 面板/DockSheet/浮窗打开时系统返回先关闭；再次返回才离开当前页面
 - [ ] 工作区、Git、diff、终端（admin）可用
 - [ ] 320dp 与 2x 字体无 RenderFlex/裁切（含插件内容、模型选择、审批/提问、统计、终端）
-- [ ] TalkBack：抽屉项、会话卡、设置开关、插件开关具名并朗读开关状态
+- [ ] TalkBack：Dock 连接串互斥、面板不出现连接字段、配置条、会话卡、插件折叠/开关、设置具名并朗读状态
 
 ### 网络与后台
 
@@ -441,7 +447,7 @@ npm test
 | `DeepSeek-Harness-插件集成方案-v4.md` | v4 传输与插件装配 |
 | `contract/PROTOCOL.md` | v2 协议与端点 |
 | `android/README.md` | Kotlin 模块、桥、配对、运行与深度实现笔记 |
-| `flutter_ui/README.md` | Flutter 结构、状态导航、双抽屉、视觉与测试 |
+| `flutter_ui/README.md` | Flutter 结构、状态导航、布局 v1.1 组件、视觉与测试 |
 | `LICENSING.md` / `THIRD_PARTY_NOTICES.md` | 许可证与第三方声明 |
 
 ## 13. 文档维护约定

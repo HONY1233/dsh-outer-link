@@ -2,7 +2,9 @@
 
 DeepSeek Harness Host 内的桌面插件与移动网关：对原生 Android 客户端提供版本化的 REST + SSE 契约。显示名为“DeepSeek Harness 移动网关”；包名、Cordis 模块名、存储路径与协议标识保持 `dsh-mobile-gateway` / `dsh` 不变（见根目录命名约定）。
 
-**状态：P0 宿主侧完成，会话核心 P1 已补，桌面配对/设备管理面板已补，0.4.0 会话模式与插件分组已补。** 已实现配对、设备凭据、设备管理与撤销；会话列表/详情/分页、SSE 实时流、prompt、cancel、改名、正文检索、模型目录与选择、会话模式清单与空白会话模式切换；插件分组清单与插件包开关；工作区列表与只读文件浏览；图片/文件附件；审批/提问卡片；消息页的消息/上下文/工具节点并集与实时 `tool/call` / `tool/result` / `context`；只读 Git 状态/差异/日志、会话统计与持久终端。桌面设置页提供“移动网关”面板：生成一次性配对二维码、复制配对串、查看宿主线路与设备列表、改名/调作用域/撤销。`capabilities.features` 只列出已完成的能力。
+**状态：P0 宿主侧完成，会话核心 P1 已补，桌面配对/设备管理面板已补，0.4.0 会话模式与插件分组、0.5.0 连接稳定性与工程硬化已补。** 已实现配对、设备凭据、设备管理与撤销；会话列表/详情/分页、SSE 实时流、prompt、cancel、改名、正文检索、模型目录与选择、会话模式清单与空白会话模式切换；插件分组清单与插件包开关；工作区列表与只读文件浏览；图片/文件附件；审批/提问卡片；消息页的消息/上下文/工具节点并集与实时 `tool/call` / `tool/result` / `context`；只读 Git 状态/差异/日志、会话统计与持久终端。桌面设置页提供“移动网关”面板：生成一次性配对二维码、复制配对串、查看宿主线路与设备列表、改名/调作用域/撤销。`capabilities.features` 只列出已完成的能力。
+
+0.5.0 增量：`GET /connection` 已认证探针与 `POST /connection/rehandshake` 重新握手；`capabilities.features` 新增 `pluginGroups` / `connectionSummary` / `sessionRepair` / `rehandshake`（RTC 开启时含 `p2p`），未启用时返回 `409 capability-disabled`；`baseline` 带可选 `generation`；`GET /plugins` 返回 `revision`，开关支持 `expectedRevision`（冲突 `409 stale-revision`）并写本地脱敏审计 `$DSH_HOME/storages/dsh-mobile-gateway/audit.jsonl`；创建会话/切换模式/插件开关支持 `Idempotency-Key` 5 分钟去重。
 
 ## 作为 DeepSeek Harness 桌面插件安装
 
@@ -30,7 +32,7 @@ DeepSeek Harness Host 内的桌面插件与移动网关：对原生 Android 客�
 
 - 所有 `/api/mobile-gateway/panel/*` 路由注册为 `auth: 'anonymous'`（桌面浏览器会话与桌面壳不共享手机设备凭据），但 handler 内部强制只允许本地来源：peer 必须是回环或私有/链路本地/CGNAT/ULA 地址，`Host` 必须是 `localhost` 或本地地址字面量，拒绝 `Forwarded`/`Via`/`X-Forwarded-*`/`X-DSH-Via`/`X-DSH-Instance`、代理 cookie（`dsh_pair`/`dsh_lan`）与 `Sec-Fetch-Site: cross-site`，`Origin` 若存在必须与 `Host` 同源；否则 403。POST/PATCH 还必须 `Content-Type: application/json`。
 - 移动入口/隧道只放行 `{basePath}/*` 与 `/rtc/ws`，所以面板路由不会经手机入口或 Cloudflare 暴露；即使经本机反代进入也会被转发头/代理 cookie 检查拒绝。
-- 配对地址按顺序聚合：`hostLines()` 的运行时线路（如 Cloudflare）→ 启用时的 `ingress.host:ingress.port`（`0.0.0.0`/`::` 枚举非回环 IPv4）→ 未产生地址时回退到 `webServer.host:port`（默认 `127.0.0.1:3090`，供 `adb reverse` 开发用）。
+- 配对地址按顺序聚合：`hostLines()` 的运行时稳定线路（跳过 `stable === false` 与 `*.trycloudflare.com`；quick 隧道每次重启变化，不进二维码）→ 启用时的 `ingress.host:ingress.port`（`0.0.0.0`/`::` 枚举非回环 IPv4）→ 未产生地址时回退到 `webServer.host:port`（默认 `127.0.0.1:3090`，供 `adb reverse` 开发用）。
 - 二维码由依赖 `qrcode` 在宿主本地生成 SVG，不请求外部服务；面板 UI 用 `<img src="data:image/svg+xml,...">` 展示，避免 `innerHTML`。
 - 开发验证：`tools/dev.sh restart` 后执行 `curl -s http://127.0.0.1:3090/api/mobile-gateway/panel/status`；改插件客户端 JS 后需要重启宿主让 client module 重新取 bundle。
 
@@ -47,6 +49,7 @@ DeepSeek Harness Host 内的桌面插件与移动网关：对原生 Android 客�
 |---|---|---|---|
 | GET/HEAD | `{basePath}/health` | 匿名 | 探活；隧道与 App 连接页使用 |
 | GET/HEAD | `{basePath}/capabilities` | 匿名 | 版本与能力协商 |
+| GET | `{basePath}/connection` | 设备（≥ viewer） | 已认证连接探测：校验凭据、时钟与 E2EE；返回 `serverTime`/`scope`/`contract` |
 | POST | `{basePath}/pair/claim` | 匿名（一次性票据） | 解封配对请求，签发设备凭据 |
 | GET | `{basePath}/devices` | 设备（≥ operator） | 列出已配对设备 |
 | PATCH | `{basePath}/devices/{id}` | 设备（自己改名 ≥ operator；改作用域/改他人 ≥ admin） | 改名或调整作用域 |
@@ -189,7 +192,7 @@ Cloudflare 命名隧道的 ingress 指向 `http://127.0.0.1:51887`；tailnet 场
 
 - `quick`：`cloudflared tunnel --url http://127.0.0.1:51887`，从日志里取 `https://*.trycloudflare.com`。
 - `named`：`cloudflared tunnel run --token …`，公网域名由 `cloudflare.hostname` 给出；**DNS 和 tunnel ingress 需提前指向 `http://127.0.0.1:51887`**，插件不调用 Cloudflare API，token 不出宿主。
-- 隧道就绪后，`GET /api/mobile/v2/capabilities` 的 `lines` 里出现一条 `{url, name, transport:'http', source:'host'}`；手机把它标成只读，重启/换网后重新拉取。
+- 隧道就绪后，`GET /api/mobile/v2/capabilities` 的 `lines` 里出现一条 `{url, name, transport:'http', source:'host', stable}`：named 为 `stable: true`，quick 为 `stable: false`；手机把它标成只读，重启/换网后重新拉取。`stable: false` 的线路不会进入配对二维码。
 - 进程退出按 1s→30s 退避重启；插件卸载时 SIGTERM。`enabled` 但 `ingress.enabled=false` 时只告警、不启动。
 - 两种模式都会把入口发布到公网，默认关闭；开启前确认这是你要的暴露面。
 

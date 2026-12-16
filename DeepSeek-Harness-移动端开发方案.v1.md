@@ -1,5 +1,7 @@
 # DeepSeek Harness 移动端（原生 Android）开发方案 v1
 
+> **⚠️ 历史归档**：原生 Android-only 旧方案，已被 Flutter 前端与 v2 协议取代；现行总纲见 [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md)。
+>
 > 依据：`/path/to/deepseek-harness`（DeepSeek Harness 0.2.3-alpha.4，master `da0d984253`）的开发文档与源码，以及 `/path/to/dsh-outer-link`（`dsh-outer-link` 0.5.177）现有 Android 工程。
 > 结论先行：在现有原生工程上继续做，但按 DeepSeek Harness 的扩展点规范重构为 **App + Host 内移动网关（BFF）** 两层，冻结一份小而稳定的移动契约；UI 按 DeepSeek Harness 移动端设计规范逐条对齐，并用可度量的验收标准定义"完美适配"。
 

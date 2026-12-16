@@ -1,6 +1,6 @@
 # DeepSeek Harness 移动端开发方案 v2
 
-> 状态：重写版 · 日期：2026-12-14 · 适用范围：Android 客户端 + DeepSeek Harness 宿主移动网关
+> 状态：历史方案（截至 0.4.0；2026-12-14）。0.5.0 及以后以 [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md) 为准 · 适用范围：Android 客户端 + DeepSeek Harness 宿主移动网关
 > 基线：`/path/to/deepseek-harness`（DeepSeek Harness 0.2.3-alpha.4）、`/path/to/dsh-mobile/{contract,host-plugin,android,tools}`
 > 旧版：`/path/to/dsh-mobile/DeepSeek-Harness-移动端开发方案.v1.md`（原生 Android-only 版本，已被本文件取代）
 > APK 构建/签名/发布/安装/验收的最新事实以 [`DeepSeek-Harness-APK开发文档.md`](DeepSeek-Harness-APK开发文档.md) 为准；本文保留总体架构、协议与路线图。

@@ -1,7 +1,8 @@
 # DeepSeek Harness 手机端下一阶段开发计划（0.3.0 候选）
 
+> **⚠️ 历史记录**：0.3.0 阶段计划，已实施并冻结；现行总纲见 [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md)。
 > **状态（2026-12-15）**：**0.3.0 已实施**。界面 v4、插件悬浮窗 MVP、矢量动效 Tier 0/Tier 1 与插件命名对齐 P0/P1 均已完成；Flutter 167 测试 / 12 golden 通过，analyze 0 issue，Android 构建与宿主/契约门禁见验收记录。P2 fork 发布名不在本轮。
-> **当前版本**：`0.3.1 (5)`（`0.3.0` 热点修复：P2P 隧道支持 HTTPS 线路并增加失败回退），见 [`DeepSeek-Harness-APK开发文档.md`](DeepSeek-Harness-APK开发文档.md)。
+> **当时版本**：`0.3.1 (5)`（`0.3.0` 热点修复：P2P 隧道支持 HTTPS 线路并增加失败回退），见 [`DeepSeek-Harness-APK开发文档.md`](DeepSeek-Harness-APK开发文档.md)。
 > **依据方案**：[`界面设计方案-v4`](DeepSeek-Harness-界面设计方案-v4.md)、[`插件命名与对齐方案`](DeepSeek-Harness-插件命名与对齐方案.md)、[`插件悬浮窗方案`](DeepSeek-Harness-插件悬浮窗方案.md)、[`矢量动效方案`](DeepSeek-Harness-矢量动效方案.md)。
 > **名称约定**：对外显示统一为 **DeepSeek Harness**；`dev.dsh.mobile`、`dshpair://`、`DSH_*`、`/api/mobile/v2`、Kotlin 包名等内部标识保持不变。
 

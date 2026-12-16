@@ -10,18 +10,24 @@ DeepSeek Harness Android 客户端的 Flutter 前端。它是 `android/` 的 add
 | `lib/bridge.dart` | `dev.dsh.mobile/bridge` / `dev.dsh.mobile/state` 的类型化封装 |
 | `lib/models.dart` | `DshAppState`、会话、对话、模型、线路、工作区等视图模型 |
 | `lib/screens/sessions_screen.dart` | 旧会话列表实现（保留供兼容测试，不再作为根路由） |
-| `lib/screens/conversation_screen.dart` | 对话/空白首页、两行输入区、审批/提问、统计、终端与浮窗挂载 |
-| `lib/session_list_panel.dart` | 左抽屉会话列表（工作区/已归档 Tab、搜索、筛选、置顶/归档/重命名）与 `ChatDrawer` |
-| `lib/session_tools_sheet.dart` | `⋮ → 会话工具` 全高 Sheet：环境、插件内容六区、工具与 Web 面板 |
+| `lib/screens/conversation_screen.dart` | 主场对话/空白首页、固定 `ConnectionDock`、左右 overlay 面板与 DockSheet 挂载、中段横滑、配置条与浮窗 |
+| `lib/connection_dock.dart` | `ConnectionDock` 底行（唯一连接真相面）、`DockSheet`（四层健康/四动作/脱敏诊断/设备区）、`DshFoldableHeader` |
+| `lib/layout_shell.dart` | `DshGlassPanel`、左纯导航壳 `NavShell`、右内容抽屉壳 `RightDrawerShell`、只读 `SessionConfigBar` |
+| `lib/panel_gesture.dart` | 代码块/宽表格局部横滚优先与边界交给面板的 `PanelAwareHorizontalScroll` |
+| `lib/plugins_status.dart` | 插件按状态分组（需要关注/运行中/已关闭）、来源行内标签、bundle 行内开关 |
+| `lib/screens/host_page.dart` | 全屏「这台电脑」：主机信息、工作区、按状态分组的插件（管理员二次确认） |
+| `lib/screens/settings_page.dart` | 全屏单页「设置」：外观、版本基线、关于/许可证、删除配对 |
+| `lib/session_list_panel.dart` | 会话列表（工作区/已归档 Tab、搜索、筛选、置顶/归档/重命名）；`ChatDrawer` 为旧实现保留兼容测试 |
+| `lib/session_tools_sheet.dart` | 右侧抽屉内容（原 `⋮ → 会话工具` Sheet）：环境、插件内容六区、工具与 Web 面板；支持嵌入右抽屉 |
 | `lib/plugin_float.dart` | 应用内插件内容浮窗（拖动/缩放/最小化/关闭/轮询清理） |
 | `lib/vector_motion.dart` | Tier 0 矢量基元与 `morphnext` 图标形变（reduced-motion 回退） |
-| `lib/screens/plugins_screen.dart` | 电脑端插件分组（官方/自装，折叠、包开关、受保护锁定）与旧宿主平铺回退 |
+| `lib/screens/plugins_screen.dart` | 旧插件页实现（保留供兼容测试；App 使用 `HostPage` + `PluginStatusGroups`） |
 | `lib/model_picker.dart` | 输入区模型 seat 的两级模型/推理档位 Sheet |
 | `lib/pixel_whale.dart` | 桌面端像素鲸鱼图集、点阵绘制；用于启动动画（v4 空白首页不再显示） |
 | `lib/splash.dart` | 启动页：循环播放像素鲸鱼 + wordmark + 连接状态/桥接错误 |
 | `lib/new_session.dart` / `lib/workspace_filter.dart` | 全局新建会话请求与工作区过滤 |
 | `lib/composer_usage.dart` | 输入框下方的单行上下文/token/回合用量摘要（点击展开明细） |
-| `lib/screens/settings_screen.dart` | 设置主入口（连接与线路/外观/已配对设备/关于）与四个子页 |
+| `lib/screens/settings_screen.dart` | 旧设置入口与子页（保留供兼容测试；App 使用单页 `SettingsPage`） |
 | `lib/screens/workspace_screen.dart` | 工作区浏览、文件、Git、diff |
 | `lib/plugin_content.dart` | 插件内容面板：六区行（含计划与待办）、来源分组、折叠、JSON 查看器、交付物预览 |
 | `lib/screens/pair_screen.dart` | 扫码/粘贴配对、添加电脑 |
@@ -46,22 +52,27 @@ addingHost             -> PairScreen(adding: true)
 因此：
 
 - 对话是根状态，不是 Navigator route；关闭会话 = `bridge.closeSession()` 回到空白对话页。
-- 只有 `ConversationScreen` 一个根 Scaffold；左抽屉挂在它上面，会话列表迁入左抽屉。
-- 设置、工作区、Git Diff、终端是 pushed routes，保留返回箭头，不加抽屉。
-- 设置/工作区从抽屉打开时，先关闭当前抽屉再 push，避免遮罩层叠加。
+- 只有 `ConversationScreen` 一个根 Scaffold；主场在 `Column(Expanded(Stack(主内容 + 左右面板 + DockSheet + 浮窗)), ConnectionDock)` 中，任何 overlay 都不遮挡底部 Dock。
+- 「这台电脑」「设置」是两个全屏 pushed 页面（`HostPage` / `SettingsPage`），没有子页路由；工作区、Git Diff、终端仍是既有 pushed 页面。
+- 从面板进入全屏页前先关闭面板；返回后回到主场并保持滚动位置。
 
-### 单抽屉、会话工具 Sheet 与浮窗（v4）
+### 布局 v1.1（0.5.0）
 
-- **顶栏**：根会话为 `☰ / 标题 / ⋮`；子会话保留返回箭头；空白页只有悬浮 `☰`、品牌与输入卡。
-- **左抽屉**：品牌头 + 当前电脑卡（信号格、连接模式、延迟、来源）+ 新建会话 + 会话列表（工作区/已归档 Tab、搜索、工作区筛选、置顶/归档/重命名）+ 底部插件/工作区/设置/版本；整抽屉可滚动以适配 2x 字体。打开抽屉时触发节流的连接刷新。
-- **会话工具 Sheet**：`⋮ → 会话工具…` 打开，包含环境（目录/分支/变更）、插件内容六区、文件/终端/变更/统计/电脑 Web 面板；打开期间负责插件轮询，关闭即停。
-- **插件浮窗**：`⋮ → 插件浮窗` 或会话工具内按钮打开；应用内非模态浮层，支持拖动、缩放、最小化/恢复、关闭；切会话或关闭会话时自动清理。
+- **ConnectionDock**：固定底行（44–56dp），只渲染 Kotlin 派生的 `ConnectionLine`；显示一句话、信号条（`ExcludeSemantics`）、动作按钮与诊断入口。三态互斥：`可操作/等待/需你处理`，非可操作不出现信号强度词。
+- **DockSheet**：Dock 上拉 overlay（≤70% 屏高，内部滚动，不覆盖 Dock）：四层健康摘要、`探测线路 / 重新握手 / 重新配对 / 查看诊断`、可折叠脱敏诊断与「复制诊断」、设备列表与「添加电脑」、硬约束说明；展开态不被实时状态快照重置。
+- **左导航壳 NavShell**：品牌头 + 主机切换行（语义 `主机名，双击切换电脑，切换主机`）+ 新建会话 + 会话列表 + 「这台电脑 / 设置」入口；不读取任何 `ConnectionSummary`/信号/延迟字段，高度止于 Dock 上沿。
+- **右抽屉壳 RightDrawerShell**：原样承载 `SessionToolsSheet(embedded: true)` 的环境、插件内容六区、工具与 Web 面板；不复制连接摘要，宽度 ≤85% 屏宽且 ≥280dp。
+- **会话配置条 SessionConfigBar**：输入区上方只读摘要（工作区 · 模式 · 模型）；点击打开右侧上下文；首条消息后锁定置灰并显示锁图标；宿主无预设能力位时隐藏对应段。
+- **中间横滑**：仅消息流中段；方向跟随 `Directionality` 镜像，左右缘 24dp 让给系统手势；代码块/宽表格先消费局部横滚，到达边界后继续拖动才交给面板（`PanelAwareHorizontalScroll`）；同一时刻只一侧展开；DockSheet 打开时禁用横滑；AppBar 导航/上下文按钮等价可点并带展开态语义。
+- **全屏页**：`HostPage`（主机信息 + 工作区 + `PluginStatusGroups` 需要关注/运行中/已关闭，来源行内标签，admin 二次确认开关）；`SettingsPage`（外观玻璃强度 / 版本基线 / 关于与许可证 / 删除配对，无子页）。
+- **插件浮窗与会话工具**：`⋮ → 插件浮窗` 或右抽屉内按钮打开；插件浮窗支持拖动、缩放、最小化/恢复、关闭，切会话或关闭会话时自动清理。
 - **空白首页**：首条消息触发 `createSession` 并在会话出现后只发送一次；失败/超时恢复草稿；`+` 附件在创建会话前禁用并给出原因；可选工作目录与模式（宿主预设清单，默认选 `isDefault`；切换后按所选模式创建）。
 - **会话模式**：空白会话输入区上方显示模式 chip 可切换；会话开始后 chip 锁定只读并提示“会话已开始，模式不可更改”；非管理员只读提示；宿主无预设服务时隐藏。
 - 会话操作在列表长按菜单（重命名/置顶/归档/恢复）与 `⋮`（重命名、会话工具、插件浮窗、停止、结束会话）。
-- 返回键：抽屉先关；根会话/空白页再按返回回到空白页/桌面，子会话回父会话。
+- 返回键：面板/DockSheet 先关；根会话/空白页再按返回回到空白页/桌面，子会话回父会话。
+- 深链：`dshpair://` 配对/添加电脑；通知会话链接；`target=dock/connection/stability` 映射为打开会话并展开 DockSheet，面板展开态不进入深链。
 
-> 信息架构与验收见 [`../DeepSeek-Harness-界面设计方案-v4.md`](../DeepSeek-Harness-界面设计方案-v4.md)。
+> 布局与验收以 [`../DeepSeek-Harness-界面布局重构方案-v1.1.md`](../DeepSeek-Harness-界面布局重构方案-v1.1.md) 为准；0.4.0 v4 方案仅作历史对照。
 
 ### 输入区
 
@@ -102,13 +113,13 @@ flutter analyze
 flutter test
 ```
 
-当前基线：**181 个测试**，12 张 golden：
+当前基线：**206 个测试**，12 张 golden：
 
 - `pair.png`、`chat_blank.png`、`chat_left_drawer_sessions.png`、`plugins.png`
 - `conversation.png`、`conversation_left_drawer.png`、`chat_session_tools.png`、`conversation_plugin_content.png`、`chat_plugin_float.png`
 - `pixel_whale.png`、`splash.png`、`settings.png`
 
-布局测试覆盖 390×844 @2x 与 320×640，包括空白对话页、左抽屉会话列表、会话工具 Sheet、插件浮窗、矢量动效、模型选择、审批/提问、统计与终端；抽屉行为测试在 `test/drawers_test.dart`，模型选择在 `test/model_picker_test.dart`，插件页与分组开关在 `test/plugins_test.dart`，会话模式在 `test/session_mode_test.dart`，排队/插话在 `test/session_extras_test.dart`，像素鲸鱼在 `test/pixel_whale_test.dart`，启动页在 `test/splash_test.dart`，插件内容在 `test/plugin_content_test.dart`，Web 面板入口在 `test/drawers_test.dart`，无障碍语义在 `test/semantics_test.dart`。
+布局测试覆盖 390×844 @2x 与 320×640，包括空白对话页、左抽屉会话列表、会话工具 Sheet、插件浮窗、矢量动效、模型选择、审批/提问、统计与终端；`test/layout_refactor_test.dart` 覆盖 Dock/DockSheet/几何与语义、NavShell 零连接字段、SessionConfigBar、横滑 G1–G12（含 RTL、代码块边界交接）、PluginStatusGroups、HostPage 与 SettingsPage；抽屉行为测试在 `test/drawers_test.dart`，模型选择在 `test/model_picker_test.dart`，插件页与分组开关在 `test/plugins_test.dart`，会话模式在 `test/session_mode_test.dart`，排队/插话在 `test/session_extras_test.dart`，像素鲸鱼在 `test/pixel_whale_test.dart`，启动页在 `test/splash_test.dart`，插件内容在 `test/plugin_content_test.dart`，Web 面板入口在 `test/drawers_test.dart`，无障碍语义在 `test/semantics_test.dart`。
 
 视觉改动后：
 
@@ -128,6 +139,7 @@ Flutter 代码通过 `android/` 的 `:flutter` 模块编入 APK。宿主 `app/bu
 ## 相关文档
 
 - [`../DeepSeek-Harness-APK开发文档.md`](../DeepSeek-Harness-APK开发文档.md)：APK 构建、签名、发布、验收、排障
-- [`../DeepSeek-Harness-界面设计方案.md`](../DeepSeek-Harness-界面设计方案.md)：v3 信息架构与抽屉/输入区设计（已实现）
+- [`../DeepSeek-Harness-界面布局重构方案-v1.1.md`](../DeepSeek-Harness-界面布局重构方案-v1.1.md)：0.5.0 布局重构唯一入口与验收清单
+- [`../DeepSeek-Harness-界面设计方案.md`](../DeepSeek-Harness-界面设计方案.md)：v3 信息架构与抽屉/输入区设计（历史）
 - [`../android/README.md`](../android/README.md)：Kotlin 模块、Bridge、配对、运行
 - [`../DeepSeek-Harness-移动端开发方案.md`](../DeepSeek-Harness-移动端开发方案.md)：总体架构与路线图

@@ -1,12 +1,10 @@
 # DeepSeek Harness 插件开发文档
 
-> **⚠️ 已被 [`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md) 取代。**
-> 本文保留为 v2 契约与端点参考；与 v4 冲突的结论（尤其"P2P 留在 Go 网关"、
-> "常驻资源在 `apply` 里建"）一律以 v4 方案为准，对照表见 v4 文档 §14。
+> **定位（2026-12-16）**：v2 契约与端点参考。原“薄 fork”集成路线（[`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md)）未采用；现行宿主形态与边界以 [`DeepSeek-Harness-插件与APK总体规格书.md`](DeepSeek-Harness-插件与APK总体规格书.md) 为准。
 
-> **基座：`WNLUO/dsh-mobile-plugin` 0.5.x**
+> **基座：`WNLUO/dsh-mobile-plugin` 0.5.x（上游参考）**
 > **客户端：自研 APK `dev.dsh.mobile`（Flutter + Kotlin），走 v2 协议**
-> **做法：保留上游 v1，把 v2 网关作为插件内的一个子模块并进去；APK 侧不改代码**
+> **做法：当前为独立 `host-plugin/`（`dsh-mobile-gateway`），v2-only；下文“并入上游 v1 子模块”的描述已废弃**
 >
 > 本机检出：`/path/to/dsh-outer-link`（二改版 `dsh-outer-link` 0.5.177，协议身份保持 `dsh-mobile-plugin`）
 > v2 参考实现：`/path/to/dsh-mobile/host-plugin`（`dsh-mobile-gateway`）
