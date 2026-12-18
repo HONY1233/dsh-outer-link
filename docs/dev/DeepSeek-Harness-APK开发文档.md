@@ -31,7 +31,7 @@ DeepSeek Harness APK 是 **Flutter 原生客户端**，不是 WebView 套壳：
 | 发布 ABI | `arm64-v8a` |
 | Debug 默认 ABI | `x86_64`（模拟器）；真机用 `-PdshDebugAbi=arm64-v8a` |
 
-当前工作区实测体积：Debug 约 125 MB（x86_64）；Release 0.5.6 为 64,845,038 B（约 61.8 MB，arm64，本地构建已核验），0.5.5 为 64,845,038 B（本地构建已核验），0.5.4 为 64,845,038 B（本地构建已核验），0.5.3 为 64,845,038 B（本地构建已核验），0.5.2 为 64,845,038 B（本地构建已核验），0.5.0 为 64,845,038 B（已发布），0.4.0 为 64,861,422 B，0.3.1 为 64,845,038 B。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
+当前工作区实测体积：Debug 约 125 MB（x86_64）；Release 0.5.6 发布候选为 133,435,457 B（约 127.3 MiB，arm64，含本地引擎资产，2026-12-19 构建并发布核验通过），0.5.5 为 64,845,038 B（本地构建已核验），0.5.4 为 64,845,038 B（本地构建已核验），0.5.3 为 64,845,038 B（本地构建已核验），0.5.2 为 64,845,038 B（本地构建已核验），0.5.0 为 64,845,038 B（已发布），0.4.0 为 64,861,422 B，0.3.1 为 64,845,038 B。体积会随 Flutter 引擎、tsnet AAR 和依赖变化，发布记录应写实际值。
 
 ## 2. APK 分层
 
@@ -356,15 +356,15 @@ npm test
 - [ ] 后台通知、审批动作、会话恢复符合改动范围
 - [ ] 未验证项在发布记录中明确列出，不写成“已通过”
 
-### 0.5.6 验收记录（2026-12-16）
+### 0.5.6 验收记录（2026-12-16；2026-12-19 发布候选复核）
 
 | 项 | 结果 |
 |---|---|
 | 构建门禁 | ✅ `contract/validate.py` 通过；宿主 151/151；`flutter analyze` 0 issue / 209 测试（12 golden）通过；Android `:core:model:testDebugUnitTest`（16）、`:core:net:testDebugUnitTest`、`:core:design:testDebugUnitTest`（5）、`:app:testDebugUnitTest`（43）、`:app:lintDebug` 通过 |
 | 0.5.6 迭代 | ✅ 启动动画完整播放：`PixelWhale` 改为单次完整播放并提供 `onCompleted`（图集失败/reduced-motion 立即完成）；`SplashScreen` 新增 `animationActive`/`onAnimationCompleted`，系统 splash 退出后才起播；`DshFlutterApp` 移除 900ms 固定最短展示，改为等完整鲸鱼播放（2×，约 2.85s）和根状态都就绪后才进入，保留 5s 平台事件兜底与 8s 动画兜底；新增 `startup_test.dart` 与扩展 `splash_test.dart`，golden 未变化 |
-| 包体与签名 | ✅ 64,845,038 B，`0.5.6 (12)`，仅 `arm64-v8a`，v1+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `21f53ab73c753b54980b05e0be658b74dc5061cb60e782ce208a4e42071b40d2`，`tools/verify-release.sh` 核验通过（含 `zipalign -c -P 16 4` 与源码地址注入） |
-| GitHub Release 资产 | ⏳ 尚未创建 tag `v0.5.6` / 上传 `dsh-mobile-0.5.6-arm64-v8a.apk`（对外发布需用户明确确认） |
-| 未验证 | ⚠️ 未启动模拟器或真机做 0.5.6 冷启动手动验收；启动门控由 Flutter widget 测试与 release 构建核验覆盖，真机系统 splash 退出时序与 2.85s 完整播放观感待按上文清单补冒烟 |
+| 包体与签名 | ✅ 发布候选 133,435,457 B，`0.5.6 (12)`，仅 `arm64-v8a`，v2+v3，证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`，APK SHA-256 `6c8971478c40f8ca73153f5f7e8c0d278c9b2ec40f74d343c0e32b8448de11aa`；按用户确认的当前公开仓库地址注入 `DSH_SOURCE_URL`，`tools/verify-release.sh --source-url ... --version 0.5.6 --version-code 12 --json` 核验通过（含 v2+v3、`zipalign -c -P 16 4` 与源码地址存在性）；`tools/scan_release_hygiene.py` 1551 files / 0 findings；契约/目标契约/追踪矩阵/门禁证据/`git diff --check` 通过 |
+| GitHub Release 资产 | ✅ tag `v0.5.6` 已推送；`dsh-mobile-0.5.6-arm64-v8a.apk` 已上传（133,435,457 B），GitHub asset digest `sha256:6c8971478c40f8ca73153f5f7e8c0d278c9b2ec40f74d343c0e32b8448de11aa` 与本地 SHA-256 一致；Release 标题 `DeepSeek Harness 0.5.6` |
+| 未验证 | ⚠️ 发布候选 APK 未在真机/模拟器手动安装冷启动；M6 纯模拟器验收为 AVD `zcode_test` Android 15 x86_64 instrumentation 11/11 与 debug 首页冷启动；启动门控由 Flutter widget 测试与 release 构建核验覆盖，真机系统 splash 退出时序与 2.85s 完整播放观感待真机补冒烟。真实设备、真实账号、外部通道、灰度数据按明确豁免登记，不声称通过 |
 
 ### 0.5.5 验收记录（2026-12-16）
 

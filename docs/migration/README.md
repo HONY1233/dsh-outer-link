@@ -1,6 +1,6 @@
 # P-04 迁移文档与 M0 证据
 
-> **状态**：M0 完成（总纲 v2.0 合并版，G0 条件通过）；M1–M5 完成/G1–G5 通过（M4 为本地库级 + Android 15 x86_64 模拟器范围，M5 含明确豁免）；**M6 完成/G6 条件通过（纯模拟器范围，明确豁免；用户决定 2026-12-18）**。
+> **状态**：M0 完成（总纲 v2.0 合并版，G0 条件通过）；M1–M5 完成/G1–G5 通过（M4 为本地库级 + Android 15 x86_64 模拟器范围，M5 含明确豁免）；**M6 完成/G6 条件通过（纯模拟器范围，明确豁免；用户决定 2026-12-18）**；2026-12-19 用户批准公开仓库源码地址并指示发布后已构建/核验 `0.5.6 (12)` 候选并发布 GitHub Release `v0.5.6`（纯模拟器豁免口径不变）。
 > **入口**：[`DeepSeek-Harness-上游架构迁移落地计划书.md`](../plan/DeepSeek-Harness-上游架构迁移落地计划书.md) · [`DeepSeek-Harness-上游架构迁移立项书.md`](../plan/DeepSeek-Harness-上游架构迁移立项书.md) · [`DeepSeek-Harness-规格增补条文.md`](../spec/DeepSeek-Harness-规格增补条文.md)
 
 ## 当前 M0 产物
@@ -23,7 +23,7 @@
 | M3 | [`docs/evidence/p04-m3/README.md`](../evidence/p04-m3/README.md) — 文件/稳定性/通知推送与外部通道消费/面板本地化/诊断 | 完成（G3 通过；真机/账号项归 M6 待实测） |
 | M4 | [`docs/evidence/p04-m4/README.md`](../evidence/p04-m4/README.md) — 真实 Node 24 本地引擎/能力端点/前台返回重启/Provider 库级接缝/存储与模拟器演练 | 完成（G4 通过，本地库级 + Android 15 x86_64 模拟器范围；arm64 真机/渠道/完整上游闭包/真实 SAF/双活 UI 等明确豁免） |
 | M5 | [`docs/evidence/p04-m5/README.md`](../evidence/p04-m5/README.md) — 三档特权门禁/状态派生 | 完成（G5 通过，范围限定，含交互/凭据真实宿主 wire 与真机矩阵明确豁免） |
-| M6 | [`docs/evidence/p04-m6/README.md`](../evidence/p04-m6/README.md) — 发布列车/`releaseId` 不可变/三方比对/回滚阈值/迁移脚本/发布 manifest CLI；[`checklists.md`](../evidence/p04-m6/checklists.md)、[`gray-matrix.md`](../evidence/p04-m6/gray-matrix.md)、[`switch-archive-plan.md`](../evidence/p04-m6/switch-archive-plan.md) | 完成/G6 条件通过（纯模拟器范围，明确豁免）：AVD `zcode_test` Android 15 x86_64 仪器测试 11 例 + 首页冷启动通过；真实设备/账号/外部通道/灰度/发布候选/物理归档/对外发布按用户决定豁免或暂缓，不声称通过 |
+| M6 | [`docs/evidence/p04-m6/README.md`](../evidence/p04-m6/README.md) — 发布列车/`releaseId` 不可变/三方比对/回滚阈值/迁移脚本/发布 manifest CLI；[`checklists.md`](../evidence/p04-m6/checklists.md)、[`gray-matrix.md`](../evidence/p04-m6/gray-matrix.md)、[`switch-archive-plan.md`](../evidence/p04-m6/switch-archive-plan.md) | 完成/G6 条件通过（纯模拟器范围，明确豁免）：AVD `zcode_test` Android 15 x86_64 仪器测试 11 例 + 首页冷启动通过；真实设备/账号/外部通道/灰度/物理归档按明确豁免或待实际切换，不声称通过；2026-12-19 已按用户授权构建/核验候选并发布 v0.5.6 |
 
 ## 已处理决策与残余
 

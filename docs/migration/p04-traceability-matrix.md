@@ -1,6 +1,6 @@
 # P-04 条文—门禁—断言—实现追踪矩阵（M0 合并版 + M1 首轮）
 
-> **状态**：M0-03 骨架建立 + M0-04 总纲 v2.0 合并版并入（2026-12-16）；M1 首轮基线实现见 [`docs/evidence/p04-m1/README.md`](../evidence/p04-m1/README.md)；M2/M3 收口见 [`docs/evidence/p04-m2/README.md`](../evidence/p04-m2/README.md)、[`docs/evidence/p04-m3/README.md`](../evidence/p04-m3/README.md)（G2/G3 通过）；M4/M5/M6 收口并按纯模拟器/范围限定/明确豁免登记（G4/G5/G6 条件通过；M6 真实设备、真实账号、外部通道端到端、灰度与发布候选未执行，不声称通过）。
+> **状态**：M0-03 骨架建立 + M0-04 总纲 v2.0 合并版并入（2026-12-16）；M1 首轮基线实现见 [`docs/evidence/p04-m1/README.md`](../evidence/p04-m1/README.md)；M2/M3 收口见 [`docs/evidence/p04-m2/README.md`](../evidence/p04-m2/README.md)、[`docs/evidence/p04-m3/README.md`](../evidence/p04-m3/README.md)（G2/G3 通过）；M4/M5/M6 收口并按纯模拟器/范围限定/明确豁免登记（G4/G5/G6 条件通过；M6 真实设备、真实账号、外部通道端到端与灰度未执行，不声称通过；2026-12-19 用户批准公开仓库源码地址并指示发布后，`0.5.6 (12)` 候选已构建/核验并创建 GitHub Release `v0.5.6`，纯模拟器豁免口径不变）。
 > **来源**：[`DeepSeek-Harness-规格增补条文.md`](../spec/DeepSeek-Harness-规格增补条文.md)（修订版）、[`DeepSeek-Harness-上游架构迁移落地计划书.md`](../plan/DeepSeek-Harness-上游架构迁移落地计划书.md)、[`docs/evidence/p04-m0/baseline.md`](../evidence/p04-m0/baseline.md)。
 > **用法**：每行最终补充「总纲章节 / 自动化或手工用例 / 实现位置 / 证据路径」；未执行不得写成通过；豁免需写明理由与用户确认。
 > **状态枚举**：`待开始`（尚未实现/未并入）、`阻塞`（缺上游规格或输入）、`进行中`、`通过`、`豁免`。
@@ -61,7 +61,7 @@
 | F22 | 换代在途写分类 | M1/M3 | 通过（范围限定） | 共享门禁写分类/ACTIVATING 503 复用 requestId/主要写 handler 成功一次重放与四门 adopt 全链单测通过；Android createSession/selectSessionMode/plugin toggle 幂等键透传与重试逻辑已有；真机端到端归 M6 |
 | F23 | 排队项不进 pending | M3 | 通过 | 宿主 generation 保留、提问/审批独立通道与队列项不进入 pending 单测（`approval-state.test.js`、`interactions.test.js`、`sessions-resume.test.js`）；客户端 pending 只呈现真实交互；真机执行期验收归 M6 |
 | F24 | 回滚后缓存收敛 | M3/M6 | 通过（范围限定） | 本地安装缓存按 (edition,instanceId) 版本号校验/旧 schema 重置不触碰 session root（local-lifecycle.test.js）、发布回滚不新 releaseId（release-manifest.test.js/release-train.test.js）通过；M6 整列回滚切换与快照收敛演练归 M6 |
-| F25 | 三方比对失败硬拦截 | M6 | 豁免 | **纯模拟器范围豁免（用户决定 2026-12-18）**：`release-train.test.js`/`release-manifest-cli.test.js` 已覆盖三方比对与不匹配分类；无发布候选/实际发布批次，实体硬拦截切换未接线，不记为通过 |
+| F25 | 三方比对失败硬拦截 | M6 | 豁免 | **纯模拟器范围豁免（用户决定 2026-12-18）**：`release-train.test.js`/`release-manifest-cli.test.js` 已覆盖三方比对与不匹配分类；2026-12-19 仅单包 GitHub Release 发布（未提供 manifest、未执行发布列车批次），实体硬拦截切换未接线，不记为通过 |
 | F26 | 配对双键 | M2 | 通过 | M2 首轮：`pairing-contract.test.js` 覆盖 `(instanceId, ticket)` 双键/120s 单调钟/首扫单一 winner/重新生成作废旧票/撤销优先/不受信任分类；`pairing-store-hardening.test.js` 墙钟跳变/短票过期/撤销清票；`g2-flow.test.js` 真实 QR 解码+密封 claim 单次消费（二次 `pairing-retired`）；真机并发扫码归 M6 后续 |
 | F27 | 闭包绑定 | M4/M6 | 通过（范围限定，明确豁免） | release-manifest.test.js/release-train.test.js 覆盖 closure/manifest/版本/倾斜窗口；rootfs 闭包修复并加 local-engine-closure.test.js（36 文件、伴生件签名/篡改）；本地精简闭包绑定与 releaseId 门已测；完整上游插件集热更/正式发布列车按 G4/G6 明确豁免至 M6/后续 |
 | F28 | 特权鉴权缺失拦截 | M5/M6 | 通过（范围限定，明确豁免） | privileged-bff.test.js/privileged.test.js/m5-discipline.test.js 覆盖缺鉴权/缺 scope/缺六步/缺确认/缺审计/缺 requestId 拒绝与固定三档白名单、SCOPE_DENIED 不带 details；交互与 credentials.set 真实宿主 wire 按 G5 明确豁免至 M6/后续 |
@@ -75,7 +75,7 @@
 | A26 | 归档会话深链回落列表 | M3/M5 | 通过 | Android `resolveDeepLinkedSession` 对归档/缺失深链返回会话列表回落标记并保留归档错误提示；`SessionRepository` 同步拉取 active+archived、`BridgeState` 透传 `sessionListFallback`；Flutter 根页面切入 `SessionsScreen` 并显示「已归档」与提示（`M3ResilienceTest`、`startup_test.dart`）；真机深链验收豁免至 M6 |
 | A27 | 弱网预算不阻塞 UI | M3 | 通过 | 上传预算/暂停状态不锁输入框与发送按钮（`workspace_attachment_test.dart`）；`chooseChunkSize` 32 KiB 下限/降级、`m3-stability.test.js` 预算超限分块 429 不落盘且不扣预算；真机弱网验收归 M6 |
 | A28 | 文件/多宿主语义串不重复朗读 | M3/M5 | 通过 | 附件行与上传状态 `Semantics(excludeSemantics: true)` 禁止子文本二次朗读，`workspace_attachment_test.dart` 断言语义标签仅出现一次；`layout_refactor_test.dart`/`semantics_test.dart` 覆盖连接态、会话卡、设置开关、插件开关与抽屉按钮语义；全量 TalkBack 真机验收豁免至 M6 |
-| A29 | 回滚后不复用旧 releaseId 快照 | M6 | 豁免 | **纯模拟器范围豁免（用户决定 2026-12-18）**：`release-train.test.js`/`release-manifest-cli.test.js` rollback 已验证不新 releaseId/不改 CONTRACT；无发布候选与整列回滚客户端演练，旧 releaseId 快照复用端到端未执行，不记为通过 |
+| A29 | 回滚后不复用旧 releaseId 快照 | M6 | 豁免 | **纯模拟器范围豁免（用户决定 2026-12-18）**：`release-train.test.js`/`release-manifest-cli.test.js` rollback 已验证不新 releaseId/不改 CONTRACT；2026-12-19 发布未执行整列回滚演练与旧 releaseId 快照复用端到端，仍不记为通过 |
 | A30 | 诊断包不含审计原文 | M2/M3 | 通过 | M2 首轮：`log-policy.test.js`/`security-field-scan.test.js` 脱敏限额；续十八扩展 `buildDiagnosticPackage` 64 KiB 限额、结构化字段+审计条数、`doctor` CLI 投影扫描无审计原文/票据/身份文件/线路路径（`diagnostics.test.js`）；Flutter 诊断快照保存测试；真机导出扫描归 M6 |
 | J9 | 多设备、分块断线、证书、推送全挂（组定义待上游底稿细分） | M2/M3 | 豁免 | 自动化首轮：m3-stability.test.js（分块断线/预算/断电/多宿主）、interactions.test.js（多设备收敛）、transport-safety.test.js（证书固定）、push-health.test.js（推送全挂前台一次重拉）通过 |
 | J10 | 多设备、分块断线、证书、推送全挂（组定义待上游底稿细分） | M2/M3 | 豁免 | 自动化首轮：m3-stability.test.js（分块断线/预算/断电/多宿主）、interactions.test.js（多设备收敛）、transport-safety.test.js（证书固定）、push-health.test.js（推送全挂前台一次重拉）通过 |
@@ -291,3 +291,4 @@
 | 2026-12-18 | M5 完成/G5 通过（范围限定，明确豁免登记）：N-11…N-30、§5.4 历史分页/ui-*、A21–A28、X18–X30 与 D-34…D-50 状态回填；交互/凭据真实宿主 wire（A21/X27/X30 回滚演练）、真实账号/外部通道与真机/整机矩阵登记豁免；证据见 `docs/evidence/p04-m5/README.md` |
 | 2026-12-18 | M6 首轮：发布 manifest/发布列车校验 CLI 与 `verify-release.sh --manifest` 落地；新增 M6 真机/灰度矩阵定义、B.1–B.9 实现/实测核对记录、切换/归档清单；同步阶段状态与未执行项；F25/A29 仍为 skipped，真实设备/账号/外部通道/灰度与合规发布候选未执行；证据见 `docs/evidence/p04-m6/README.md` |
 | 2026-12-18 | 用户决定 M6 按纯模拟器范围收口：`zcode_test` Android 15 x86_64 模拟器仪器测试 11 例（Alerts/CredentialStore/QrDecode/LanDiscovery/LocalHostService）与应用冷启动通过；F25/A29 与真实设备/账号/外部通道/灰度/发布候选登记明确豁免；台账 pass=72 / waived=26 / skipped=0，G6 条件通过（纯模拟器范围），不声称真机通过 |
+| 2026-12-19 | 发布执行（用户批准当前公开仓库源码地址并指示发布）：构建并核验 `0.5.6 (12)` 候选（133,435,457 B，SHA-256 `6c8971478c40f8ca73153f5f7e8c0d278c9b2ec40f74d343c0e32b8448de11aa`，v2+v3，zipalign，源码地址存在；未提供 manifest）；创建 GitHub Release `v0.5.6` 并上传 `dsh-mobile-0.5.6-arm64.apk`（远端 digest 与本地一致）；纯模拟器豁免口径与 F25/A29 豁免不变 |

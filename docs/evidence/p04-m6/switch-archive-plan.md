@@ -1,23 +1,23 @@
-# P-04 M6-08 切换、归档与发布就绪清单（未执行）
+# P-04 M6-08 切换、归档与发布就绪清单（发布已执行；物理归档待切换）
 
-> **状态**：切换方案与回退/发布清单已整理（2026-12-18）；用户决定：**M6 按纯模拟器范围收口、暂不构建发布候选、模拟器验证通过后归档（现已通过条件）、GitHub Release 仅在候选通过后授权（当前无候选）**。**当前未构建合规发布候选、未切换旧实现、未物理归档、未对外发布**；本文件不包含任何个人路径、账号或真实凭据。
+> **状态**：切换方案与回退/发布清单已整理（2026-12-18）；用户决定：**M6 按纯模拟器范围收口、模拟器验证通过后归档（条件已满足）**。**2026-12-19 用户批准当前公开仓库源码地址并指示“提交推送，发布”**：已构建并核验 `0.5.6 (12)` 发布候选、推送 tag `v0.5.6`、创建 GitHub Release 并上传 `dsh-mobile-0.5.6-arm64.apk`（远端 digest 与本地一致）。**旧实现未切换、未物理归档；真实设备/账号/外部通道/灰度数据仍未执行并明确豁免**；本文件不包含任何个人路径、账号或真实凭据。
 
-## 用户决定记录（2026-12-18）
+## 用户决定记录（2026-12-18；发布授权 2026-12-19）
 
 | 决策点 | 用户选择 | 当前执行状态 |
 |---|---|---|
 | M6 真机/外部账号矩阵范围 | 纯模拟器 | AVD `zcode_test` Android 15 x86_64 仪器测试 11 例 + 首页冷启动通过；真实设备/真实账号/外部通道/灰度明确豁免（见 [`gray-matrix.md`](gray-matrix.md) §5） |
-| 合规发布候选 | 先不构建发布候选 | 未注入真实 `DSH_SOURCE_URL`，现有 APK 不是合规候选；`verify-release.sh --manifest` 工具已就绪 |
+| 合规发布候选 | 2026-12-18 决定先不构建；2026-12-19 批准公开仓库源码地址并指示发布 | 已按用户确认的当前公开仓库地址注入 `DSH_SOURCE_URL` 构建 `0.5.6 (12)` 候选；`verify-release.sh --source-url ... --version 0.5.6 --version-code 12 --json` 通过（133,435,457 B，SHA-256 `6c8971478c40f8ca73153f5f7e8c0d278c9b2ec40f74d343c0e32b8448de11aa`，v2+v3，zipalign 通过，源码地址存在）；本次未提供 manifest 文件（`--manifest` 可选校验保留） |
 | 旧实现与文档归档时点 | 模拟器验证通过后 | 条件已满足；物理归档未执行（`host-plugin/` 仍被 CI/脚本/测试引用、回退路径未切换，待实际切换动作同步改引用后移动） |
-| GitHub Release/对外发布 | 候选通过后授权发布 | 当前无候选，未创建 tag/Release/未推送；未来候选校验通过后按授权执行，仍遵守无个人信息/无凭据/TLS 不降级底线 |
+| GitHub Release/对外发布 | 2026-12-18 定“候选通过后授权”；2026-12-19 指示发布 | 已推送 tag `v0.5.6`（构建源提交 `e90b5c02f7fcda01df8d6b5679ec6cca9c7d0dce`）并创建 GitHub Release `DeepSeek Harness 0.5.6`，上传资产 `dsh-mobile-0.5.6-arm64.apk`；远端大小/digest 与本地一致 |
 
 ## 1. 当前阻断项（必须先满足）
 
 1. G6 退出：按用户决定以纯模拟器范围收口；真实上游 Host/账号/外部通道/真机矩阵与整列回滚演练按明确豁免登记，`gate-evidence-ledger.json` 为 pass=72 / waived=26 / skipped=0（F25/A29 明确豁免，不记为通过）。
 2. 迁移演练：`migration-runbook.md` 已完成本地隔离演练与模拟器仪器测试；0.5.6 → 新形态覆盖安装、旧 `host-plugin/` 实际回退启动、重配对与数据不丢的真实设备演练按纯模拟器范围豁免（未执行）。
-3. 发布候选：用户决定**先不构建发布候选**（仍需要真实源码地址注入与仓库外签名配置）；后续若改变决定，再用 `tools/verify-release.sh --manifest <release-manifest.json>` 全量校验。现有 `app-release.apk` 为缺省 Gradle 构建，未注入源码地址，不是合规发布候选。
-4. 代码卫生：`python3 tools/scan_release_hygiene.py` 0 findings；发布前仍需复跑并复核许可证与第三方声明。
-5. 用户确认：真实源码地址、发布候选构建、对外 GitHub Release 与物理归档/切换动作仍需按用户决定记录执行或另行明确指示；版本号继续保持 0.5.x 序列，除非用户明确指定新序列。
+3. 发布候选：候选已按用户确认的当前公开仓库源码地址注入并构建，`tools/verify-release.sh --source-url ... --version 0.5.6 --version-code 12 --json` 通过；未提供 release manifest 文件，`--manifest` 可选校验保留。GitHub Release `v0.5.6` 已创建并上传资产 `dsh-mobile-0.5.6-arm64.apk`，远端 digest 与本地一致。
+4. 代码卫生：`python3 tools/scan_release_hygiene.py` 已将构建后交付文件复跑为 1551 files / 0 findings；许可证与第三方声明保留在 APK `assets/legal/`。
+5. 后续确认：物理归档/切换动作仍需用户另行明确指示；版本号继续保持 0.5.x 序列，除非用户明确指定新序列；后续每次对外 Release 仍需单独确认，并继续遵守无个人信息/无凭据/TLS 不降级底线。
 
 ## 2. 源码与文档归档策略（切换前不删除）
 
@@ -40,10 +40,10 @@
 ## 4. 切换与回退步骤（待确认后执行）
 
 1. 部署前检查：G6 条件、真实设备矩阵证据、迁移备份可用、目标签名密钥在仓库外可用。
-2. 构建带注入源码地址的 release APK；运行 `tools/verify-release.sh --source-url <release-url> --version <ver> --version-code <code> --manifest <manifest>`；运行卫生扫描。
-3. 备份旧状态（legacy 目录/配置/设备库快照，按迁移手册）；在试点设备/灰度设备安装候选，记录灰度四指标与渠道比例。
-4. 观察窗口内异常按自动回滚触发器（换代 404 连续 ≥3、401 率 > 基线 2 倍、`cliChecksumFailRate` 超过阈值）整列回滚；回滚先比对 `cliAssetsHash`/`runtimeClosureHash`/manifest，不得产生新 `releaseId`/`CONTRACT`/第二 `instanceId`，不清凭据/会话归档。
-5. 切换完成后按 §2 归档旧实现与文档；对外 GitHub Release 仅在用户明确确认后创建并上传产物。
+2. 构建带注入源码地址的 release APK；运行 `tools/verify-release.sh --source-url <release-url> --version <ver> --version-code <code> --manifest <manifest>`（2026-12-19 实际执行：按用户确认的当前公开仓库地址构建 `0.5.6 (12)`；`verify-release.sh --source-url ... --version 0.5.6 --version-code 12 --json` 通过，未提供 manifest 文件）；运行卫生扫描（1551 files / 0 findings）。
+3. 备份旧状态（legacy 目录/配置/设备库快照，按迁移手册）；在试点设备/灰度设备安装候选，记录灰度四指标与渠道比例（未执行，按纯模拟器范围豁免）。
+4. 观察窗口内异常按自动回滚触发器（换代 404 连续 ≥3、401 率 > 基线 2 倍、`cliChecksumFailRate` 超过阈值）整列回滚；回滚先比对 `cliAssetsHash`/`runtimeClosureHash`/manifest，不得产生新 `releaseId`/`CONTRACT`/第二 `instanceId`，不清凭据/会话归档（未执行，纯模拟器范围豁免）。
+5. 切换完成后按 §2 归档旧实现与文档；对外 GitHub Release 仅在用户明确确认后创建并上传产物（2026-12-19 已按用户指示创建并上传；物理归档仍未执行，待实际切换）。
 
 ## 5. 关联证据
 

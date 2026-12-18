@@ -1,6 +1,6 @@
 # P-04 M6 证据（发布列车与门禁基线）
 
-> **状态**：**M6/G6 条件通过（纯模拟器范围，明确豁免；用户决定 2026-12-18）**。模拟器验证通过：AVD `zcode_test`（Android 15 x86_64）仪器测试 11 例与首页冷启动通过；真实设备、真实上游 Host、真实 provider 账号、外部通道端到端、灰度数据、发布候选构建与旧实现物理归档未执行或按豁免登记，不声称通过。
+> **状态**：**M6/G6 条件通过（纯模拟器范围，明确豁免；用户决定 2026-12-18）**。模拟器验证通过：AVD `zcode_test`（Android 15 x86_64）仪器测试 11 例与首页冷启动通过；真实设备、真实上游 Host、真实 provider 账号、外部通道端到端、灰度数据与旧实现物理归档未执行或按明确豁免登记，不声称通过。**2026-12-19 用户批准公开仓库源码地址并指示发布**：已构建 `0.5.6 (12)` 发布候选（arm64，133,435,457 B，SHA-256 `6c8971478c40f8ca73153f5f7e8c0d278c9b2ec40f74d343c0e32b8448de11aa`，v2+v3，源码地址注入），`tools/verify-release.sh`、发布卫生与契约/追踪/门禁校验通过，并创建 GitHub Release `v0.5.6`（资产 `dsh-mobile-0.5.6-arm64.apk`，远端 digest 与本地一致）；纯模拟器验收口径不变，真机/账号/外部通道/灰度/F25/A29 实体批次仍为豁免。
 
 ## 已落地（本轮）
 
@@ -13,14 +13,18 @@
 | M6-05 全量门禁自动化 | 库级基线 + CI 接入 + 台账收口 | `tools/validate_gate_evidence.py` + `contract/shared/gate-evidence-ledger.json`：逐项覆盖 F15–F28/A19–A30/J9–J20/X1–X60（98 项）、门禁 ①′–⑧、`caseId` 含 `releaseId`、pass 必须带证据+维度、waived 必须带理由、禁止家目录路径；`lib/mobile-v1/host-json-fields.js` 校验宿主 JSON 可选字段类型/封闭枚举且不默认填充；新增 `test/mobile-v1/host-json-fields.test.js`；CI `contract` job 已挂 `validate_gate_evidence.py`。当前台账 **pass=72 / waived=26 / skipped=0**（F25、A29 按纯模拟器范围明确豁免）；门禁 ①′/⑥/⑦/⑧ 为 waived，门禁 ⑤ 覆盖 98 项逐项登记 |
 | M6-06 真机与灰度矩阵 | 完成（纯模拟器范围收口；真实设备/账号/灰度明确豁免） | 新增 [`gray-matrix.md`](gray-matrix.md)：门禁 ⑦ 八类矩阵节点、已有库级/模拟器证据、门禁 ⑧ 四指标/渠道比例/换代率与自动回滚阈值定义及实测记录模板；2026-12-18 模拟器复验记录见下。真实设备、真实上游 Host/provider 账号、外部通道端到端与灰度数据按用户决定明确豁免，不记为通过 |
 | M6-07 文档与检查清单闭环 | 完成（核对记录与索引同步；物理归档待实际切换执行） | 新增 [`checklists.md`](checklists.md)：B.1–B.9 逐项核对（库级/模拟器可核对项与未执行/豁免项分列）；同步 `docs/migration/README.md`、`docs/README.md` 与根 README 阶段状态；`规格增补条文` 与旧实现物理归档条件按用户决定为模拟器验证通过（现已满足），但 `host-plugin/` 仍被 CI/脚本/测试直接引用、回退路径未切换，物理移动待实际切换动作，本文件不声称已归档 |
-| M6-08 切换与发布就绪 | 完成（纯模拟器范围；发布候选/切换/对外发布按用户决定暂缓） | `tools/verify-release.sh --manifest FILE` 接入 `scripts/release-manifest.mjs verify-manifest` 校验 schema/版本匹配，CLI/文本输出附 manifest 校验状态；`bash -n` 与现有 APK 冒烟通过（版本不匹配被拒绝、匹配 manifest 进入源码地址检查，确认缺省构建不是合规候选）。[`switch-archive-plan.md`](switch-archive-plan.md) 记录发布候选/回退包/切换/旧实现归档策略；用户决定先不构建发布候选；GitHub Release 仅在候选通过后授权（当前无候选，不发布）。`tools/scan_release_hygiene.py` 1551 files / 0 findings |
+| M6-08 切换与发布就绪 | 完成（候选已构建/核验并发布 v0.5.6；物理归档待实际切换） | `tools/verify-release.sh --manifest FILE` 接入 `scripts/release-manifest.mjs verify-manifest` 校验 schema/版本匹配，CLI/文本输出附 manifest 校验状态；[`switch-archive-plan.md`](switch-archive-plan.md) 记录发布候选/回退包/切换/旧实现归档策略。2026-12-19 按用户批准用当前公开仓库地址注入 `DSH_SOURCE_URL` 构建 `0.5.6 (12)` 候选并通过 `verify-release.sh --source-url ... --version 0.5.6 --version-code 12 --json`（v2+v3、zipalign、ABI、源码地址、SHA-256）；推送 tag `v0.5.6` 并创建 GitHub Release，资产 `dsh-mobile-0.5.6-arm64.apk` 远端 digest 与本地一致；`tools/scan_release_hygiene.py` 1551 files / 0 findings |
 
 ## 范围与豁免（纯模拟器收口）
 
 - **已实测**：AVD `zcode_test` Android 15 x86_64，Wi-Fi 连接 AndroidWifi 后，Android instrumentation 11 例全部通过（`AlertsInstrumentedTest` 2、`CredentialStoreTest` 3、`QrDecodeTest` 2、`LanDiscoveryTest` 2、`LocalHostServiceTest` 2）；debug APK 冷启动 `dev.dsh.mobile/.FlutterMainActivity` 成功（Top resumed，无 FATAL）。`AlertsInstrumentedTest` 对异步通知发送/清除改为有界轮询（测试稳定性修复）。
-- **明确豁免/未执行**：真实设备六链路与稳定性四件套、真实上游 Host 逐方法抓包、真实 provider 账号登录/绑定/解绑、ZeroNews/节点小宝真实外部通道端到端、灰度四指标/渠道比例/换代率采集、0.5.6 → 新形态真机覆盖安装与旧 host-plugin 实际回退启动、合规发布候选构建与切换/对外发布。
-- **台账**：F15–F28/A19–A30/J9–J20/X1–X60 共 98 项：72 pass / 26 waived / 0 skipped；F25/A29 的库级/CLI 逻辑已测但实体发布批次未执行，按明确豁免登记，不记为通过。
-- **归档与发布决定**：用户选择“纯模拟器”范围收口；先不构建发布候选；归档时点为模拟器验证通过后（条件已满足，物理归档待实际切换）；GitHub Release 仅在候选通过后授权，当前无候选，未创建任何 Release/未对外发布。
+- **明确豁免/未执行**：真实设备六链路与稳定性四件套、真实上游 Host 逐方法抓包、真实 provider 账号登录/绑定/解绑、ZeroNews/节点小宝真实外部通道端到端、灰度四指标/渠道比例/换代率采集、0.5.6 → 新形态真机覆盖安装与旧 host-plugin 实际回退启动、旧实现物理归档（待实际切换）。
+- **台账**：F15–F28/A19–A30/J9–J20/X1–X60 共 98 项：72 pass / 26 waived / 0 skipped；F25/A29 的库级/CLI 逻辑已测但实体发布列车/发布批次未执行，按明确豁免登记，不记为通过。
+- **归档与发布执行**：用户选择“纯模拟器”范围收口；归档时点为模拟器验证通过后（条件已满足，物理归档待实际切换）；2026-12-19 用户批准当前公开仓库源码地址并指示提交/推送/发布后，已构建并核验 `0.5.6 (12)` 发布候选并创建 GitHub Release `v0.5.6`；未创建发布列车批次、未做灰度采集、未做旧实现物理归档。
+
+## 验证记录（2026-12-19，发布候选与 GitHub Release）
+
+按用户指示“提交推送，发布”与确认的当前公开仓库源码地址，执行 `./tools/build-android.sh :app:assembleRelease -Pdart-defines="$DEF"`（`DEF` 为 base64 编码的 `DSH_SOURCE_URL`）生成候选；`tools/verify-release.sh --source-url <当前公开仓库地址> --version 0.5.6 --version-code 12 --json` 返回 `ok:true`：`package=dev.dsh.mobile`、`versionName=0.5.6`、`versionCode=12`、`label=DeepSeek Harness`、仅 arm64、`sizeBytes=133435457`、`sha256=6c8971478c40f8ca73153f5f7e8c0d278c9b2ec40f74d343c0e32b8448de11aa`、v2+v3 签名且证书 SHA-256 `9fe8eb77cc85434b61831e329770e92cbd7f73967068bd9d9e192daf63580498`、`zipalign=true`、`sourceUrlPresent=true`；本次未提供 release manifest 文件（`manifest:null`；`--manifest` 可选校验保留，发布列车/实体批次仍豁免）。`python3 tools/scan_release_hygiene.py` 报告 1551 files / 0 findings；`validate_traceability.py`、`contract/validate.py`、`validate_target_contract.py`、`validate_gate_evidence.py` 与 `git diff --check` 均通过。已推送 tag `v0.5.6`（指向构建源提交 `e90b5c02f7fcda01df8d6b5679ec6cca9c7d0dce`）并创建 GitHub Release `DeepSeek Harness 0.5.6`，上传 `dsh-mobile-0.5.6-arm64.apk`；`gh release view v0.5.6` 返回资产大小 133,435,457 B、digest `sha256:6c8971478c40f8ca73153f5f7e8c0d278c9b2ec40f74d343c0e32b8448de11aa`（与本地一致）、`state=uploaded`。纯模拟器豁免口径不变，真实设备/账号/外部通道/灰度/F25/A29 实体批次未执行、不声称通过。
 
 ## 验证记录（2026-12-18 续十一，纯模拟器收口）
 
