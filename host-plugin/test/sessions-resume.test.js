@@ -7,7 +7,7 @@ import e2ee from '../src/vendor/e2ee.cjs'
 import { dropDeviceStreams, listSessions, readMessages, streamSession } from '../src/sessions.js'
 import { pairingAllowed } from '../src/routes.js'
 
-const BASE = '/api/mobile/v2'
+const BASE = '/api/mobile/v1'
 
 /** A durable assistant message record with a dense event seq. */
 function record(seq, text = `m${seq}`) {

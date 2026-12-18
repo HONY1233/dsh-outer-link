@@ -80,6 +80,15 @@
             android:foregroundServiceType="dataSync"
             android:stopWithTask="false" />
 
+        <!-- Local Host edition engine shell; explicit env + closure are validated
+             in its own process and failures stop closed with no implicit fallback. -->
+        <service
+            android:name=".local.LocalHostService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:process=":bg"
+            android:stopWithTask="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

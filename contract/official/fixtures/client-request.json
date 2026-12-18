@@ -1,0 +1,6 @@
+{
+  "type": "client-request",
+  "rpcId": "r1",
+  "method": "host.describe",
+  "payload": {}
+}

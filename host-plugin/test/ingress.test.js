@@ -36,7 +36,7 @@ test('forwards only the mobile API and rewrites Host', { timeout: 15_000 }, asyn
   const target = http.createServer((req, res) => {
     seenHost = req.headers.host
     seenForwarded = req.headers['x-forwarded-host'] ?? ''
-    if (req.url === '/api/mobile/v2/health') {
+    if (req.url === '/api/mobile/v1/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end('{"ok":true}')
       return
@@ -56,10 +56,10 @@ test('forwards only the mobile API and rewrites Host', { timeout: 15_000 }, asyn
         disposers.push(factory())
       },
     },
-    { basePath: '/api/mobile/v2', ingress: { enabled: true, host: '127.0.0.1', port } },
+    { basePath: '/api/mobile/v1', ingress: { enabled: true, host: '127.0.0.1', port } },
   )
 
-  const response = await waitFor(`http://127.0.0.1:${port}/api/mobile/v2/health`)
+  const response = await waitFor(`http://127.0.0.1:${port}/api/mobile/v1/health`)
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { ok: true })
   assert.equal(seenHost, `127.0.0.1:${targetPort}`)
@@ -96,7 +96,7 @@ test('proxies websocket upgrades for signaling', { timeout: 15_000 }, async () =
         disposers.push(factory())
       },
     },
-    { basePath: '/api/mobile/v2', ingress: { enabled: true, host: '127.0.0.1', port } },
+    { basePath: '/api/mobile/v1', ingress: { enabled: true, host: '127.0.0.1', port } },
   )
 
   const ws = new WebSocket(`ws://127.0.0.1:${port}/rtc/ws`)
@@ -117,11 +117,11 @@ test('proxies websocket upgrades for signaling', { timeout: 15_000 }, async () =
   await new Promise((resolve) => target.close(resolve))
 })
 
-test('allowlist covers only the v2 base and signaling', () => {
-  assert.equal(allowed('/api/mobile/v2/health', '/api/mobile/v2'), true)
-  assert.equal(allowed('/api/mobile/v2/sessions/1/stream?x=1', '/api/mobile/v2'), true)
-  assert.equal(allowed('/rtc/ws', '/api/mobile/v2'), true)
-  assert.equal(allowed('/api/mobile/v20/health', '/api/mobile/v2'), false)
-  assert.equal(allowed('/rtc/wsx', '/api/mobile/v2'), false)
-  assert.equal(allowed('/', '/api/mobile/v2'), false)
+test('allowlist covers only the v1 base and signaling', () => {
+  assert.equal(allowed('/api/mobile/v1/health', '/api/mobile/v1'), true)
+  assert.equal(allowed('/api/mobile/v1/sessions/1/stream?x=1', '/api/mobile/v1'), true)
+  assert.equal(allowed('/rtc/ws', '/api/mobile/v1'), true)
+  assert.equal(allowed('/api/mobile/v10/health', '/api/mobile/v1'), false)
+  assert.equal(allowed('/rtc/wsx', '/api/mobile/v1'), false)
+  assert.equal(allowed('/', '/api/mobile/v1'), false)
 })

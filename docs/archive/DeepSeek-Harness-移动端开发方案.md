@@ -1,9 +1,9 @@
 # DeepSeek Harness 移动端开发方案 v2
 
-> 状态：历史方案（截至 0.4.0；2026-12-14）。0.5.0 及以后以 [`DeepSeek-Harness-插件与APK总体规格书.md`](../../DeepSeek-Harness-插件与APK总体规格书.md) 为准 · 适用范围：Android 客户端 + DeepSeek Harness 宿主移动网关
+> 状态：历史方案（截至 0.4.0；2026-12-14）。0.5.0 及以后以 [`DeepSeek-Harness-插件与APK总体规格书.md`](../spec/DeepSeek-Harness-插件与APK总体规格书.md) 为准 · 适用范围：Android 客户端 + DeepSeek Harness 宿主移动网关
 > 基线：`/path/to/deepseek-harness`（DeepSeek Harness 0.2.3-alpha.4）、`/path/to/dsh-mobile/{contract,host-plugin,android,tools}`
 > 旧版：`/path/to/dsh-mobile/DeepSeek-Harness-移动端开发方案.v1.md`（原生 Android-only 版本，已被本文件取代）
-> APK 构建/签名/发布/安装/验收的最新事实以 [`DeepSeek-Harness-APK开发文档.md`](../../DeepSeek-Harness-APK开发文档.md) 为准；本文保留总体架构、协议与路线图。
+> APK 构建/签名/发布/安装/验收的最新事实以 [`DeepSeek-Harness-APK开发文档.md`](../dev/DeepSeek-Harness-APK开发文档.md) 为准；本文保留总体架构、协议与路线图。
 
 **状态标记**
 
@@ -25,7 +25,7 @@
 |---|---|
 | 客户端形态 | **Flutter 做前端 + Kotlin 做协议核心**（Android add-to-app）；不做 iOS/KMP |
 | 宿主网关 | 保留并扩展现有 Node `host-plugin`；**Go 宿主进程归档**，P2P 用 `werift`，tailnet 用 APK 内 `tsnet` |
-| 协议 | v2：`/api/mobile/v2` HTTP/SSE + 设备凭据 + 逐请求签名 + AES-256-GCM 信封 |
+| 协议 | v2：`/api/mobile/v1` HTTP/SSE + 设备凭据 + 逐请求签名 + AES-256-GCM 信封 |
 | 网络路径 | LAN 直连 → WebRTC P2P → tailnet（APK 内）→ Cloudflare；**直连优先，中继兜底** |
 | P2P | Node `werift` 对端 + App WebRTC；`/rtc/ws` 协议不变 |
 | 后台 | **Kotlin 前台服务 + SessionRepository 持有 SSE**；Flutter Activity 可被杀，核心连接不丢 |
@@ -165,7 +165,7 @@
         │                               │ local HTTP/SSE
 ┌───────▼───────────────────────────────▼──────────────┐
 │ DeepSeek Harness Host Plugin（Node）                               │
-│  /api/mobile/v2：配对、设备、会话、SSE、输入、交互      │
+│  /api/mobile/v1：配对、设备、会话、SSE、输入、交互      │
 └───────────────────────┬──────────────────────────────┘
                         │ 进程内扩展点
 ┌───────────────────────▼──────────────────────────────┐
@@ -234,7 +234,7 @@ EventChannel("dev.dsh.mobile/state")
 
 历史设计（Go 进程已归档，不再随产品发布；以下仅存档）：
 
-- `/api/mobile/v2/*`：HTTP/SSE 透明代理。
+- `/api/mobile/v1/*`：HTTP/SSE 透明代理。
 - `/ws`：WebSocket 统一传输（请求/事件/取消/心跳）。
 - `/rtc/ws`：WebRTC 信令（SDP/ICE）；DataChannel `dsh` 已用于 P2P 探测，后续承载 v2 HTTP/SSE 帧。
 - `/gateway/health`：本机与上游健康。
@@ -307,9 +307,9 @@ DshTransport（Kotlin 接口）
 - 宿主绑定非回环地址时发布 `_dsh-v2._tcp`：
   - PTR：`_dsh-v2._tcp.local` → `<name> (<instanceId>)._dsh-v2._tcp.local`
   - SRV：实例名 → 端口/target
-  - TXT：`proto=2`、`instance`、`path`、`name`
+  - TXT：`proto=1`、`instance`、`path`、`name`
   - A/AAAA：绑定地址
-- App `NsdManager` 浏览，过滤 `proto=2`，选中后填 base URL；仍要扫码/粘贴票据。Flutter 配对页与冻结的 Compose 前端均接入同一 `LanDiscovery`。
+- App `NsdManager` 浏览，过滤 `proto=1`，选中后填 base URL；仍要扫码/粘贴票据。Flutter 配对页与冻结的 Compose 前端均接入同一 `LanDiscovery`。
 - 旧版 `_dsh-mobile._tcp` 属于上游 0.5.x，不复用。
 - 绑定 `127.0.0.1` 时不广播；WSL 与 Windows 模拟器多播不互通，跨机 mDNS 未端到端验证。
 
@@ -368,7 +368,7 @@ DeepSeek Harness host-plugin（127.0.0.1:3090）
 - DataChannel 帧（示例）：
 
 ```json
-{"t":"req","id":"1","method":"GET","path":"/api/mobile/v2/sessions","body":""}
+{"t":"req","id":"1","method":"GET","path":"/api/mobile/v1/sessions","body":""}
 {"t":"res","id":"1","status":200,"body":"<base64>"}
 {"t":"evt","id":"1","seq":42,"data":"<base64 SSE 帧>"}
 {"t":"end","id":"1"}
@@ -437,7 +437,7 @@ Android App
   ├─ P2pTunnel → DataChannel ► plugin /rtc/ws（WebRTC/werift）
   └─ https 线路 ───────────► Cloudflare → mobile-ingress
 
-mobile-ingress（Node，仅 /api/mobile/v2/* 与 /rtc/ws）
+mobile-ingress（Node，仅 /api/mobile/v1/* 与 /rtc/ws）
   Host: 127.0.0.1:<DeepSeek Harness web port>，剥离逐跳头，SSE 直通
         │
         ▼
@@ -449,7 +449,7 @@ DeepSeek Harness webServer + host-plugin（现有 v2 路由）
 - DeepSeek Harness 的 `trustedHosts` 默认只信回环与绑定地址；Cloudflare/tailnet 的 Host 会被 403，且不同部署的 Host 组合不可穷举。
 - 入口只转发移动 API 与信令，不暴露完整 DeepSeek Harness Web UI；Host 统一改写为 `127.0.0.1:<port>`，任何外部域名都无需改 DeepSeek Harness 启动参数。
 - 同一入口同时服务 LAN、tailnet、Cloudflare：换端口只需重配线路，不需要动 DeepSeek Harness 本身。
-- 路径白名单：`/api/mobile/v2/*`、`/rtc/ws`；其余 404。升级请求按原始 socket 转发。
+- 路径白名单：`/api/mobile/v1/*`、`/rtc/ws`；其余 404。升级请求按原始 socket 转发。
 
 #### 线路模型（对齐上游 `docs/line-integration.md`）
 
@@ -631,7 +631,7 @@ data class Line(
 
 - 服务类型：`_dsh-v2._tcp`。
 - 广播不含凭据/票据；只用于预填地址。
-- App 只接受 TXT `proto=2`；不把旧 `_dsh-mobile._tcp` 混入。
+- App 只接受 TXT `proto=1`；不把旧 `_dsh-mobile._tcp` 混入。
 - 发现不等于配对；配对仍需票据。
 
 ### 6.7 错误、幂等、时钟

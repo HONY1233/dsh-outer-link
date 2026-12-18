@@ -3,17 +3,32 @@ package dev.dsh.mobile.bridge
 import dev.dsh.mobile.core.model.ChatItem
 import dev.dsh.mobile.core.model.ChatMessage
 import dev.dsh.mobile.core.model.ContextNode
+import dev.dsh.mobile.core.model.CordisInspectProvider
+import dev.dsh.mobile.core.model.CordisInspectQueryResponse
 import dev.dsh.mobile.core.model.FileAttachmentRef
+import dev.dsh.mobile.core.model.LspQueryResponse
+import dev.dsh.mobile.core.model.LspRange
 import dev.dsh.mobile.core.model.ImageAttachmentRef
+import dev.dsh.mobile.core.model.MessageFeedbackItem
 import dev.dsh.mobile.core.model.PendingApproval
 import dev.dsh.mobile.core.model.PendingInteraction
 import dev.dsh.mobile.core.model.PendingQuestion
+import dev.dsh.mobile.core.model.ScheduleEntry
+import dev.dsh.mobile.core.model.ScheduleHistoryRecord
 import dev.dsh.mobile.core.model.PluginContentResponse
 import dev.dsh.mobile.core.model.PluginDeliverableFile
 import dev.dsh.mobile.core.model.PluginSection
 import dev.dsh.mobile.core.model.ToolNode
 import dev.dsh.mobile.data.AppState
 import dev.dsh.mobile.data.ConversationState
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 
 /**
  * Converts app state into StandardMessageCodec values for Flutter.
@@ -56,6 +71,7 @@ object BridgeState {
         "archivedSessions" to state.archivedSessions.map(::sessionRow),
         "sessionsLoading" to state.sessionsLoading,
         "sessionsError" to state.sessionsError,
+        "sessionListFallback" to state.sessionListFallback,
         "myScope" to state.myScope,
         "creatingSession" to state.creatingSession,
         "createSessionError" to state.createSessionError,
@@ -93,6 +109,8 @@ object BridgeState {
                 "rehandshakeCount" to c.rehandshakeCount,
                 "retryTierMs" to c.retryTierMs,
                 "contract" to c.contract,
+                "activeEdition" to c.activeEdition,
+                "instanceId" to c.instanceId,
             )
         },
         "connectionLine" to state.connectionLine.let { line ->
@@ -106,6 +124,111 @@ object BridgeState {
         },
         "features" to state.features,
         "p2pSupported" to state.p2pSupported,
+        "answererState" to state.answererState,
+        "commands" to state.commands.map { command ->
+            linkedMapOf(
+                "name" to command.name,
+                "description" to command.description,
+                "input" to command.input?.let { linkedMapOf("hint" to it.hint) },
+            )
+        },
+        "commandsLoading" to state.commandsLoading,
+        "commandsError" to state.commandsError,
+        "skills" to state.skills.map { skill ->
+            linkedMapOf(
+                "name" to skill.name,
+                "description" to skill.description,
+                "modelInvocable" to skill.modelInvocable,
+            )
+        },
+        "skillsLoading" to state.skillsLoading,
+        "skillsError" to state.skillsError,
+        "fileReferences" to state.fileReferences.map { item ->
+            linkedMapOf("path" to item.path, "kind" to item.kind)
+        },
+        "fileReferencesLoading" to state.fileReferencesLoading,
+        "fileReferencesError" to state.fileReferencesError,
+        "permissionPresets" to state.permissionPresets.map { item ->
+            linkedMapOf(
+                "value" to item.value,
+                "name" to item.name,
+                "description" to item.description,
+            )
+        },
+        "permissionPresetsAvailable" to state.permissionPresetsAvailable,
+        "permissionPresetsLoading" to state.permissionPresetsLoading,
+        "permissionPresetsError" to state.permissionPresetsError,
+        "permissionPresetDefault" to state.permissionPresetDefault,
+        "permissionPresetCurrent" to state.permissionPresetCurrent,
+        "permissionPresetSetting" to state.permissionPresetSetting,
+        "permissionPresetError" to state.permissionPresetError,
+        "privilegedProviders" to state.privilegedProviders.map { item ->
+            linkedMapOf("id" to item.id, "name" to item.name)
+        },
+        "privilegedProvidersLoading" to state.privilegedProvidersLoading,
+        "privilegedProvidersError" to state.privilegedProvidersError,
+        "privilegedSettingsKeys" to state.privilegedSettingsKeys,
+        "privilegedSettingsLoading" to state.privilegedSettingsLoading,
+        "privilegedSettingsError" to state.privilegedSettingsError,
+        "privilegedPresetKeys" to state.privilegedPresetKeys,
+        "privilegedPresetLoading" to state.privilegedPresetLoading,
+        "privilegedPresetError" to state.privilegedPresetError,
+        "privilegedBalanceLoaded" to state.privilegedBalanceLoaded,
+        "privilegedBalanceSupported" to state.privilegedBalanceSupported,
+        "privilegedBalanceKeys" to state.privilegedBalanceKeys,
+        "privilegedBalanceLoading" to state.privilegedBalanceLoading,
+        "privilegedBalanceError" to state.privilegedBalanceError,
+        "automationTasks" to state.automationTasks.map(::scheduleEntry),
+        "automationLoading" to state.automationLoading,
+        "automationError" to state.automationError,
+        "automationUnavailable" to state.automationUnavailable,
+        "automationHistoryTaskId" to state.automationHistoryTaskId,
+        "automationHistory" to state.automationHistory.map(::scheduleHistoryRecord),
+        "automationHistoryLoading" to state.automationHistoryLoading,
+        "automationHistoryError" to state.automationHistoryError,
+        "automationHistoryEarlierUnavailable" to state.automationHistoryEarlierUnavailable,
+        "automationHistoryEarlierPruned" to state.automationHistoryEarlierPruned,
+        "automationHistoryNextBefore" to state.automationHistoryNextBefore,
+        "automationHistoryRetentionDays" to state.automationHistoryRetentionDays,
+        "automationHistoryRetentionRecords" to state.automationHistoryRetentionRecords,
+        "automationActionId" to state.automationActionId,
+        "automationActionError" to state.automationActionError,
+        "automationNotice" to state.automationNotice,
+        "goalActionKey" to state.goalActionKey,
+        "goalActionError" to state.goalActionError,
+        "goalNotice" to state.goalNotice,
+        "lspLoading" to state.lspLoading,
+        "lspError" to state.lspError,
+        "lspResult" to state.lspResult?.let(::lspResult),
+        "cordisProviders" to state.cordisProviders.map(::cordisProvider),
+        "cordisDirectoryLoading" to state.cordisDirectoryLoading,
+        "cordisDirectoryError" to state.cordisDirectoryError,
+        "cordisQueryLoading" to state.cordisQueryLoading,
+        "cordisQueryError" to state.cordisQueryError,
+        "cordisResult" to state.cordisResult?.let(::cordisQueryResult),
+        "feedbackSessionId" to state.feedbackSessionId,
+        "feedbackItems" to state.feedbackItems.map(::messageFeedbackItem),
+        "feedbackLoading" to state.feedbackLoading,
+        "feedbackError" to state.feedbackError,
+        "feedbackUnavailable" to state.feedbackUnavailable,
+        "feedbackActionKey" to state.feedbackActionKey,
+        "feedbackActionError" to state.feedbackActionError,
+        "feedbackNotice" to state.feedbackNotice,
+        "transferDownload" to state.transferDownload.let { d ->
+            linkedMapOf(
+                "fileId" to d.fileId,
+                "name" to d.name,
+                "downloading" to d.downloading,
+                "progress" to d.progress,
+                "receivedBytes" to d.receivedBytes,
+                "totalBytes" to d.totalBytes,
+                "savedName" to d.savedName,
+                "error" to d.error,
+            )
+        },
+        "surfaceStates" to state.surfaceStates,
+        "privilegedStates" to state.privilegedStates,
+        "linesRevision" to state.linesRevision,
         "connectionProbing" to state.connectionProbing,
         "pluginRevision" to state.pluginRevision,
         "devices" to state.devices.map { device ->
@@ -133,6 +256,11 @@ object BridgeState {
                 "transport" to row.transport,
                 "source" to row.source,
                 "readOnly" to row.readOnly,
+                "channel" to row.channel,
+                "rotates" to row.rotates,
+                "locked" to row.locked,
+                "reason" to row.reason,
+                "p2p" to row.p2p,
             )
         },
         "transportProbing" to state.transportProbing,
@@ -247,6 +375,7 @@ object BridgeState {
                 "title" to workspace.title,
                 "path" to workspace.path,
                 "sessionIds" to workspace.sessionIds,
+                "targetKey" to workspace.targetKey,
             )
         },
         "workspacesLoading" to state.workspacesLoading,
@@ -277,12 +406,16 @@ object BridgeState {
             "workspaceId" to state.browser.workspaceId,
             "title" to state.browser.title,
             "path" to state.browser.path,
+            "targetKey" to state.browser.targetKey,
+            "parentTargetKey" to state.browser.parentTargetKey,
             "entries" to state.browser.entries.map { entry ->
                 linkedMapOf(
                     "name" to entry.name,
                     "type" to entry.type,
                     "size" to entry.size,
                     "modifiedAt" to entry.modifiedAt,
+                    "targetKey" to entry.targetKey,
+                    "displayPath" to entry.displayPath,
                 )
             },
             "loading" to state.browser.loading,
@@ -292,6 +425,11 @@ object BridgeState {
                 linkedMapOf(
                     "path" to file.path,
                     "text" to file.text,
+                    "kind" to file.kind,
+                    "mediaType" to file.mediaType,
+                    "encoding" to file.encoding,
+                    "base64" to file.base64,
+                    "size" to file.size,
                     "loading" to file.loading,
                     "error" to file.error,
                     "eof" to file.eof,
@@ -397,6 +535,11 @@ object BridgeState {
         },
         "uploading" to state.uploading,
         "uploadError" to state.uploadError,
+        "uploadProgress" to state.uploadProgress,
+        "uploadReceivedBytes" to state.uploadReceivedBytes,
+        "uploadTotalBytes" to state.uploadTotalBytes,
+        "uploadPaused" to state.uploadPaused,
+        "uploadFileName" to state.uploadFileName,
         "agentPreset" to state.agentPreset,
         "blank" to state.blank,
         "selectingMode" to state.selectingMode,
@@ -468,6 +611,122 @@ object BridgeState {
         ),
     )
 
+    private fun lspPosition(position: dev.dsh.mobile.core.model.LspPosition): Map<String, Any?> = linkedMapOf(
+        "line" to position.line,
+        "character" to position.character,
+    )
+
+    private fun lspRange(range: LspRange): Map<String, Any?> = linkedMapOf(
+        "start" to lspPosition(range.start),
+        "end" to lspPosition(range.end),
+    )
+
+    private fun lspResult(result: LspQueryResponse): Map<String, Any?> = linkedMapOf(
+        "ok" to result.ok,
+        "operation" to result.operation,
+        "kind" to result.kind,
+        "locations" to result.locations.map { row ->
+            linkedMapOf(
+                "uri" to row.uri,
+                "displayPath" to row.displayPath,
+                "range" to lspRange(row.range),
+            )
+        },
+        "resolvedWorkspaceUri" to result.resolvedWorkspaceUri,
+        "hover" to result.hover?.let { hover ->
+            linkedMapOf(
+                "contents" to hover.contents,
+                "range" to hover.range?.let(::lspRange),
+            )
+        },
+    )
+
+    private fun jsonPlain(value: JsonElement?): Any? = when (value) {
+        null, is JsonNull -> null
+        is JsonObject -> value.mapValues { (_, item) -> jsonPlain(item) }
+        is JsonArray -> value.map { item -> jsonPlain(item) }
+        is JsonPrimitive -> when {
+            value.isString -> value.content
+            value.booleanOrNull != null -> value.booleanOrNull
+            value.longOrNull != null -> value.longOrNull
+            value.doubleOrNull != null -> value.doubleOrNull
+            else -> value.content
+        }
+        else -> null
+    }
+
+    private fun cordisProvider(provider: CordisInspectProvider): Map<String, Any?> = linkedMapOf(
+        "platform" to provider.platform,
+        "id" to provider.id,
+        "description" to provider.description,
+        "methods" to provider.methods.map { method ->
+            linkedMapOf(
+                "name" to method.name,
+                "description" to method.description,
+                "inputSchema" to jsonPlain(method.inputSchema),
+                "outputSchema" to jsonPlain(method.outputSchema),
+            )
+        },
+    )
+
+    private fun cordisQueryResult(result: CordisInspectQueryResponse): Map<String, Any?> = linkedMapOf(
+        "ok" to result.ok,
+        "platform" to result.platform,
+        "provider" to result.provider,
+        "method" to result.method,
+        "data" to jsonPlain(result.data),
+    )
+
+    private fun messageFeedbackItem(item: MessageFeedbackItem): Map<String, Any?> = linkedMapOf(
+        "messageId" to item.messageId,
+        "rating" to item.rating,
+        "note" to item.note,
+        "version" to item.version,
+        "createdAt" to item.createdAt,
+        "updatedAt" to item.updatedAt,
+    )
+
+    private fun scheduleEntry(entry: ScheduleEntry): Map<String, Any?> = linkedMapOf(
+        "id" to entry.id,
+        "sessionId" to entry.sessionId,
+        "kind" to entry.kind,
+        "title" to entry.title,
+        "prompt" to entry.prompt,
+        "state" to entry.state,
+        "status" to entry.status,
+        "involvedSessionIds" to entry.involvedSessionIds,
+        "target" to entry.target?.let { linkedMapOf("kind" to it.kind, "sessionId" to it.sessionId) },
+        "targetSessionId" to entry.targetSessionId,
+        "createdAt" to entry.createdAt,
+        "scheduledAt" to entry.scheduledAt,
+        "afterSeconds" to entry.afterSeconds,
+        "everySeconds" to entry.everySeconds,
+        "time" to entry.time,
+        "timeZone" to entry.timeZone,
+        "weekdays" to entry.weekdays,
+        "expression" to entry.expression,
+        "rrule" to entry.rrule,
+        "updatedAt" to entry.updatedAt,
+        "executionActive" to entry.executionActive,
+        "deliveryFloorEndsAt" to entry.deliveryFloorEndsAt,
+        "lastDelivery" to entry.lastDelivery?.let {
+            linkedMapOf(
+                "scheduledAt" to it.scheduledAt,
+                "deliveredAt" to it.deliveredAt,
+                "messageId" to it.messageId,
+                "targetSessionId" to it.targetSessionId,
+            )
+        },
+    )
+
+    private fun scheduleHistoryRecord(record: ScheduleHistoryRecord): Map<String, Any?> = linkedMapOf(
+        "messageId" to record.messageId,
+        "scheduledAt" to record.scheduledAt,
+        "deliveredAt" to record.deliveredAt,
+        "prompt" to record.prompt,
+        "targetSessionId" to record.targetSessionId,
+    )
+
     private fun <T> section(section: PluginSection<T>, row: (T) -> Map<String, Any?>): Map<String, Any?> = linkedMapOf(
         "count" to section.count,
         "items" to section.items.map(row),
@@ -529,6 +788,49 @@ object BridgeState {
                     ),
                 )
             },
+            "goal" to content.sections.goal?.let { goal ->
+                linkedMapOf(
+                    "id" to goal.id,
+                    "revision" to goal.revision,
+                    "objective" to goal.objective,
+                    "phase" to goal.phase,
+                    "maxGoalRounds" to goal.maxGoalRounds,
+                    "blockedReason" to goal.blockedReason?.let {
+                        linkedMapOf("code" to it.code, "message" to it.message)
+                    },
+                    "roundsStarted" to goal.roundsStarted,
+                    "createdAt" to goal.createdAt,
+                    "updatedAt" to goal.updatedAt,
+                )
+            },
+            "skills" to section(content.sections.skills) { row ->
+                linkedMapOf(
+                    "name" to row.name,
+                    "description" to row.description,
+                    "modelInvocable" to row.modelInvocable,
+                )
+            },
+            "workflows" to section(content.sections.workflows) { row ->
+                linkedMapOf(
+                    "id" to row.id,
+                    "name" to row.name,
+                    "status" to row.status,
+                    "seq" to row.seq,
+                    "phases" to row.phases.map { phase ->
+                        linkedMapOf(
+                            "phase" to phase.phase,
+                            "members" to phase.members.map { member ->
+                                linkedMapOf(
+                                    "seq" to member.seq,
+                                    "label" to member.label,
+                                    "status" to member.status,
+                                    "childId" to member.childId,
+                                )
+                            },
+                        )
+                    },
+                )
+            },
             "others" to section(content.sections.others) { row ->
                 linkedMapOf(
                     "id" to row.id,
@@ -576,6 +878,7 @@ object BridgeState {
                     "deletions" to meta.deletions,
                 )
             },
+            "attachments" to item.attachments.map(::messageAttachment),
             "turn" to item.turn,
             "step" to item.step,
             "seq" to item.seq,
@@ -606,26 +909,26 @@ object BridgeState {
         "turn" to message.turn,
         "step" to message.step,
         "clientMessageId" to message.clientMessageId,
-        "attachments" to message.attachments.map { attachment ->
-            when (attachment) {
-                is ImageAttachmentRef -> linkedMapOf(
-                    "type" to "image",
-                    "attachmentId" to attachment.attachmentId,
-                    "mediaType" to attachment.mediaType,
-                    "bytes" to attachment.bytes,
-                    "width" to attachment.width,
-                    "height" to attachment.height,
-                    "name" to attachment.name,
-                )
-                is FileAttachmentRef -> linkedMapOf(
-                    "type" to "file",
-                    "attachmentId" to attachment.attachmentId,
-                    "name" to attachment.name,
-                    "bytes" to attachment.bytes,
-                )
-            }
-        },
+        "attachments" to message.attachments.map(::messageAttachment),
     )
+
+    private fun messageAttachment(attachment: dev.dsh.mobile.core.model.MessageAttachment): Map<String, Any?> = when (attachment) {
+        is ImageAttachmentRef -> linkedMapOf(
+            "type" to "image",
+            "attachmentId" to attachment.attachmentId,
+            "mediaType" to attachment.mediaType,
+            "bytes" to attachment.bytes,
+            "width" to attachment.width,
+            "height" to attachment.height,
+            "name" to attachment.name,
+        )
+        is FileAttachmentRef -> linkedMapOf(
+            "type" to "file",
+            "attachmentId" to attachment.attachmentId,
+            "name" to attachment.name,
+            "bytes" to attachment.bytes,
+        )
+    }
 
     private fun pending(pending: PendingInteraction): Map<String, Any?> = when (pending) {
         is PendingApproval -> linkedMapOf(

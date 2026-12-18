@@ -1,6 +1,7 @@
 package dev.dsh.mobile.data
 
 import dev.dsh.mobile.core.net.ApiException
+import dev.dsh.mobile.core.net.TlsPinning
 import java.io.EOFException
 import java.io.IOException
 import java.net.ConnectException
@@ -26,7 +27,11 @@ fun Throwable.friendly(): String = when (this) {
     is UnknownHostException -> "找不到宿主，请检查地址和网络"
     is ConnectException -> "连不上宿主，请确认 DeepSeek Harness 正在运行"
     is SocketTimeoutException -> "连接超时，请检查网络后重试"
-    is SSLException -> "TLS 握手失败，请检查宿主证书"
+    is SSLException -> if (TlsPinning.isPinFailure(this)) {
+        "宿主证书指纹已变化，需重新配对"
+    } else {
+        "TLS 握手失败，请检查宿主证书"
+    }
     is EOFException -> "连接被中断，正在重连"
     is IOException -> "网络中断，请确认宿主仍在运行"
     is IllegalArgumentException -> message ?: "参数不正确"

@@ -2,7 +2,7 @@
  * Local desktop control panel routes: pairing QR issuance and device
  * management for the DeepSeek Harness settings UI.
  *
- * These routes are intentionally separate from the v2 contract mount: the
+ * These routes are intentionally separate from the v1 contract mount: the
  * mobile ingress and tunnels only expose `{basePath}/*` and `/rtc/ws`, so a
  * panel route can never be reached through them. On top of that path
  * separation the handler performs its own local-only checks (loopback/private
@@ -16,6 +16,8 @@ import { networkInterfaces } from 'node:os'
 import QRCode from 'qrcode'
 
 import request from './vendor/e2ee-request.cjs'
+
+import { appendAudit } from './audit.js'
 
 import { sendError, sendJson } from './http.js'
 import { issuePairing } from './pairing.js'
@@ -402,6 +404,11 @@ export function panelHandler(ctx, config, hostLines) {
           width: 240,
           errorCorrectionLevel: 'M',
         })
+        appendAudit({
+          action: 'pairing-issue',
+          targetId: config.instanceId,
+          result: 'ok',
+        })
         respond(200, {
           ok: true,
           uri: issued.uri,
@@ -479,6 +486,20 @@ export function panelHandler(ctx, config, hostLines) {
             fail(404, 'not-found', '设备不存在')
             return
           }
+          if (patch.name !== undefined) {
+            appendAudit({
+              action: 'device-rename',
+              targetId: deviceId,
+              result: 'ok',
+            })
+          }
+          if (patch.scope !== undefined) {
+            appendAudit({
+              action: 'device-scope',
+              targetId: deviceId,
+              result: 'ok',
+            })
+          }
           respond(200, { ok: true, device: publicDevice(updated) })
           return
         }
@@ -489,6 +510,11 @@ export function panelHandler(ctx, config, hostLines) {
             return
           }
           dropDeviceStreams(deviceId)
+          appendAudit({
+            action: 'device-revoke',
+            targetId: deviceId,
+            result: 'ok',
+          })
           respond(200, { ok: true, removed: true, deviceId })
           return
         }

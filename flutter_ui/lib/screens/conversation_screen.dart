@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bridge.dart';
 import '../composer_usage.dart';
+import '../feedback_sheet.dart';
 import '../connection_dock.dart';
 import '../glass.dart';
 import '../host_switcher.dart';
@@ -67,6 +68,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
   bool _creatingFirst = false;
   String? _pendingFirstSend;
   Timer? _firstSendTimer;
+  Timer? _referenceTimer;
+  String _referenceToken = '';
 
   /// Left navigation shell overlay (pure navigation; no connection fields).
   bool _leftDrawerOpen = false;
@@ -96,6 +99,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       });
     }
     _scroll.addListener(_onScroll);
+    _input.addListener(_onInputChanged);
     _images = {...widget.state.attachmentImages};
     _imageSub = widget.bridge.attachmentImages.listen((batch) {
       if (!mounted) return;
@@ -160,11 +164,27 @@ class _ConversationScreenState extends State<ConversationScreen> {
   void dispose() {
     _statsRefresh?.cancel();
     _firstSendTimer?.cancel();
+    _referenceTimer?.cancel();
     _imageSub?.cancel();
+    _input.removeListener(_onInputChanged);
     _scroll.removeListener(_onScroll);
     _input.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _onInputChanged() {
+    final raw = _input.text;
+    final match = RegExp(r'(?:^|\s)@([^\s@]*)$').firstMatch(raw);
+    final query = match?.group(1) ?? '';
+    if (query == _referenceToken) return;
+    _referenceToken = query;
+    _referenceTimer?.cancel();
+    if (query.isEmpty && !raw.endsWith('@')) return;
+    _referenceTimer = Timer(const Duration(milliseconds: 180), () {
+      if (!mounted) return;
+      widget.bridge.loadFileReferences(query).catchError((Object _) {});
+    });
   }
 
   void _onScroll() {
@@ -185,6 +205,21 @@ class _ConversationScreenState extends State<ConversationScreen> {
     } catch (_) {
       // The state stream carries the error into the usage strip.
     }
+  }
+
+  void _openMessageFeedback(String messageId, String preview) {
+    final conversation = widget.state.conversation;
+    if (conversation == null || messageId.isEmpty) return;
+    unawaited(
+      showFeedbackSheet(
+        context,
+        bridge: widget.bridge,
+        state: widget.state,
+        sessionId: conversation.sessionId,
+        focusMessageId: messageId,
+        focusPreview: preview,
+      ),
+    );
   }
 
   void _scrollToBottom() {
@@ -225,6 +260,27 @@ class _ConversationScreenState extends State<ConversationScreen> {
   /// send exactly once. A timeout restores the draft instead of losing it.
   Future<void> _sendFirst(String text) async {
     if (text.isEmpty || _creatingFirst) return;
+    final workspaceId = _blankWorkspaceId;
+    final hasWorkspace = workspaceId != null &&
+        workspaceId.isNotEmpty &&
+        widget.state.workspaces.any((item) => item.workspaceId == workspaceId);
+    if (!hasWorkspace) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('请先选择已登记工作区，再发送消息；无工作区时请在电脑端添加。'),
+            ),
+          );
+      }
+      await _pickBlankWorkspace();
+      final picked = _blankWorkspaceId;
+      if (picked != null && picked.isNotEmpty && mounted) {
+        await _sendFirst(text);
+      }
+      return;
+    }
     setState(() {
       _creatingFirst = true;
       _pendingFirstSend = text;
@@ -239,13 +295,12 @@ class _ConversationScreenState extends State<ConversationScreen> {
         _creatingFirst = false;
         _input.text = draft;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('创建会话超时，草稿已恢复')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('创建会话超时，草稿已恢复')));
     });
     try {
       await widget.bridge.createSession(
-        workspaceId: _blankWorkspaceId,
+        workspaceId: workspaceId,
         agentPreset: _effectiveBlankPresetId,
       );
     } catch (error) {
@@ -428,15 +483,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
     required String title,
   }) async {
     if (!widget.state.isAdmin) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('需要管理员设备才能切换会话模式')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('需要管理员设备才能切换会话模式')));
       return;
     }
     if (!canSelect) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('会话已开始，模式不可更改')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('会话已开始，模式不可更改')));
       return;
     }
     _ensurePresets();
@@ -463,6 +516,118 @@ class _ConversationScreenState extends State<ConversationScreen> {
     } catch (error) {
       if (mounted) showBridgeError(context, error);
     }
+  }
+
+  Future<void> _openPermissionPicker() async {
+    final state = widget.state;
+    if (!state.permissionPresetsAvailable || state.permissionPresets.isEmpty) {
+      return;
+    }
+    if (state.permissionPresetError != null) {
+      await widget.bridge.clearPermissionPresetError();
+      if (!mounted) return;
+    }
+    final selected = state.permissionPresetCurrent;
+    final defaultPreset = state.permissionPresetDefault;
+    final picked = await showDshSheet<DshPermissionPreset>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => Semantics(
+        label: '权限预设选择',
+        child: SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
+                  child: Text(
+                    '权限预设',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Text(
+                    '切换仅对当前会话生效；不写入全局设置。',
+                    style: TextStyle(color: DshColors.textMuted, fontSize: 12),
+                  ),
+                ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.only(bottom: 12),
+                    children: [
+                      for (final preset in state.permissionPresets)
+                        ListTile(
+                          dense: true,
+                          title: Text(
+                            preset.name.isEmpty ? preset.value : preset.name,
+                          ),
+                          subtitle: Text(
+                            [
+                              preset.value,
+                              if (preset.description.isNotEmpty)
+                                preset.description,
+                            ].join(' · '),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: preset.value == selected
+                              ? const Text(
+                                  '当前',
+                                  style: TextStyle(
+                                    color: DshColors.primary,
+                                    fontSize: 12,
+                                  ),
+                                )
+                              : preset.value == defaultPreset
+                              ? const Text(
+                                  '默认',
+                                  style: TextStyle(
+                                    color: DshColors.textMuted,
+                                    fontSize: 12,
+                                  ),
+                                )
+                              : null,
+                          onTap: () => Navigator.of(context).pop(preset),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    if (picked.value == selected) return;
+    if (picked.value == 'danger-full-access') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('切换到完全访问？'),
+          content: const Text('danger-full-access 允许会话访问工作区之外的资源。此切换仅对当前会话生效。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('确认切换'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    await widget.bridge.setPermissionPreset(picked.value);
   }
 
   Future<void> _openSessionModeSheet(DshConversation conversation) {
@@ -519,8 +684,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   void _openHostPage() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            HostPage(bridge: widget.bridge, state: widget.state),
+        builder: (_) => HostPage(bridge: widget.bridge, state: widget.state),
       ),
     );
   }
@@ -743,10 +907,12 @@ class _ConversationScreenState extends State<ConversationScreen> {
                           Positioned(
                             top: 0,
                             bottom: 0,
-                            left: Directionality.of(context) == TextDirection.rtl
+                            left:
+                                Directionality.of(context) == TextDirection.rtl
                                 ? null
                                 : 0,
-                            right: Directionality.of(context) == TextDirection.rtl
+                            right:
+                                Directionality.of(context) == TextDirection.rtl
                                 ? 0
                                 : null,
                             child: NavShell(
@@ -771,15 +937,15 @@ class _ConversationScreenState extends State<ConversationScreen> {
                           Positioned(
                             top: 0,
                             bottom: 0,
-                            right: Directionality.of(context) == TextDirection.rtl
+                            right:
+                                Directionality.of(context) == TextDirection.rtl
                                 ? null
                                 : 0,
-                            left: Directionality.of(context) == TextDirection.rtl
+                            left:
+                                Directionality.of(context) == TextDirection.rtl
                                 ? 0
                                 : null,
-                            child: RightDrawerShell(
-                              child: _rightPanel(),
-                            ),
+                            child: RightDrawerShell(child: _rightPanel()),
                           ),
                         ],
                         if (_floatOpen)
@@ -951,7 +1117,6 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
   }
 
-
   @override
   Widget build(BuildContext context) {
     final conversation = widget.state.conversation;
@@ -1027,7 +1192,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
             }
           },
           itemBuilder: (_) => [
-            const PopupMenuItem(value: 'rename', child: Text('重命名会话')),
+            if (widget.state.surfaceStates.isEmpty ||
+                widget.state.surfaceStates['sessionTitle'] != 'absent')
+              const PopupMenuItem(value: 'rename', child: Text('重命名会话')),
             const PopupMenuItem(value: 'tools', child: Text('会话工具…')),
             const PopupMenuItem(value: 'float', child: Text('插件浮窗')),
             if (conversation.running)
@@ -1060,6 +1227,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: ErrorBanner(conversation.modeError),
+          )
+        else if (widget.state.permissionPresetError != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: ErrorBanner(widget.state.permissionPresetError!),
           ),
         Expanded(
           child: _swipeRegion(
@@ -1095,6 +1267,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
             state: widget.state,
             conversation: conversation,
             onOpenRightDrawer: _openContextPanel,
+            onOpenPermission: _openPermissionPicker,
           ),
         if (conversation.readOnlySubagent)
           _ReadOnlyNotice(mode: conversation.subagentMode)
@@ -1110,9 +1283,17 @@ class _ConversationScreenState extends State<ConversationScreen> {
             draftFiles: conversation.draftFiles,
             uploading: conversation.uploading,
             uploadError: conversation.uploadError,
+            uploadProgress: conversation.uploadProgress,
+            uploadPaused: conversation.uploadPaused,
+            uploadFileName: conversation.uploadFileName,
+            commands: widget.state.commands,
+            skills: widget.state.skills,
+            fileReferences: widget.state.fileReferences,
             onRemoveImage: widget.bridge.removeDraftImage,
             onRemoveFile: widget.bridge.removeDraftFile,
             onClearUploadError: widget.bridge.clearUploadError,
+            onResumeUpload: widget.bridge.resumeUpload,
+            onCancelUpload: widget.bridge.cancelUpload,
             stats: conversation.stats,
             statsLoading: conversation.statsLoading,
             statsError: conversation.statsError,
@@ -1129,19 +1310,16 @@ class _ConversationScreenState extends State<ConversationScreen> {
             modeBusy: conversation.selectingMode,
             onModeTap: () => _openSessionModeSheet(conversation),
             sendMode: _sendMode,
-            onToggleSendMode: () =>
-                setState(() => _sendMode = _sendMode == 'steer' ? 'queue' : 'steer'),
+            onToggleSendMode: () => setState(
+              () => _sendMode = _sendMode == 'steer' ? 'queue' : 'steer',
+            ),
             onUsageTap: conversation.stats == null
                 ? null
                 : () => showComposerUsageSheet(context, conversation.stats!),
           ),
       ],
     );
-    return _withShell(
-      appBar: appBar,
-      body: body,
-      conversationMode: true,
-    );
+    return _withShell(appBar: appBar, body: body, conversationMode: true);
   }
 
   Widget _buildBlankHome(BuildContext context) {
@@ -1244,7 +1422,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                               ),
                               child: Text(
                                 selected == null
-                                    ? '默认工作目录'
+                                    ? '请选择工作区'
                                     : (selected.title.isEmpty
                                           ? selected.path
                                           : selected.title),
@@ -1288,9 +1466,12 @@ class _ConversationScreenState extends State<ConversationScreen> {
                               ),
                               const SizedBox(width: 6),
                               ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 160),
+                                constraints: const BoxConstraints(
+                                  maxWidth: 160,
+                                ),
                                 child: Text(
-                                  _presetName(_effectiveBlankPresetId) ?? '默认模式',
+                                  _presetName(_effectiveBlankPresetId) ??
+                                      '默认模式',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -1323,6 +1504,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
             onCancel: () {},
             onAttach: _showAttachMenu,
             canAttach: false,
+            fileReferences: widget.state.fileReferences,
             modelLabel: null,
             onModelTap: null,
             stats: null,
@@ -1333,11 +1515,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
         ],
       ),
     );
-    return _withShell(
-      appBar: appBar,
-      body: body,
-      conversationMode: false,
-    );
+    return _withShell(appBar: appBar, body: body, conversationMode: false);
   }
 
   Future<void> _pickBlankWorkspace() async {
@@ -1371,17 +1549,21 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     ),
                   ),
                 ),
-                ListTile(
-                  leading: const Icon(
-                    Icons.folder_special_outlined,
-                    size: 20,
+                if (live.workspaces.isEmpty && !live.workspacesLoading)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 8, 20, 12),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '还没有已登记工作区。请先在电脑端 DSH 或“工作区与文件”页添加工作区，再开始会话。',
+                        style: TextStyle(
+                          color: DshColors.textMuted,
+                          fontSize: 12,
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
                   ),
-                  title: const Text('使用默认目录'),
-                  trailing: _blankWorkspaceId == null
-                      ? const Icon(Icons.check, size: 18)
-                      : null,
-                  onTap: () => Navigator.pop(sheetContext, ''),
-                ),
                 for (final workspace in live.workspaces)
                   ListTile(
                     leading: const Icon(Icons.folder_outlined, size: 20),
@@ -1424,8 +1606,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
         },
       ),
     );
-    if (!mounted || choice == null) return;
-    setState(() => _blankWorkspaceId = choice.isEmpty ? null : choice);
+    if (!mounted || choice == null || choice.isEmpty) return;
+    setState(() => _blankWorkspaceId = choice);
   }
 
   List<Widget> _entries(DshConversation conversation) {
@@ -1462,13 +1644,22 @@ class _ConversationScreenState extends State<ConversationScreen> {
       turn = <Widget>[];
     }
 
-    Widget itemView(Map<String, dynamic> item) => _ItemView(
-      item: item,
-      onOpenLink: _openLink,
-      images: _images,
-      onLoadAttachment: (attachment) =>
-          widget.bridge.loadAttachment(attachment),
-    );
+    Widget itemView(Map<String, dynamic> item) {
+      final messageId = item['id'] as String? ?? '';
+      final assistant =
+          item['kind'] == 'message' && item['role'] == 'assistant';
+      return _ItemView(
+        item: item,
+        onOpenLink: _openLink,
+        images: _images,
+        onLoadAttachment: (attachment) =>
+            widget.bridge.loadAttachment(attachment),
+        onFeedback: assistant && messageId.isNotEmpty
+            ? () =>
+                  _openMessageFeedback(messageId, item['text'] as String? ?? '')
+            : null,
+      );
+    }
 
     for (final item in conversation.items) {
       // A user message is its own turn; everything else belongs to the
@@ -1528,11 +1719,16 @@ class _ConversationScreenState extends State<ConversationScreen> {
           child: DshEnterMotion(
             scaleFrom: 0.98,
             child: pending['kind'] == 'approval'
-                ? _ApprovalCard(pending: pending, bridge: widget.bridge)
+                ? _ApprovalCard(
+                    pending: pending,
+                    bridge: widget.bridge,
+                    readOnly: !widget.state.answererAvailable,
+                  )
                 : _QuestionCard(
                     key: ValueKey(pending['rpcId']),
                     pending: pending,
                     bridge: widget.bridge,
+                    readOnly: !widget.state.answererAvailable,
                   ),
           ),
         ),
@@ -1636,18 +1832,24 @@ class _ItemView extends StatelessWidget {
     required this.onOpenLink,
     this.images = const {},
     this.onLoadAttachment,
+    this.onFeedback,
   });
 
   final Map<String, dynamic> item;
   final ValueChanged<String> onOpenLink;
   final Map<String, String> images;
   final ValueChanged<Map<String, dynamic>>? onLoadAttachment;
+  final VoidCallback? onFeedback;
 
   @override
   Widget build(BuildContext context) {
     switch (item['kind']) {
       case 'tool':
-        return _ToolCard(item: item);
+        return _ToolCard(
+          item: item,
+          images: images,
+          onLoadAttachment: onLoadAttachment,
+        );
       case 'context':
         return _ContextCard(item: item);
       default:
@@ -1659,6 +1861,7 @@ class _ItemView extends StatelessWidget {
           attachments: _attachmentsOf(item),
           images: images,
           onLoadAttachment: onLoadAttachment,
+          onFeedback: onFeedback,
         );
     }
   }
@@ -1685,6 +1888,7 @@ class _MessageBubble extends StatelessWidget {
     this.attachments = const [],
     this.images = const {},
     this.onLoadAttachment,
+    this.onFeedback,
   });
 
   final String role;
@@ -1696,6 +1900,7 @@ class _MessageBubble extends StatelessWidget {
   final List<Map<String, dynamic>> attachments;
   final Map<String, String> images;
   final ValueChanged<Map<String, dynamic>>? onLoadAttachment;
+  final VoidCallback? onFeedback;
 
   @override
   Widget build(BuildContext context) {
@@ -1755,7 +1960,7 @@ class _MessageBubble extends StatelessWidget {
       );
     }
 
-    return Column(
+    final assistantBody = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (hasReasoning) ...[
@@ -1774,6 +1979,30 @@ class _MessageBubble extends StatelessWidget {
             ),
           ),
         if (streaming) const _StreamingCaret(),
+      ],
+    );
+    if (onFeedback == null) return assistantBody;
+    // SelectionArea in Markdown claims text long-press, so the per-message
+    // feedback entry is an explicit compact menu action under the bubble.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        assistantBody,
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: IconButton(
+            tooltip: '消息反馈',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            onPressed: onFeedback,
+            icon: const Icon(
+              Icons.rate_review_outlined,
+              size: 15,
+              color: DshColors.textMuted,
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -1974,9 +2203,15 @@ class _StreamingCaretState extends State<_StreamingCaret>
 }
 
 class _ToolCard extends StatelessWidget {
-  const _ToolCard({required this.item});
+  const _ToolCard({
+    required this.item,
+    this.images = const {},
+    this.onLoadAttachment,
+  });
 
   final Map<String, dynamic> item;
+  final Map<String, String> images;
+  final ValueChanged<Map<String, dynamic>>? onLoadAttachment;
 
   @override
   Widget build(BuildContext context) {
@@ -1990,6 +2225,7 @@ class _ToolCard extends StatelessWidget {
     final kind = meta is Map ? meta['kind'] as String? : null;
     final truncated = meta is Map && meta['truncated'] == true;
     final path = meta is Map ? meta['path'] as String? : null;
+    final attachments = _attachmentsOf(item);
 
     return DshGlass(
       radius: 14,
@@ -2084,6 +2320,9 @@ class _ToolCard extends StatelessWidget {
             truncated: truncated,
             status: status,
             path: path,
+            attachments: attachments,
+            images: images,
+            onLoadAttachment: onLoadAttachment,
           ),
           if (args.trim().isNotEmpty && args != '{}') ...[
             const SizedBox(height: 8),
@@ -2115,6 +2354,9 @@ class _ToolBody extends StatelessWidget {
     required this.truncated,
     required this.status,
     this.path,
+    this.attachments = const [],
+    this.images = const {},
+    this.onLoadAttachment,
   });
 
   final String? kind;
@@ -2124,49 +2366,57 @@ class _ToolBody extends StatelessWidget {
   final bool truncated;
   final String status;
   final String? path;
+  final List<Map<String, dynamic>> attachments;
+  final Map<String, String> images;
+  final ValueChanged<Map<String, dynamic>>? onLoadAttachment;
 
   @override
   Widget build(BuildContext context) {
     final empty = output.trim().isEmpty;
-    switch (kind) {
-      case 'terminal':
-        return _TerminalBody(
-          title: title,
-          output: output,
-          truncated: truncated,
-          failed: status == 'error' || status == 'failed',
-        );
-      case 'diff':
-        return empty
-            ? const _EmptyToolBody()
-            : _RichCodeBlock(spans: _diffSpans(output), truncated: truncated);
-      case 'read':
-        return _ReadBody(
-          path: path ?? title,
-          output: output,
-          truncated: truncated,
-        );
-      case 'search':
-        return empty ? const _EmptyToolBody() : _SearchBody(output: output);
-      case 'web':
-        return _WebBody(
-          title: title,
-          summary: summary,
-          output: output,
-          truncated: truncated,
-        );
-      case 'image':
-        return _ImageBody(
-          title: title,
-          path: path,
-          output: output,
-          truncated: truncated,
-        );
-      default:
-        return empty
-            ? const _EmptyToolBody()
-            : _CodeBlock(text: output, truncated: truncated);
-    }
+    final body = switch (kind) {
+      'terminal' => _TerminalBody(
+        title: title,
+        output: output,
+        truncated: truncated,
+        failed: status == 'error' || status == 'failed',
+      ),
+      'diff' => empty
+          ? const _EmptyToolBody()
+          : _RichCodeBlock(spans: _diffSpans(output), truncated: truncated),
+      'read' => _ReadBody(
+        path: path ?? title,
+        output: output,
+        truncated: truncated,
+      ),
+      'search' => empty ? const _EmptyToolBody() : _SearchBody(output: output),
+      'web' => _WebBody(
+        title: title,
+        summary: summary,
+        output: output,
+        truncated: truncated,
+      ),
+      'image' => _ImageBody(
+        title: title,
+        path: path,
+        output: output,
+        truncated: truncated,
+      ),
+      _ => empty
+          ? const _EmptyToolBody()
+          : _CodeBlock(text: output, truncated: truncated),
+    };
+    if (attachments.isEmpty) return body;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (body is! _EmptyToolBody) ...[body, const SizedBox(height: 8)],
+        _AttachmentStrip(
+          attachments: attachments,
+          images: images,
+          onLoad: onLoadAttachment,
+        ),
+      ],
+    );
   }
 }
 
@@ -2786,15 +3036,41 @@ class _CodeBlock extends StatelessWidget {
   }
 }
 
+/// Infer a sandbox escalation tier from the Host approval reason.
+/// Matches the legacy desktop/host wording `escalate sandbox to <tier>` and the
+/// two closed tiers, so the same approval card can mark 「权限升级」 semantics.
+String? _approvalEscalationTier(String? reason) {
+  final text = reason ?? '';
+  final match = RegExp(
+    r'escalate sandbox to\s+([a-z-]+)',
+    caseSensitive: false,
+  ).firstMatch(text);
+  final parsed = match?.group(1)?.toLowerCase();
+  if (parsed == 'workspace-write' || parsed == 'danger-full-access') {
+    return parsed;
+  }
+  if (text.contains('danger-full-access')) return 'danger-full-access';
+  if (text.contains('workspace-write')) return 'workspace-write';
+  return null;
+}
+
 class _ApprovalCard extends StatelessWidget {
-  const _ApprovalCard({required this.pending, required this.bridge});
+  const _ApprovalCard({
+    required this.pending,
+    required this.bridge,
+    this.readOnly = false,
+  });
 
   final Map<String, dynamic> pending;
   final DshBridge bridge;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
     final rpcId = pending['rpcId'] as String? ?? '';
+    final escalationTier = _approvalEscalationTier(
+      pending['reason'] as String?,
+    );
     return DshGlass(
       radius: 14,
       color: DshColors.surfaceHigh,
@@ -2810,7 +3086,28 @@ class _ApprovalCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const SectionLabel('需要审批'),
+                    SectionLabel(escalationTier == null ? '需要审批' : '权限升级'),
+                    if (escalationTier != null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: DshColors.warning.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(DshRadius.pill),
+                        ),
+                        child: Text(
+                          escalationTier,
+                          style: const TextStyle(
+                            color: DshColors.warning,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                     const Spacer(),
                     Icon(
                       Icons.shield_outlined,
@@ -2839,11 +3136,24 @@ class _ApprovalCard extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 12),
+                if (readOnly)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      '只读：宿主未启用应答，这张卡不会受理操作',
+                      style: TextStyle(
+                        color: DshColors.textMuted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     TextButton(
-                      onPressed: () => bridge.answerApproval(rpcId, 'rejected'),
+                      onPressed: readOnly
+                          ? null
+                          : () => bridge.answerApproval(rpcId, 'rejected'),
                       style: TextButton.styleFrom(
                         foregroundColor: DshColors.danger,
                       ),
@@ -2851,8 +3161,9 @@ class _ApprovalCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     FilledButton(
-                      onPressed: () =>
-                          bridge.answerApproval(rpcId, 'allowed-once'),
+                      onPressed: readOnly
+                          ? null
+                          : () => bridge.answerApproval(rpcId, 'allowed-once'),
                       child: const Text('允许一次'),
                     ),
                   ],
@@ -2867,10 +3178,16 @@ class _ApprovalCard extends StatelessWidget {
 }
 
 class _QuestionCard extends StatefulWidget {
-  const _QuestionCard({super.key, required this.pending, required this.bridge});
+  const _QuestionCard({
+    super.key,
+    required this.pending,
+    required this.bridge,
+    this.readOnly = false,
+  });
 
   final Map<String, dynamic> pending;
   final DshBridge bridge;
+  final bool readOnly;
 
   @override
   State<_QuestionCard> createState() => _QuestionCardState();
@@ -2944,10 +3261,24 @@ class _QuestionCardState extends State<_QuestionCard> {
                 const SizedBox(height: 10),
                 ..._prompts.map(_promptView),
                 const SizedBox(height: 4),
+                if (widget.readOnly)
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        '只读：宿主未启用应答，这张卡不会受理操作',
+                        style: TextStyle(
+                          color: DshColors.textMuted,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                  ),
                 Align(
                   alignment: Alignment.centerRight,
                   child: FilledButton(
-                    onPressed: _submit,
+                    onPressed: widget.readOnly ? null : _submit,
                     child: const Text('提交'),
                   ),
                 ),
@@ -3014,18 +3345,23 @@ class _QuestionCardState extends State<_QuestionCard> {
             return Padding(
               padding: const EdgeInsets.only(bottom: 2),
               child: InkWell(
-                onTap: () {
-                  setState(() {
-                    final set = _selected.putIfAbsent(id, () => <String>{});
-                    if (multi) {
-                      selected ? set.remove(label) : set.add(label);
-                    } else {
-                      set
-                        ..clear()
-                        ..add(label);
-                    }
-                  });
-                },
+                onTap: widget.readOnly
+                    ? null
+                    : () {
+                        setState(() {
+                          final set = _selected.putIfAbsent(
+                            id,
+                            () => <String>{},
+                          );
+                          if (multi) {
+                            selected ? set.remove(label) : set.add(label);
+                          } else {
+                            set
+                              ..clear()
+                              ..add(label);
+                          }
+                        });
+                      },
                 borderRadius: BorderRadius.circular(DshRadius.inner),
                 child: Container(
                   constraints: const BoxConstraints(minHeight: 48),
@@ -3153,9 +3489,17 @@ class _Composer extends StatelessWidget {
     this.draftFiles = const [],
     this.uploading = false,
     this.uploadError,
+    this.uploadProgress = 0,
+    this.uploadPaused = false,
+    this.uploadFileName = '',
+    this.commands = const [],
+    this.skills = const [],
+    this.fileReferences = const [],
     this.onRemoveImage,
     this.onRemoveFile,
     this.onClearUploadError,
+    this.onResumeUpload,
+    this.onCancelUpload,
     this.stats,
     this.statsLoading = false,
     this.statsError,
@@ -3185,9 +3529,17 @@ class _Composer extends StatelessWidget {
   final List<Map<String, dynamic>> draftFiles;
   final bool uploading;
   final String? uploadError;
+  final double uploadProgress;
+  final bool uploadPaused;
+  final String uploadFileName;
+  final List<DshCommand> commands;
+  final List<DshSkill> skills;
+  final List<DshFileReference> fileReferences;
   final ValueChanged<int>? onRemoveImage;
   final ValueChanged<int>? onRemoveFile;
   final VoidCallback? onClearUploadError;
+  final VoidCallback? onResumeUpload;
+  final VoidCallback? onCancelUpload;
   final DshStatsResponse? stats;
   final bool statsLoading;
   final String? statsError;
@@ -3228,7 +3580,10 @@ class _Composer extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (hasDrafts || uploading || uploadError != null)
+                  if (hasDrafts ||
+                      uploading ||
+                      uploadPaused ||
+                      uploadError != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 4, 4, 0),
                       child: Column(
@@ -3244,15 +3599,79 @@ class _Composer extends StatelessWidget {
                               '${((draftFiles[i]['bytes'] as num? ?? 0) / 1024).round()} KB',
                               () => onRemoveFile?.call(i),
                             ),
-                          if (uploading)
-                            const Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                '正在上传附件…',
-                                style: TextStyle(
-                                  color: DshColors.textMuted,
-                                  fontSize: 11,
-                                ),
+                          if (hasDrafts || uploading || uploadPaused)
+                            SizedBox(
+                              height: 20,
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Semantics(
+                                      liveRegion: true,
+                                      excludeSemantics: true,
+                                      label: uploading
+                                          ? (uploadPaused
+                                                ? '附件上传已暂停，等待重连'
+                                                : connected
+                                                ? '正在上传附件'
+                                                : '连接已断开，附件上传暂停，恢复后继续')
+                                          : uploadPaused
+                                          ? '附件上传已暂停，等待重连'
+                                          : null,
+                                      child: Text(
+                                        uploading
+                                            ? (uploadPaused
+                                                  ? '上传已暂停，等待重连'
+                                                  : !connected
+                                                  ? '连接已断开，附件上传暂停'
+                                                  : uploadProgress > 0
+                                                  ? '正在上传附件… ${(uploadProgress * 100).clamp(0, 100).round()}%'
+                                                  : '正在上传附件…')
+                                            : uploadPaused
+                                            ? '上传已暂停，等待重连'
+                                            : '',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: DshColors.textMuted,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (uploadPaused && onResumeUpload != null)
+                                    TextButton(
+                                      onPressed: onResumeUpload,
+                                      style: TextButton.styleFrom(
+                                        minimumSize: const Size(0, 20),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                        ),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text(
+                                        '继续',
+                                        style: TextStyle(fontSize: 11),
+                                      ),
+                                    ),
+                                  if ((uploading || uploadPaused) &&
+                                      onCancelUpload != null)
+                                    TextButton(
+                                      onPressed: onCancelUpload,
+                                      style: TextButton.styleFrom(
+                                        minimumSize: const Size(0, 20),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                        ),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text(
+                                        '取消',
+                                        style: TextStyle(fontSize: 11),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                           if (uploadError != null)
@@ -3298,6 +3717,186 @@ class _Composer extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (commands.isNotEmpty)
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: controller,
+                          builder: (context, value, _) {
+                            final raw = value.text.trimLeft();
+                            if (!raw.startsWith('/') ||
+                                raw.contains(' ') ||
+                                raw.contains('\n')) {
+                              return const SizedBox.shrink();
+                            }
+                            final prefix = raw.substring(1).toLowerCase();
+                            final matches = commands
+                                .where(
+                                  (command) =>
+                                      command.name.isNotEmpty &&
+                                      command.name.toLowerCase().startsWith(
+                                        prefix,
+                                      ),
+                                )
+                                .take(6)
+                                .toList();
+                            if (matches.isEmpty) return const SizedBox.shrink();
+                            return SizedBox(
+                              height: 36,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+                                itemCount: matches.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 6),
+                                itemBuilder: (context, index) {
+                                  final command = matches[index];
+                                  return Semantics(
+                                    button: true,
+                                    label:
+                                        '命令 /${command.name}：${command.description}',
+                                    child: ActionChip(
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(
+                                        '/${command.name}',
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      tooltip: command.description,
+                                      onPressed: () {
+                                        final next = '/${command.name} ';
+                                        controller.value = TextEditingValue(
+                                          text: next,
+                                          selection: TextSelection.collapsed(
+                                            offset: next.length,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  );
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                      if (skills.isNotEmpty)
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: controller,
+                          builder: (context, value, _) {
+                            final raw = value.text.trimLeft();
+                            if (!raw.startsWith('/') ||
+                                raw.contains(' ') ||
+                                raw.contains('\n')) {
+                              return const SizedBox.shrink();
+                            }
+                            final prefix = raw.substring(1).toLowerCase();
+                            final matches = skills
+                                .where(
+                                  (skill) =>
+                                      skill.name.isNotEmpty &&
+                                      skill.name.toLowerCase().startsWith(
+                                        prefix,
+                                      ),
+                                )
+                                .take(6)
+                                .toList();
+                            if (matches.isEmpty) return const SizedBox.shrink();
+                            return SizedBox(
+                              height: 36,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+                                itemCount: matches.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 6),
+                                itemBuilder: (context, index) {
+                                  final skill = matches[index];
+                                  return Semantics(
+                                    button: true,
+                                    label:
+                                        '技能 /${skill.name}：${skill.description}',
+                                    child: ActionChip(
+                                      avatar: const Icon(
+                                        Icons.auto_awesome_outlined,
+                                        size: 14,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(
+                                        '/${skill.name}',
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      tooltip: skill.description,
+                                      onPressed: () {
+                                        final next = '/${skill.name} ';
+                                        controller.value = TextEditingValue(
+                                          text: next,
+                                          selection: TextSelection.collapsed(
+                                            offset: next.length,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  );
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                      if (fileReferences.isNotEmpty)
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: controller,
+                          builder: (context, value, _) {
+                            final raw = value.text;
+                            final match = RegExp(r'(?:^|\s)@([^\s@]*)$')
+                                .firstMatch(raw);
+                            if (match == null) return const SizedBox.shrink();
+                            return SizedBox(
+                              height: 36,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+                                itemCount: fileReferences.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 6),
+                                itemBuilder: (context, index) {
+                                  final reference = fileReferences[index];
+                                  return Semantics(
+                                    button: true,
+                                    label: '引用 ${reference.path}',
+                                    child: ActionChip(
+                                      visualDensity: VisualDensity.compact,
+                                      avatar: Icon(
+                                        reference.isDirectory
+                                            ? Icons.folder_outlined
+                                            : Icons.description_outlined,
+                                        size: 15,
+                                      ),
+                                      label: Text(
+                                        '@${reference.path}',
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      onPressed: () {
+                                        final before = raw.substring(
+                                          0,
+                                          match.start,
+                                        );
+                                        final space =
+                                            match.group(0)!.startsWith(' ')
+                                            ? ' '
+                                            : '';
+                                        final next =
+                                            '$before$space@${reference.path} ';
+                                        controller.value = TextEditingValue(
+                                          text: next,
+                                          selection: TextSelection.collapsed(
+                                            offset: next.length,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  );
+                                },
+                              ),
+                            );
+                          },
+                        ),
                       if (modeLabel != null)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(8, 0, 6, 0),
@@ -3335,9 +3934,7 @@ class _Composer extends StatelessWidget {
                             onPressed: canAttach && !uploading
                                 ? onAttach
                                 : null,
-                            tooltip: canAttach
-                                ? '添加内容'
-                                : '发送第一条消息后可添加附件',
+                            tooltip: canAttach ? '添加内容' : '发送第一条消息后可添加附件',
                             visualDensity: VisualDensity.compact,
                             icon: const Icon(Icons.add, size: 21),
                           ),
@@ -3395,23 +3992,27 @@ class _Composer extends StatelessWidget {
   }
 
   Widget _draftRow(String label, VoidCallback? onRemove) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: DshColors.textMuted, fontSize: 11),
+    return Semantics(
+      label: '已添加附件 $label',
+      excludeSemantics: true,
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: DshColors.textMuted, fontSize: 11),
+            ),
           ),
-        ),
-        IconButton(
-          onPressed: onRemove,
-          tooltip: '移除附件',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.close, size: 14),
-        ),
-      ],
+          IconButton(
+            onPressed: onRemove,
+            tooltip: '移除附件',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.close, size: 14),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -3506,10 +4107,7 @@ class _SendModeChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              DshMorphIcon(
-                icon: steer ? Icons.bolt : Icons.queue,
-                size: 13,
-              ),
+              DshMorphIcon(icon: steer ? Icons.bolt : Icons.queue, size: 13),
               if (!compact) ...[
                 const SizedBox(width: 4),
                 Text(steer ? '插话' : '排队', style: const TextStyle(fontSize: 11)),
@@ -3909,7 +4507,6 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 }
 
-
 /// Compact current-mode chip in the conversation composer. Locked sessions
 /// stay tappable only to explain why the host refuses the switch.
 class _ComposerModeChip extends StatelessWidget {
@@ -3931,9 +4528,7 @@ class _ComposerModeChip extends StatelessWidget {
     return MergeSemantics(
       child: Semantics(
         button: enabled,
-        label: locked
-            ? '会话模式：$label，已锁定'
-            : '会话模式：$label，点击切换',
+        label: locked ? '会话模式：$label，已锁定' : '会话模式：$label，点击切换',
         child: InkWell(
           onTap: enabled ? onTap : null,
           borderRadius: BorderRadius.circular(10),
@@ -4064,7 +4659,10 @@ class _ModeSheetState extends State<_ModeSheet> {
             ),
             if (_state.agentPresetsError != null)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
                 child: ErrorBanner(
                   _state.agentPresetsError,
                   onRetry: () => widget.bridge.loadAgentPresets(refresh: true),

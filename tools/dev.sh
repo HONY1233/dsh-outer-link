@@ -14,7 +14,7 @@ PORT=3090
 # Loopback by default. Export DSH_DEV_HOST=<LAN IPv4> to bind the LAN address
 # so phones can reach the gateway and mDNS advertisement turns on.
 HOST="${DSH_DEV_HOST:-127.0.0.1}"
-BASE="http://${HOST}:${PORT}/api/mobile/v2"
+BASE="http://${HOST}:${PORT}/api/mobile/v1"
 LOG=/tmp/dsh-mobile-dev.log
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 

@@ -3,7 +3,7 @@ package dev.dsh.mobile.core.model
 /**
  * Pure line-list rules, shared by the repository and unit tests.
  *
- * A line only answers "how do I reach the host"; the v2 envelope is identical
+ * A line only answers "how do I reach the host"; the v1 envelope is identical
  * on every line. Persisted lines keep their order (the auto-select priority),
  * host lines are appended read-only, and the active origin is always present.
  */

@@ -3,7 +3,7 @@
 > **状态（2026-12-15）**：**Tier 0 + Tier 1 已实现（0.3.0）**。`flutter_ui/lib/vector_motion.dart` 提供零依赖矢量基元（勾选绘制、进度弧、重连/修复 trim-path 扫线）；引入纯 Dart 依赖 `morphnext 0.8.0`（MIT，contour 引擎）用于图标形变，并在 reduced-motion 下回退普通 `Icon`。未引入 Lottie/Rive/原生 `.so`；Tier 2 评估保留。
 > **目标**：在现有“安静深色仪表盘 + 克制玻璃”的视觉上，补一套**矢量动效**：状态反馈、图标变形、加载/绘制、连接与运行态、少量品牌点缀。
 > **代码**：`/path/to/dsh-mobile/flutter_ui`、`/path/to/dsh-mobile/android`
-> **关联**：[`DeepSeek-Harness-手机端美化开发文档.md`](../../DeepSeek-Harness-手机端美化开发文档.md)（令牌/玻璃/组件）、[`DeepSeek-Harness-手机端美化参考项目与落地方案.md`](DeepSeek-Harness-手机端美化参考项目与落地方案.md)（项目数据）、[`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md)（浮窗动效落点）
+> **关联**：[`DeepSeek-Harness-手机端美化开发文档.md`](../dev/DeepSeek-Harness-手机端美化开发文档.md)（令牌/玻璃/组件）、[`DeepSeek-Harness-手机端美化参考项目与落地方案.md`](DeepSeek-Harness-手机端美化参考项目与落地方案.md)（项目数据）、[`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md)（浮窗动效落点）
 > **许可证**：客户端 AGPL-3.0-only；本文列出的候选均按许可证单独评估，不默认引入。
 
 ---

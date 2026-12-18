@@ -32,6 +32,7 @@ include(":core:model")
 include(":core:net")
 include(":core:tailnet")
 include(":core:design")
+include(":engine")
 
 // Flutter add-to-app: the module's Android sources are built as :flutter and
 // the app depends on it. The Compose activity remains the fallback launcher.

@@ -52,7 +52,7 @@ class TunnelOriginTest {
             api.health("https://mobile.flab.bid")
             worker.join(5_000)
             val line = requestLine.get()
-            assertTrue("unexpected request line: $line", line.startsWith("GET http://dsh-tunnel.local/api/mobile/v2/health"))
+            assertTrue("unexpected request line: $line", line.startsWith("GET http://dsh-tunnel.local/api/mobile/v1/health"))
             assertFalse("tunnel must not receive CONNECT: $line", line.startsWith("CONNECT"))
         } finally {
             server.close()

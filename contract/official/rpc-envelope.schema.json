@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dsh-mobile.invalid/contract/official/rpc-envelope.schema.json",
+  "title": "Official /api/ RPC envelope",
+  "oneOf": [
+    { "$ref": "#/$defs/clientRequest" },
+    { "$ref": "#/$defs/serverResponse" },
+    { "$ref": "#/$defs/serverRequest" },
+    { "$ref": "#/$defs/clientResponse" }
+  ],
+  "$defs": {
+    "rpcError": {
+      "type": "object",
+      "required": ["code", "message", "details"],
+      "properties": {
+        "code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string" },
+        "details": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "rpcResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["ok", "value"],
+          "properties": {
+            "ok": { "const": true },
+            "value": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["ok", "error"],
+          "properties": {
+            "ok": { "const": false },
+            "error": { "$ref": "#/$defs/rpcError" }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "clientRequest": {
+      "type": "object",
+      "required": ["type", "rpcId", "method"],
+      "properties": {
+        "type": { "const": "client-request" },
+        "rpcId": { "type": "string", "minLength": 1 },
+        "method": { "type": "string", "minLength": 1 },
+        "payload": {}
+      },
+      "additionalProperties": false
+    },
+    "serverResponse": {
+      "type": "object",
+      "required": ["type", "rpcId", "result"],
+      "properties": {
+        "type": { "const": "server-response" },
+        "rpcId": { "type": "string", "minLength": 1 },
+        "result": { "$ref": "#/$defs/rpcResult" }
+      },
+      "additionalProperties": false
+    },
+    "serverRequest": {
+      "type": "object",
+      "required": ["type", "rpcId", "method"],
+      "properties": {
+        "type": { "const": "server-request" },
+        "rpcId": { "type": "string", "minLength": 1 },
+        "method": { "type": "string", "minLength": 1 },
+        "payload": {}
+      },
+      "additionalProperties": false
+    },
+    "clientResponse": {
+      "type": "object",
+      "required": ["type", "rpcId"],
+      "properties": {
+        "type": { "const": "client-response" },
+        "rpcId": { "type": "string", "minLength": 1 },
+        "payload": {}
+      },
+      "additionalProperties": false
+    }
+  }
+}

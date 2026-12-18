@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -177,6 +178,15 @@ class DshBridge {
 
   Future<void> unpair() => _invoke('unpair');
 
+  /// Ask the platform for notification permission at most once after `ready`.
+  /// Returns granted|denied|previously-denied|unsupported|cancelled.
+  Future<String> requestNotificationPermission() async {
+    final raw = await _methods.invokeMethod<Map>(
+      'requestNotificationPermission',
+    );
+    return raw?['status']?.toString() ?? 'unknown';
+  }
+
   /// Start/stop native DNS-SD browsing for `_dsh-v2._tcp`.
   Future<void> startLanDiscovery() => _invoke('startLanDiscovery');
 
@@ -218,13 +228,19 @@ class DshBridge {
   Future<void> openWorkspace(String workspaceId) =>
       _invoke('openWorkspace', {'workspaceId': workspaceId});
 
-  Future<void> browseWorkspace(String path) =>
-      _invoke('browseWorkspace', {'path': path});
+  Future<void> browseWorkspace(String path, {String? targetKey}) =>
+      _invoke('browseWorkspace', {
+        'path': path,
+        if (targetKey != null && targetKey.isNotEmpty) 'targetKey': targetKey,
+      });
 
   Future<void> closeWorkspaceBrowser() => _invoke('closeWorkspaceBrowser');
 
-  Future<void> openWorkspaceFile(String path) =>
-      _invoke('openWorkspaceFile', {'path': path});
+  Future<void> openWorkspaceFile(String path, {String? targetKey}) =>
+      _invoke('openWorkspaceFile', {
+        'path': path,
+        if (targetKey != null && targetKey.isNotEmpty) 'targetKey': targetKey,
+      });
 
   Future<void> closeWorkspaceFile() => _invoke('closeWorkspaceFile');
 
@@ -277,6 +293,193 @@ class DshBridge {
 
   Future<void> clearUploadError() => _invoke('clearUploadError');
 
+  Future<void> loadCommands() => _invoke('loadCommands');
+
+  Future<void> loadSkills() => _invoke('loadSkills');
+
+  Future<void> goalAction({
+    required String sessionId,
+    required String action,
+    required String refId,
+    required int refRevision,
+    String? objective,
+    int? maxGoalRounds,
+  }) => _invoke('goalAction', {
+    'sessionId': sessionId,
+    'action': action,
+    'refId': refId,
+    'refRevision': refRevision,
+    'objective': ?objective,
+    'maxGoalRounds': ?maxGoalRounds,
+  });
+
+  Future<void> clearGoalNotice() => _invoke('clearGoalNotice');
+
+  Future<void> lspQuery({
+    required String operation,
+    required String filePath,
+    required String workspaceRoot,
+    required int line,
+    required int character,
+  }) => _invoke('lspQuery', {
+    'operation': operation,
+    'filePath': filePath,
+    'workspaceRoot': workspaceRoot,
+    'line': line,
+    'character': character,
+  });
+
+  Future<void> clearLspResult() => _invoke('clearLspResult');
+
+  Future<void> loadCordisDirectory() => _invoke('loadCordisDirectory');
+
+  Future<void> cordisQuery({
+    required String sessionId,
+    required String platform,
+    required String provider,
+    required String method,
+    String? inputJson,
+  }) => _invoke('cordisQuery', {
+    'sessionId': sessionId,
+    'platform': platform,
+    'provider': provider,
+    'method': method,
+    'inputJson': ?inputJson,
+  });
+
+  Future<void> clearCordisResult() => _invoke('clearCordisResult');
+
+  Future<void> loadFileReferences(String query) =>
+      _invoke('loadFileReferences', {'query': query});
+
+  Future<void> loadPermissionPresets() => _invoke('loadPermissionPresets');
+
+  Future<void> setPermissionPreset(String value) =>
+      _invoke('setPermissionPreset', {'value': value});
+
+  Future<void> clearPermissionPresetError() =>
+      _invoke('clearPermissionPresetError');
+
+  Future<void> loadPrivilegedProviders() => _invoke('loadPrivilegedProviders');
+
+  Future<void> loadPrivilegedSettingsRead() =>
+      _invoke('loadPrivilegedSettingsRead');
+
+  Future<void> loadPrivilegedAgentPresetRead(String agentPreset) =>
+      _invoke('loadPrivilegedAgentPresetRead', {'agentPreset': agentPreset});
+
+  Future<void> loadPrivilegedBalance() => _invoke('loadPrivilegedBalance');
+
+  Future<void> downloadTransferFile(String fileId) =>
+      _invoke('downloadTransferFile', {'fileId': fileId});
+
+  Future<void> cancelTransferDownload() => _invoke('cancelTransferDownload');
+
+  Future<void> loadAutomationTasks() => _invoke('loadAutomationTasks');
+
+  Future<void> loadAutomationHistory(String id, {String? before}) => _invoke(
+    'loadAutomationHistory',
+    {'id': id, if (before != null && before.isNotEmpty) 'before': before},
+  );
+
+  Future<void> clearAutomationHistory() => _invoke('clearAutomationHistory');
+
+  Future<void> createAutomationTask({
+    required String title,
+    required String prompt,
+    required Map<String, dynamic> timing,
+    String? sessionId,
+    Map<String, dynamic>? target,
+  }) => _invoke('createAutomationTask', {
+    'title': title,
+    'prompt': prompt,
+    'timingJson': jsonEncode(timing),
+    if (sessionId != null && sessionId.isNotEmpty) 'sessionId': sessionId,
+    if (target != null) 'targetJson': jsonEncode(target),
+  });
+
+  Future<void> updateAutomationTask(
+    String id, {
+    required Map<String, dynamic> patch,
+    String? expectedUpdatedAt,
+  }) => _invoke('updateAutomationTask', {
+    'id': id,
+    'patchJson': jsonEncode(patch),
+    'expectedUpdatedAt': ?expectedUpdatedAt,
+  });
+
+  Future<void> pauseAutomationTask(String id, {String? expectedUpdatedAt}) =>
+      _invoke('pauseAutomationTask', {
+        'id': id,
+        'expectedUpdatedAt': ?expectedUpdatedAt,
+      });
+
+  Future<void> resumeAutomationTask(String id, {String? expectedUpdatedAt}) =>
+      _invoke('resumeAutomationTask', {
+        'id': id,
+        'expectedUpdatedAt': ?expectedUpdatedAt,
+      });
+
+  Future<void> runAutomationTask(String id) =>
+      _invoke('runAutomationTask', {'id': id});
+
+  Future<void> deleteAutomationTask(
+    String id, {
+    String? sessionId,
+    String? expectedUpdatedAt,
+  }) => _invoke('deleteAutomationTask', {
+    'id': id,
+    if (sessionId != null && sessionId.isNotEmpty) 'sessionId': sessionId,
+    'expectedUpdatedAt': ?expectedUpdatedAt,
+  });
+
+  Future<void> clearAutomationNotice() => _invoke('clearAutomationNotice');
+
+  Future<void> loadMessageFeedback(String sessionId) =>
+      _invoke('loadMessageFeedback', {'sessionId': sessionId});
+
+  Future<void> clearMessageFeedback() => _invoke('clearMessageFeedback');
+
+  Future<void> putMessageFeedback({
+    required String sessionId,
+    required String messageId,
+    required String rating,
+    String? note,
+    String? ifVersion,
+  }) => _invoke('putMessageFeedback', {
+    'sessionId': sessionId,
+    'messageId': messageId,
+    'rating': rating,
+    'note': ?note,
+    'ifVersion': ?ifVersion,
+  });
+
+  Future<void> deleteMessageFeedback({
+    required String sessionId,
+    required String messageId,
+    required String ifVersion,
+  }) => _invoke('deleteMessageFeedback', {
+    'sessionId': sessionId,
+    'messageId': messageId,
+    'ifVersion': ifVersion,
+  });
+
+  Future<void> recordSessionFeedback({
+    required String sessionId,
+    String? text,
+    String? category,
+  }) => _invoke('recordSessionFeedback', {
+    'sessionId': sessionId,
+    'text': ?text,
+    'category': ?category,
+  });
+
+  Future<void> clearFeedbackNotice() => _invoke('clearFeedbackNotice');
+
+  Future<void> resumeUpload() => _invoke('resumeUpload');
+
+  Future<void> cancelUpload() => _invoke('cancelUpload');
+
   Future<void> loadAttachment(Map<String, dynamic> attachment) =>
       _invoke('loadAttachment', {
         'attachmentId': attachment['attachmentId'],
@@ -287,12 +490,24 @@ class DshBridge {
         'name': attachment['name'],
       });
 
-  Future<void> openSession(String sessionId) =>
-      _invoke('openSession', {'sessionId': sessionId});
+  Future<void> openSession(
+    String sessionId, {
+    String? edition,
+    String? instanceId,
+  }) => _invoke('openSession', {
+    'sessionId': sessionId,
+    'edition': ?edition,
+    'instanceId': ?instanceId,
+  });
 
   Future<void> closeSession() => _invoke('closeSession');
 
   Future<void> loadOlder() => _invoke('loadOlder');
+
+  /// Load the bounded 200-message range after [seq] (same fold/dedupe as
+  /// [loadOlder], never a client-invented cursor generation).
+  Future<void> loadThrough(int seq) =>
+      _invoke('loadThrough', {'seq': seq});
 
   /// Search message content on the host.
   Future<void> searchSessions(String query) =>
@@ -369,15 +584,12 @@ class DshBridge {
       _invoke('openDeliverable', {'path': path});
 
   /// Open a subagent's child session, remembering the current one as parent.
-  Future<void> openSubagent(
-    String sessionId, {
-    String? title,
-    String? mode,
-  }) => _invoke('openSubagent', {
-    'sessionId': sessionId,
-    'title': ?title,
-    'mode': ?mode,
-  });
+  Future<void> openSubagent(String sessionId, {String? title, String? mode}) =>
+      _invoke('openSubagent', {
+        'sessionId': sessionId,
+        'title': ?title,
+        'mode': ?mode,
+      });
 
   /// Return from a child session to the parent it was opened from.
   Future<void> backFromConversation() => _invoke('backFromConversation');
@@ -402,7 +614,7 @@ class DshBridge {
   /// Tunnel health + session list + one SSE frame through the data channel.
   Future<void> testP2pTunnel() => _invoke('testP2pTunnel');
 
-  /// Route all v2 HTTP/SSE through the data channel until disabled.
+  /// Route all v1 HTTP/SSE through the data channel until disabled.
   Future<void> setP2pTunnel(bool enabled) =>
       _invoke('setP2pTunnel', {'enabled': enabled});
 
@@ -457,6 +669,43 @@ class DshBridge {
   Future<String> legalDoc(String name) async {
     final raw = await _methods.invokeMethod<String>('legalDoc', {'name': name});
     return raw ?? '';
+  }
+
+  /// Opens the system save picker for a redacted local-session export built
+  /// from an explicit absolute `DSH_SESSION_ROOT`; returns the saved name or
+  /// null when the picker was cancelled.
+  Future<String?> exportLocalSessions(String sessionRoot) async {
+    final raw = await _methods.invokeMethod<Map>('exportLocalSessions', {
+      'sessionRoot': sessionRoot,
+    });
+    final map = raw == null
+        ? const <String, dynamic>{}
+        : Map<String, dynamic>.from(raw);
+    if (map['ok'] != true) {
+      throw PlatformException(
+        code: 'bridge',
+        message: map['error']?.toString() ?? 'exportLocalSessions failed',
+      );
+    }
+    return map['saved'] as String?;
+  }
+
+  /// Saves the user-triggered closed-enum diagnostic snapshot via the system
+  /// save picker; returns the saved name or null when cancelled.
+  Future<String?> saveDiagnosticPackage(String content) async {
+    final raw = await _methods.invokeMethod<Map>('saveDiagnosticPackage', {
+      'content': content,
+    });
+    final map = raw == null
+        ? const <String, dynamic>{}
+        : Map<String, dynamic>.from(raw);
+    if (map['ok'] != true) {
+      throw PlatformException(
+        code: 'bridge',
+        message: map['error']?.toString() ?? 'saveDiagnosticPackage failed',
+      );
+    }
+    return map['saved'] as String?;
   }
 
   Future<void> _invoke(String method, [Map<String, dynamic>? args]) async {

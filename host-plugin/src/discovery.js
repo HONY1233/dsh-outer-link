@@ -85,7 +85,7 @@ export function buildAdvertisement(input) {
   const serviceFqdn = `${serviceType}.local`
 
   const txt = [
-    'proto=2',
+    'proto=1',
     `instance=${instanceId}`,
     `path=${basePath}`,
     `name=${input.instanceName ?? ''}`,

@@ -35,7 +35,7 @@ const server = http.createServer((req, res) => {
       send(200, {
         ok: true,
         host: { instanceId: 'dev4001', name: 'WSL Dev' },
-        service: { contract: '2026-12-12', version: '0.2.0', basePath: '/api/mobile/v2' },
+        service: { contract: '2026-12-12', version: '0.2.0', basePath: '/api/mobile/v1' },
         pairingUrls: ['http://127.0.0.1:51887'],
         lines: [],
         ingress: { enabled: false },
@@ -105,7 +105,7 @@ try {
   for (const entry of mutations) {
     assert.match(entry.contentType, /^application\/json/)
   }
-  assert.ok(seen.every((entry) => !entry.url.includes('/api/mobile/v2')))
+  assert.ok(seen.every((entry) => !entry.url.includes('/api/mobile/v1')))
   console.log('panel CLI tests passed')
 } finally {
   server.close()

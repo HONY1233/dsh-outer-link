@@ -103,7 +103,7 @@ function jsonHeaders(body) {
 test('panel route registers separately from the mobile contract mount', () => {
   const { route } = register()
   assert.equal(PANEL_BASE, '/api/mobile-gateway/panel')
-  assert.ok(!PANEL_BASE.startsWith('/api/mobile/v2'))
+  assert.ok(!PANEL_BASE.startsWith('/api/mobile/v1'))
 })
 
 test('local-only guard rejects proxy, public peer, rebinding host and cross-site requests', () => {
@@ -150,7 +150,7 @@ test('status reports host metadata without leaking cloudflare tokens', async () 
   assert.equal(body.ok, true)
   assert.equal(body.host.instanceId, 'panel1')
   assert.equal(body.host.name, 'Panel Host')
-  assert.equal(body.service.basePath, '/api/mobile/v2')
+  assert.equal(body.service.basePath, '/api/mobile/v1')
   assert.equal(body.cloudflare.enabled, true)
   assert.equal(body.cloudflare.hostname, 'dsh.example.com')
   assert.equal(body.ticketTtlMs, 120_000)
@@ -316,6 +316,69 @@ test('device list, rename, scope change and revoke work without exposing secrets
     url: `${PANEL_BASE}/devices/${created.deviceId}`,
   })
   assert.equal(revokedAgain.status, 404)
+})
+
+test('panel pairing and device mutations are audited without secrets', async () => {
+  const { route } = register()
+  const store = new DeviceStore()
+  const created = store.create({
+    name: 'Audit Hidden Name',
+    platform: 'android',
+    keyId: '1122334455667788',
+    deviceKey: 'audit-device-key-material',
+    credential: '{{SECRET_kd7m2x9q}}',
+    scope: 'operator',
+  })
+  const issued = await call(route.handler, {
+    method: 'POST',
+    url: `${PANEL_BASE}/pairing`,
+    headers: jsonHeaders('{}'),
+    body: Buffer.from('{}'),
+  })
+  assert.equal(issued.status, 200)
+  const ticket = JSON.parse(Buffer.from(
+    issued.body.uri.slice(issued.body.uri.indexOf('data=') + 5),
+    'base64url',
+  ).toString('utf8')).ticket
+
+  const patch = JSON.stringify({ name: 'Audit Other Name', scope: 'admin' })
+  const patched = await call(route.handler, {
+    method: 'PATCH',
+    url: `${PANEL_BASE}/devices/${created.deviceId}`,
+    headers: jsonHeaders(patch),
+    body: Buffer.from(patch),
+  })
+  assert.equal(patched.status, 200)
+  const revoked = await call(route.handler, {
+    method: 'DELETE',
+    url: `${PANEL_BASE}/devices/${created.deviceId}`,
+  })
+  assert.equal(revoked.status, 200)
+
+  const auditPath = join(process.env.DSH_HOME, 'storages', 'dsh-mobile-gateway', 'audit.jsonl')
+  const text = readFileSync(auditPath, 'utf8')
+  const rows = text.trim().split('\n').map((line) => JSON.parse(line))
+  const issue = rows.findLast((row) => row.action === 'pairing-issue')
+  assert.ok(issue)
+  assert.equal(issue.targetId, 'panel1')
+  assert.equal(issue.deviceId, '')
+  assert.equal('enabled' in issue, false)
+  const rename = rows.findLast((row) => row.action === 'device-rename')
+  assert.ok(rename)
+  assert.equal(rename.targetId, created.deviceId)
+  assert.equal(rename.deviceId, '')
+  const scope = rows.findLast((row) => row.action === 'device-scope')
+  assert.ok(scope)
+  assert.equal(scope.targetId, created.deviceId)
+  const revoke = rows.findLast((row) => row.action === 'device-revoke')
+  assert.ok(revoke)
+  assert.equal(revoke.targetId, created.deviceId)
+
+  assert.equal(text.includes('Audit Hidden Name'), false)
+  assert.equal(text.includes('Audit Other Name'), false)
+  assert.equal(text.includes('audit-device-key-material'), false)
+  assert.equal(text.includes(ticket), false)
+  assert.equal(text.includes(issued.body.uri), false)
 })
 
 test('panel rejects non-local callers and unsupported routes', async () => {

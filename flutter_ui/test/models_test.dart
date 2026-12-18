@@ -199,6 +199,36 @@ void main() {
     expect(child().readOnlySubagent, isFalse);
   });
 
+  test('surfaceStates and privilegedStates parse read-only closed maps', () {
+    final state = DshAppState.fromMap({
+      'revision': 2,
+      'surfaceStates': {
+        'commands': 'available',
+        'askUser': 'locked',
+        'unknownKey': 'available',
+      },
+      'privilegedStates': {
+        'readonly': {'llm.listProviders': 'available', 'settings.read': 'locked'},
+        'protected': {'settings.*': 'absent'},
+      },
+      'linesRevision': 4,
+      'surfaceStatesBad': 1,
+    });
+    expect(state.surfaceStates['commands'], 'available');
+    expect(state.surfaceStates['askUser'], 'locked');
+    expect(state.privilegedStates['readonly']?['llm.listProviders'], 'available');
+    expect(state.privilegedStates['protected']?['settings.*'], 'absent');
+    expect(state.linesRevision, 4);
+
+    final malformed = DshAppState.fromMap({
+      'revision': 2,
+      'surfaceStates': {'commands': 3},
+      'privilegedStates': {'readonly': ['not-a-map']},
+    });
+    expect(malformed.surfaceStates, isEmpty);
+    expect(malformed.privilegedStates, isEmpty);
+  });
+
   _connectionSummaryTests();
 }
 
@@ -219,6 +249,8 @@ void _connectionSummaryTests() {
     expect(summary.signal, 0);
     expect(summary.latencyMs, isNull);
     expect(summary.reason, 'state-incomplete');
+    expect(summary.activeEdition, 'unknown');
+    expect(summary.instanceId, '');
   });
 
   test('connection summary clamps values and validates enums', () {
@@ -238,6 +270,8 @@ void _connectionSummaryTests() {
       'retryTierMs': 1234,
       'generation': 'abc123',
       'contract': 42,
+      'activeEdition': 'local',
+      'instanceId': ' inst_1 ',
     });
     expect(summary.connected, isTrue);
     expect(summary.signal, 4);
@@ -251,6 +285,8 @@ void _connectionSummaryTests() {
     expect(summary.retryTierMs, isNull);
     expect(summary.generation, 'abc123');
     expect(summary.contract, '');
+    expect(summary.activeEdition, 'local');
+    expect(summary.instanceId, 'inst_1');
   });
 
   test('non-connected phase forces zero signal and offline mode', () {
@@ -270,6 +306,30 @@ void _connectionSummaryTests() {
     expect(summary.signal, 0);
     expect(summary.latencyMs, isNull);
     expect(summary.retryTierMs, 4000);
+  });
+
+  test('transport parses external channel metadata and locked state', () {
+    final row = DshTransport.fromMap({
+      'url': 'https://mesh.example:8443',
+      'current': false,
+      'reachable': false,
+      'name': '节点小宝组网',
+      'transport': 'http',
+      'source': 'host',
+      'readOnly': true,
+      'channel': 'iepose-map',
+      'rotates': true,
+      'locked': true,
+      'reason': 'quota-exhausted',
+      'p2p': true,
+    });
+    expect(row.channel, 'iepose-map');
+    expect(row.channelLabel, '节点小宝穿透');
+    expect(row.rotates, isTrue);
+    expect(row.locked, isTrue);
+    expect(row.reason, 'quota-exhausted');
+    expect(row.p2p, isTrue);
+    expect(row.readOnly, isTrue);
   });
 
   test('connection line parses conservatively', () {

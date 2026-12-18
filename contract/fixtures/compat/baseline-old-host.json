@@ -1,0 +1,11 @@
+{
+  "type": "baseline",
+  "seq": 101,
+  "time": 1765502300000,
+  "data": {
+    "lastSeq": 101,
+    "running": true,
+    "status": "running",
+    "pendingInteractions": []
+  }
+}

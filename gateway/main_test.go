@@ -57,7 +57,7 @@ func TestProxyPresentsLoopbackHostAndKeepsSSEUnbuffered(t *testing.T) {
 	gateway := httptest.NewServer(newHandler(target, rtcSettings{}, testLogger()))
 	defer gateway.Close()
 
-	resp, err := http.Get(gateway.URL + "/api/mobile/v2/sessions")
+	resp, err := http.Get(gateway.URL + "/api/mobile/v1/sessions")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestProxyPresentsLoopbackHostAndKeepsSSEUnbuffered(t *testing.T) {
 		t.Fatalf("X-Accel-Buffering = %q", resp.Header.Get("X-Accel-Buffering"))
 	}
 	request := <-got
-	if request.path != "/api/mobile/v2/sessions" {
+	if request.path != "/api/mobile/v1/sessions" {
 		t.Fatalf("path = %q", request.path)
 	}
 	if request.host != target.Host {

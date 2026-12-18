@@ -1,28 +1,50 @@
 package dev.dsh.mobile.data
 
+import android.content.ContentValues
+import android.content.Context
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import dev.dsh.mobile.core.model.AgentPresetInfo
 import dev.dsh.mobile.core.model.ApprovalResolvedEvent
 import dev.dsh.mobile.core.model.ApprovalRequestedEvent
 import dev.dsh.mobile.core.model.AssistantChunkEvent
+import dev.dsh.mobile.core.model.ApprovalExpiredEvent
 import dev.dsh.mobile.core.model.AssistantMessageEvent
 import dev.dsh.mobile.core.model.BaselineEvent
 import dev.dsh.mobile.core.model.ChatItem
 import dev.dsh.mobile.core.model.ChatMessage
 import dev.dsh.mobile.core.model.ContextEvent
 import dev.dsh.mobile.core.model.ContextNode
+import dev.dsh.mobile.core.model.CommandInfo
+import dev.dsh.mobile.core.model.CordisInspectProvider
+import dev.dsh.mobile.core.model.CordisInspectQueryRequest
+import dev.dsh.mobile.core.model.CordisInspectQueryResponse
 import dev.dsh.mobile.core.model.Credentials
+import dev.dsh.mobile.core.model.FileChunkRequest
+import dev.dsh.mobile.core.model.FileReferenceItem
 import dev.dsh.mobile.core.model.DeviceRow
 import dev.dsh.mobile.core.model.GitDiff
 import dev.dsh.mobile.core.model.GitLog
 import dev.dsh.mobile.core.model.GitSummary
+import dev.dsh.mobile.core.model.GoalActionRequest
+import dev.dsh.mobile.core.model.GoalRef
 import dev.dsh.mobile.core.model.HeartbeatEvent
 import dev.dsh.mobile.core.model.ImageAttachmentRef
+import dev.dsh.mobile.core.model.MessageFeedbackItem
+import dev.dsh.mobile.core.model.MessageFeedbackResponse
 import dev.dsh.mobile.core.model.Line
 import dev.dsh.mobile.core.model.Lines
+import dev.dsh.mobile.core.model.LspQueryRequest
+import dev.dsh.mobile.core.model.LspQueryResponse
+import dev.dsh.mobile.core.model.LspPosition
 import dev.dsh.mobile.core.model.ModelGroup
 import dev.dsh.mobile.core.model.ModelSelection
+import dev.dsh.mobile.core.model.MultiplexSseFrame
 import dev.dsh.mobile.core.model.PendingInteraction
+import dev.dsh.mobile.core.model.PermissionPresetInfo
+import dev.dsh.mobile.core.model.PrivilegedProvidersResponse
+import dev.dsh.mobile.core.model.PrivilegedValueResponse
 import dev.dsh.mobile.core.model.PluginContentResponse
 import dev.dsh.mobile.core.model.PluginDeliverableFile
 import dev.dsh.mobile.core.model.PluginGroupInfo
@@ -32,10 +54,15 @@ import dev.dsh.mobile.core.model.QuestionAnswerItem
 import dev.dsh.mobile.core.model.QuestionRequestedEvent
 import dev.dsh.mobile.core.model.QuestionResolvedEvent
 import dev.dsh.mobile.core.model.ResyncRequiredEvent
+import dev.dsh.mobile.core.model.ScheduleEntry
+import dev.dsh.mobile.core.model.ScheduleHistoryRecord
 import dev.dsh.mobile.core.model.SessionRow
 import dev.dsh.mobile.core.model.SessionSearchItem
 import dev.dsh.mobile.core.model.SessionStatsResponse
+import dev.dsh.mobile.core.model.SkillInfo
 import dev.dsh.mobile.core.model.SseEvent
+import dev.dsh.mobile.core.model.StaleCursorEvent
+import dev.dsh.mobile.core.model.StreamErrorData
 import dev.dsh.mobile.core.model.StreamErrorEvent
 import dev.dsh.mobile.core.model.Terminal
 import dev.dsh.mobile.core.model.ToolCallEvent
@@ -51,9 +78,11 @@ import dev.dsh.mobile.core.model.WorkspaceFilePage
 import dev.dsh.mobile.core.model.WorkspaceListing
 import dev.dsh.mobile.core.net.ApiException
 import dev.dsh.mobile.core.net.DshApi
+import dev.dsh.mobile.core.net.TlsPinning
 import dev.dsh.mobile.core.net.P2pClient
 import dev.dsh.mobile.core.tailnet.TailnetClient
 import okhttp3.OkHttpClient
+import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -62,6 +91,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import dev.dsh.mobile.core.net.E2ee
 import dev.dsh.mobile.core.net.PairingUri
+import dev.dsh.mobile.local.deepLinkEditionMismatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +110,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import java.security.MessageDigest
 import java.util.UUID
 import kotlin.random.Random
 
@@ -89,7 +126,84 @@ private const val TUNNEL_ORIGIN = "http://dsh-tunnel.local"
 /** Monotonic milliseconds for freshness checks; immune to wall-clock jumps. */
 private fun monotonicMs(): Long = System.nanoTime() / 1_000_000
 
+
+/**
+ * Adapt one frame from the multiplexed SSE stream to the existing single-session
+ * event vocabulary. The server's connection-level `seq`/`cursorState` are
+ * replaced with this session's watermark so local de-dup, repair and gap
+ * detection keep working; frames owned by another session are ignored.
+ */
+internal fun adaptMultiplexEvent(
+    frame: MultiplexSseFrame,
+    sessionId: String,
+    lastBaselineSeq: Long?,
+): SseEvent? {
+    val event = frame.event
+    if (event is BaselineEvent) {
+        val row = event.data.sessions.firstOrNull { it.sessionId == sessionId } ?: return event
+        return event.copy(
+            seq = row.lastSeq,
+            data = event.data.copy(
+                lastSeq = row.lastSeq,
+                running = row.running,
+                pendingInteractions = row.pendingInteractions,
+                // Connection-level cursor state compares a connection-wide seq
+                // against a fresh 0; let onBaseline derive session freshness
+                // from lastSeq instead.
+                cursorState = null,
+            ),
+        )
+    }
+    if (event is StaleCursorEvent) {
+        if (lastBaselineSeq == null) return event
+        return event.copy(
+            seq = lastBaselineSeq,
+            data = event.data.copy(lastSeq = lastBaselineSeq),
+        )
+    }
+    if (frame.sessionId != null && frame.sessionId != sessionId) return null
+    val seq = frame.sessionSeq ?: return event
+    return when (event) {
+        is UserMessageEvent -> event.copy(seq = seq)
+        is ContextEvent -> event.copy(seq = seq)
+        is AssistantMessageEvent -> event.copy(seq = seq)
+        is AssistantChunkEvent -> event.copy(seq = seq)
+        is TurnStartEvent -> event.copy(seq = seq)
+        is TurnEndEvent -> event.copy(seq = seq)
+        is ToolCallEvent -> event.copy(seq = seq)
+        is ToolResultEvent -> event.copy(seq = seq)
+        is ToolUpdateEvent -> event.copy(seq = seq)
+        is ApprovalRequestedEvent -> event.copy(seq = seq)
+        is ApprovalResolvedEvent -> event.copy(seq = seq)
+        is ApprovalExpiredEvent -> event.copy(seq = seq)
+        is QuestionRequestedEvent -> event.copy(seq = seq)
+        is QuestionResolvedEvent -> event.copy(seq = seq)
+        is HeartbeatEvent -> event.copy(seq = seq)
+        is ResyncRequiredEvent -> event.copy(seq = seq)
+        is StreamErrorEvent -> event.copy(seq = seq)
+        else -> event
+    }
+}
+
 /** Everything the UI renders. */
+/** Display-only provider row from the privileged readonly BFF. */
+data class HostProvider(
+    val id: String = "",
+    val name: String = "",
+)
+
+/** Progress and outcome of one chunked host-to-phone download. */
+data class FileDownloadState(
+    val fileId: String = "",
+    val name: String = "",
+    val downloading: Boolean = false,
+    val progress: Float = 0f,
+    val receivedBytes: Long = 0,
+    val totalBytes: Long = 0,
+    val savedName: String = "",
+    val error: String? = null,
+)
+
 data class AppState(
     val credentials: Credentials? = null,
     val pairing: Boolean = false,
@@ -99,6 +213,8 @@ data class AppState(
     val archivedSessions: List<SessionRow> = emptyList(),
     val sessionsLoading: Boolean = false,
     val sessionsError: String? = null,
+    /** Deep link target is archived/missing: the root shows the session list. */
+    val sessionListFallback: Boolean = false,
     val session: ConversationState? = null,
     val devices: List<DeviceRow> = emptyList(),
     val devicesLoading: Boolean = false,
@@ -133,6 +249,101 @@ data class AppState(
     val connectionReason: String? = null,
     /** Gateway contract date from /capabilities. */
     val contract: String = "",
+    /** Active edition key: remote (paired host) or local engine. */
+    val edition: String = "remote",
+    /** Host answerer state: available or stub (read-only cards). */
+    val answererState: String = "stub",
+    /** Slash command registry discovered from the host. */
+    val commands: List<CommandInfo> = emptyList(),
+    val commandsLoading: Boolean = false,
+    val commandsError: String? = null,
+    /** Skill catalog discovered from the host for the current session. */
+    val skills: List<SkillInfo> = emptyList(),
+    val skillsLoading: Boolean = false,
+    val skillsError: String? = null,
+    /** File-reference completion candidates for the @ trigger. */
+    val fileReferences: List<FileReferenceItem> = emptyList(),
+    val fileReferencesLoading: Boolean = false,
+    val fileReferencesError: String? = null,
+    /** Permission presets discovered from the Host (session-level switching stays on the Host). */
+    val permissionPresets: List<PermissionPresetInfo> = emptyList(),
+    val permissionPresetsAvailable: Boolean = false,
+    val permissionPresetsLoading: Boolean = false,
+    val permissionPresetsError: String? = null,
+    val permissionPresetDefault: String? = null,
+    val permissionPresetCurrent: String? = null,
+    val permissionPresetSetting: Boolean = false,
+    val permissionPresetError: String? = null,
+    /** Chunked download state for `/files/chunks/{id}`. */
+    val transferDownload: FileDownloadState = FileDownloadState(),
+    /** Read-only settings read projection (top-level keys only). */
+    val privilegedSettingsKeys: List<String> = emptyList(),
+    val privilegedSettingsLoading: Boolean = false,
+    val privilegedSettingsError: String? = null,
+    /** Read-only agent preset read projection (top-level keys only). */
+    val privilegedPresetKeys: List<String> = emptyList(),
+    val privilegedPresetLoading: Boolean = false,
+    val privilegedPresetError: String? = null,
+    /** BFF-side balance snapshot; `supported=false` renders a weak placeholder. */
+    val privilegedBalanceLoaded: Boolean = false,
+    val privilegedBalanceSupported: Boolean = false,
+    val privilegedBalanceKeys: List<String> = emptyList(),
+    val privilegedBalanceLoading: Boolean = false,
+    val privilegedBalanceError: String? = null,
+    /** Read-only Host provider catalog fetched on explicit user action. */
+    val privilegedProviders: List<HostProvider> = emptyList(),
+    val privilegedProvidersLoading: Boolean = false,
+    val privilegedProvidersError: String? = null,
+    /** Read-only automation/schedule catalog from the Host (P1). */
+    val automationTasks: List<ScheduleEntry> = emptyList(),
+    val automationLoading: Boolean = false,
+    val automationError: String? = null,
+    val automationUnavailable: Boolean = false,
+    /** Selected schedule id and bounded history page for the detail sheet. */
+    val automationHistoryTaskId: String? = null,
+    val automationHistory: List<ScheduleHistoryRecord> = emptyList(),
+    val automationHistoryLoading: Boolean = false,
+    val automationHistoryError: String? = null,
+    val automationHistoryEarlierUnavailable: Boolean = false,
+    val automationHistoryEarlierPruned: Boolean = false,
+    val automationHistoryNextBefore: String? = null,
+    val automationHistoryRetentionDays: Int = 0,
+    val automationHistoryRetentionRecords: Int = 0,
+    /** In-flight schedule mutation key and its last error/notice. */
+    val automationActionId: String? = null,
+    val automationActionError: String? = null,
+    val automationNotice: String? = null,
+    /** In-flight goal mutation key and its last error/notice. */
+    val goalActionKey: String? = null,
+    val goalActionError: String? = null,
+    val goalNotice: String? = null,
+    /** Read-only LSP query state for the runtime panel. */
+    val lspLoading: Boolean = false,
+    val lspError: String? = null,
+    val lspResult: LspQueryResponse? = null,
+    /** Read-only Cordis inspect provider directory and query state. */
+    val cordisProviders: List<CordisInspectProvider> = emptyList(),
+    val cordisDirectoryLoading: Boolean = false,
+    val cordisDirectoryError: String? = null,
+    val cordisQueryLoading: Boolean = false,
+    val cordisQueryError: String? = null,
+    val cordisResult: CordisInspectQueryResponse? = null,
+    /** Message feedback read from the Host sidecar for one session. */
+    val feedbackSessionId: String? = null,
+    val feedbackItems: List<MessageFeedbackItem> = emptyList(),
+    val feedbackLoading: Boolean = false,
+    val feedbackError: String? = null,
+    val feedbackUnavailable: Boolean = false,
+    /** In-flight feedback action key and its last error/notice. */
+    val feedbackActionKey: String? = null,
+    val feedbackActionError: String? = null,
+    val feedbackNotice: String? = null,
+    /** Read-only surfaceStates diagnostic map (13 closed keys). */
+    val surfaceStates: Map<String, String> = emptyMap(),
+    /** Read-only privilegedStates tier maps. */
+    val privilegedStates: Map<String, Map<String, String>> = emptyMap(),
+    /** Monotonic host lines revision, when advertised. */
+    val linesRevision: Int = 0,
     /** Monotonic timestamp of the latest route probe. */
     val lastProbeAtMs: Long? = null,
     /** Current reconnect tier in milliseconds; null while healthy. */
@@ -141,7 +352,7 @@ data class AppState(
     val rehandshakeCount: Int = 0,
     /** Latest WebRTC data-channel probe against the current origin. */
     val p2p: P2pStatus = P2pStatus(),
-    /** Result of tunnelling real v2 HTTP/SSE through the data channel. */
+    /** Result of tunnelling real v1 HTTP/SSE through the data channel. */
     val p2pTunnel: P2pTunnelStatus = P2pTunnelStatus(),
     /** Persistent P2P route state; enabled flag lives on credentials. */
     val p2pLine: P2pLineStatus = P2pLineStatus(),
@@ -201,6 +412,8 @@ data class WorkspaceBrowserState(
     val workspaceId: String? = null,
     val title: String = "",
     val path: String = "",
+    val targetKey: String = "",
+    val parentTargetKey: String = "",
     val entries: List<WorkspaceEntry> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
@@ -227,6 +440,11 @@ data class GitState(
 data class WorkspaceFileState(
     val path: String,
     val text: String = "",
+    val kind: String = "text",
+    val mediaType: String = "",
+    val encoding: String = "",
+    val base64: String = "",
+    val size: Long = 0,
     val loading: Boolean = false,
     val error: String? = null,
     val eof: Boolean = true,
@@ -292,9 +510,15 @@ data class TransportRow(
     val name: String = "",
     val transport: String = "http",
     val source: String = "user",
+    val channel: String = "lan",
+    val rotates: Boolean = false,
+    val state: String = "",
+    val reason: String? = null,
+    val p2p: Boolean = false,
 ) {
     /** Host-published lines cannot be edited or reordered on the phone. */
     val readOnly: Boolean get() = source == "host"
+    val locked: Boolean get() = state == "locked"
 }
 
 /** Derived connection mode, state machine and signal for app chrome. */
@@ -318,6 +542,8 @@ data class ConnectionSummary(
     val rehandshakeCount: Int = 0,
     val retryTierMs: Long? = null,
     val contract: String = "",
+    val activeEdition: String = "unknown",
+    val instanceId: String = "",
 )
 
 /**
@@ -448,9 +674,28 @@ private fun routeLabel(mode: String): String = when (mode) {
     else -> "公网 HTTPS"
 }
 
+/**
+ * Only consume host-published lines the APK is allowed to dial: zeronews,
+ * iepose-map and cloudflared must be HTTPS; iepose-mesh is a 100.x mesh
+ * address over plain HTTP. Virtual mesh IPs never widen trustedHosts.
+ */
+internal fun allowedHostLine(line: Line): Boolean {
+    if (line.source != "host" || line.transport != "http") return false
+    val url = line.url.trim()
+    return when (line.channel) {
+        "lan", "tailnet" -> true
+        "cloudflared", "zeronews", "iepose-map" -> url.startsWith("https://", ignoreCase = true)
+        "iepose-mesh" -> url.startsWith("http://", ignoreCase = true) && isTailnetUrl(url)
+        else -> false
+    }
+}
+
 /** Classify the active path and derive the four-layer connection summary. */
 internal fun connectionSummary(state: AppState): ConnectionSummary {
     val credentials = state.credentials ?: return ConnectionSummary()
+    val activeEdition = state.edition.takeIf { it in setOf("remote", "local") } ?: "unknown"
+    val instanceId = credentials.instanceId.trim()
+    val stateIncomplete = activeEdition == "unknown" || instanceId.isEmpty()
     val current = state.transports.firstOrNull { it.current }
     val session = state.session
     val p2pActive = state.p2pLine.active
@@ -467,6 +712,7 @@ internal fun connectionSummary(state: AppState): ConnectionSummary {
     }
     val probing = state.p2pLine.starting || state.transportProbing || state.connectionProbing
     val phase = when {
+        stateIncomplete -> "offline"
         peer == "none" || peer == "revoked" -> "offline"
         verified -> "connected"
         probing -> "connecting"
@@ -523,14 +769,20 @@ internal fun connectionSummary(state: AppState): ConnectionSummary {
         cursorState = cursorState,
         channel = channel,
         lastProbeAtMs = state.lastProbeAtMs,
-        reason = if (peer == "revoked") "peer-revoked" else state.connectionReason,
+        reason = when {
+            stateIncomplete -> "state-incomplete"
+            peer == "revoked" -> "peer-revoked"
+            else -> state.connectionReason
+        },
         linkState = linkState,
         streamState = streamState,
-        pendingApprovals = (session?.pending?.size ?: 0).coerceAtLeast(0),
+        pendingApprovals = maxOf(session?.pendingApprovals ?: 0, session?.pending?.size ?: 0).coerceAtLeast(0),
         pendingReplayed = session?.pendingReplayed ?: false,
         rehandshakeCount = state.rehandshakeCount.coerceAtLeast(0),
         retryTierMs = state.retryTierMs,
         contract = state.contract,
+        activeEdition = activeEdition,
+        instanceId = instanceId,
     )
 }
 
@@ -593,6 +845,8 @@ data class ConversationState(
     val repairFromSeq: Long = 0,
     val repairTargetSeq: Long = 0,
     val pending: List<PendingInteraction> = emptyList(),
+    /** Cross-session pending approval count from the latest baseline. */
+    val pendingApprovals: Int = 0,
     val lastSeq: Long = 0,
     val oldestSeq: Long? = null,
     val hasMore: Boolean = false,
@@ -611,6 +865,13 @@ data class ConversationState(
     val draftFiles: List<DraftFile> = emptyList(),
     val uploading: Boolean = false,
     val uploadError: String? = null,
+    /** Chunked upload progress in 0f..1f; zero when idle. */
+    val uploadProgress: Float = 0f,
+    val uploadReceivedBytes: Long = 0,
+    val uploadTotalBytes: Long = 0,
+    /** True when a chunked upload stopped on a transient network error. */
+    val uploadPaused: Boolean = false,
+    val uploadFileName: String = "",
     /** Host Agent preset ("mode") recorded for this session, when known. */
     val agentPreset: String? = null,
     /** True until the first turn starts; the host only allows mode changes then. */
@@ -696,6 +957,21 @@ data class DraftFile(
     val bytes: Long = 0,
 )
 
+/** Local state for one resumable chunked upload. */
+private data class PendingUpload(
+    val sessionId: String,
+    val uploadId: String,
+    val name: String?,
+    val bytes: ByteArray,
+    val sha256: String,
+    val chunkSize: Int,
+    val totalChunks: Int,
+    var nextIndex: Int = 0,
+)
+
+/** Default chunk size from the transfer contract. */
+private const val TRANSFER_CHUNK_SIZE = 256 * 1024
+
 /** How long unpair waits for the Host to drop the current device credential. */
 internal const val HOST_REVOKE_TIMEOUT_MS = 2_500L
 
@@ -724,16 +1000,82 @@ internal suspend fun bestEffortRevoke(
  * and repair gaps after a reconnect. Optimistic user messages carry the same
  * `clientMessageId` the host echoes, so the durable message replaces them.
  */
+internal fun summarizePrivilegedValue(value: JsonElement?): List<String> {
+    return when (value) {
+        is JsonObject -> value.keys.take(32)
+        is JsonArray -> listOf("${value.size} 项")
+        null -> emptyList()
+        else -> listOf("value")
+    }
+}
+
+internal fun parseHostProviders(value: JsonElement?): List<HostProvider> {
+    val array = when (value) {
+        is JsonArray -> value
+        is JsonObject -> value["providers"] as? JsonArray ?: return emptyList()
+        else -> return emptyList()
+    }
+    return array.mapNotNull { element ->
+        val row = element as? JsonObject ?: return@mapNotNull null
+        fun field(vararg names: String): String {
+            for (name in names) {
+                val text = (row[name] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                if (text.isNotEmpty()) return text
+            }
+            return ""
+        }
+        val id = field("id", "provider", "name")
+        if (id.isEmpty()) return@mapNotNull null
+        val name = field("name", "displayName", "id").ifEmpty { id }
+        HostProvider(id = id.take(128), name = name.take(256))
+    }.distinctBy { it.id }.take(64)
+}
+
+/**
+ * Resolve a deep-linked session id against active and archived lists.
+ * @return pair of the matched row (when present) and whether fallback to the
+ * session list is required (archived or missing).
+ */
+internal fun resolveDeepLinkedSession(
+    sessionId: String,
+    active: List<SessionRow>,
+    archived: List<SessionRow>,
+): Pair<SessionRow?, Boolean> {
+    active.firstOrNull { it.sessionId == sessionId }?.let { return it to false }
+    // An archived session is a valid row for the session list but must not be
+    // opened directly from a deep link: fall back to the list where it lives.
+    archived.firstOrNull { it.sessionId == sessionId }?.let { return it to true }
+    return null to true
+}
+
+/** Terminal continuity failures must not be retried automatically (X5). */
+internal fun isNonRetryableStreamError(data: StreamErrorData): Boolean {
+    if (!data.retryable) return true
+    return data.code in setOf(
+        "unauthenticated",
+        "credential-expired",
+        "scope-denied",
+        "not-found",
+        "invalid-argument",
+        "unsupported-version",
+        "capability-disabled",
+        "stale-revision",
+    )
+}
+
+private class TerminalStreamException(message: String) : Exception(message)
+
 class SessionRepository(
-    initialApi: DshApi,
+    private val initialApi: DshApi,
     private val store: CredentialStore,
     private val p2p: P2pClient? = null,
     private val tailnet: TailnetClient? = null,
     private val openSessions: OpenSessionStore? = null,
+    private val context: Context? = null,
 ) {
     /** Swapped for a proxied client while the P2P route is active. */
     private var api: DshApi = initialApi
-    private val directApi: DshApi = initialApi
+    private var directApi: DshApi = initialApi
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(
         store.load()?.let { raw ->
@@ -750,6 +1092,11 @@ class SessionRepository(
 
     private var streamJob: Job? = null
     private var terminalPollJob: Job? = null
+    private var uploadJob: Job? = null
+    private var downloadJob: Job? = null
+    private var pendingUpload: PendingUpload? = null
+    private var referenceJob: Job? = null
+    private var referenceQuery: String = ""
     /** Root sessions to return to after opening a subagent child. */
     private val parentStack = ArrayDeque<SessionRow>()
     private val suppressTunnelClose = AtomicBoolean(false)
@@ -1092,7 +1439,7 @@ class SessionRepository(
     }
 
     /**
-     * Prove the tunnel carries an authenticated v2 request, not just TCP. On
+     * Prove the tunnel carries an authenticated v1 request, not just TCP. On
      * failure fall back to the direct/socks route and re-probe that route so
      * the UI never keeps a green P2P badge over a dead proxy.
      */
@@ -1162,24 +1509,29 @@ class SessionRepository(
     private fun installApiForActive() {
         val credentials = _state.value.credentials
         if (credentials == null) {
+            directApi = initialApi
             api = directApi
             return
         }
+        directApi = initialApi.withTlsPin(credentials.tlsPin)
         if (smartEnabled(credentials) && p2p?.tunnel != null) return
         api = if (
             isTailnetOrigin(credentials.baseUrl) &&
             tailnet?.socksPort != null
         ) {
-            socksApi(tailnet.socksPort!!)
+            socksApi(tailnet.socksPort!!, credentials.tlsPin)
         } else {
             directApi
         }
     }
 
-    private fun socksApi(port: Int): DshApi = DshApi(
-        OkHttpClient.Builder()
-            .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port)))
-            .build(),
+    private fun socksApi(port: Int, pin: String? = null): DshApi = DshApi(
+        TlsPinning.pinnedClient(
+            OkHttpClient.Builder()
+                .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port)))
+                .build(),
+            pin,
+        ),
     )
 
     /** Enable/disable the embedded tailnet node; persisted on the credential. */
@@ -1338,6 +1690,7 @@ class SessionRepository(
     fun pair(uri: String, baseUrlOverride: String) {
         if (_state.value.pairing) return
         p2p?.closeTunnel()
+        directApi = initialApi
         api = directApi
         scope.launch {
             _state.update { it.copy(pairing = true, pairError = null) }
@@ -1358,7 +1711,13 @@ class SessionRepository(
                     if (isTailnetOrigin(baseUrl)) socksApi(port) else api
                 } ?: api
                 val capabilities = pairApi.capabilities(baseUrl)
-                require(capabilities.proto == 2) { "宿主协议版本为 ${capabilities.proto}，App 只支持 v2" }
+                require(capabilities.proto == 1) { "宿主协议版本为 ${capabilities.proto}，App 只支持 v1" }
+                val tlsPin = if (baseUrl.startsWith("https://")) {
+                    pairApi.captureTlsPin(baseUrl)
+                        ?: error("无法读取宿主 TLS 证书指纹，请检查证书后重试")
+                } else {
+                    null
+                }
 
                 val deviceKey = E2ee.randomBytes(32)
                 val keyId = E2ee.randomBytes(8).joinToString("") { "%02x".format(it) }
@@ -1384,9 +1743,10 @@ class SessionRepository(
                     serverTime = claim.serverTime,
                     clockOffsetMs = claim.serverTime - System.currentTimeMillis(),
                     lines = lines,
+                    tlsPin = tlsPin,
                 )
                 val hostLines = capabilities.lines
-                    .filter { it.source == "host" && it.transport == "http" }
+                    .filter(::allowedHostLine)
                     .take((Lines.MAX - lines.size).coerceAtLeast(0))
                 // Re-pairing the same computer replaces its old credential
                 // instead of leaving two rows for one Host.
@@ -1394,7 +1754,12 @@ class SessionRepository(
                     .filter { it.instanceId == credentials.instanceId && it.deviceId != credentials.deviceId }
                     .forEach { store.remove(it.deviceId) }
                 val stored = store.save(credentials)
-                switchToHost(stored, hostLines, capabilities.webUi?.url.orEmpty())
+                switchToHost(
+                    stored,
+                    hostLines,
+                    capabilities.webUi?.url.orEmpty(),
+                    capabilities.answererState?.takeIf { it == "available" } ?: "stub",
+                )
                 refreshSessions()
             } catch (error: Exception) {
                 _state.update { it.copy(pairing = false, pairError = error.friendly()) }
@@ -1519,6 +1884,7 @@ class SessionRepository(
         stored: Credentials,
         hostLines: List<Line>? = null,
         webUiUrl: String = "",
+        answererState: String = "stub",
     ) {
         streamJob?.cancel()
         streamJob = null
@@ -1534,6 +1900,7 @@ class SessionRepository(
             hosts = hostRows(credentials),
             hostLines = hostLines.orEmpty(),
             webUiUrl = webUiUrl,
+            answererState = answererState,
             addingHost = false,
         )
         if (shouldRunTailnet(credentials)) {
@@ -1823,6 +2190,11 @@ class SessionRepository(
             name = line.name,
             transport = line.transport,
             source = line.source,
+            channel = line.channel,
+            rotates = line.rotates,
+            state = line.state,
+            reason = line.reason,
+            p2p = line.p2p,
         )
     }
 
@@ -1877,7 +2249,7 @@ class SessionRepository(
         val caps = runCatching { api.capabilities(credentials.baseUrl) }.getOrNull() ?: return
         val saved = _state.value.credentials?.lines?.size ?: 0
         val hostLines = caps.lines
-            .filter { it.source == "host" && it.transport == "http" }
+            .filter(::allowedHostLine)
             .take((Lines.MAX - saved).coerceAtLeast(0))
         val supportsP2p = caps.features.contains("p2p")
         _state.update { current ->
@@ -1888,6 +2260,12 @@ class SessionRepository(
                 features = caps.features,
                 p2pSupported = supportsP2p,
                 contract = caps.contract.orEmpty(),
+                edition = caps.edition?.takeIf { it in setOf("remote", "local") } ?: current.edition,
+                answererState = caps.answererState?.takeIf { it in setOf("stub", "available") }
+                    ?: current.answererState,
+                surfaceStates = caps.surfaceStates,
+                privilegedStates = caps.privilegedStates,
+                linesRevision = caps.linesRevision,
                 transports = mergeTransportRows(
                     transportsFor(active, hostLines),
                     current.transports,
@@ -1899,10 +2277,12 @@ class SessionRepository(
     private suspend fun probe(url: String, forceDirect: Boolean = false): ProbeResult {
         val credentials = _state.value.credentials
             ?: return ProbeResult(url = url, reachable = false, error = "未配对")
-        if (!forceDirect && isTailnetOrigin(url)) {
+        val row = _state.value.transports.firstOrNull { sameUrl(it.url, url) }
+        val meshLine = row?.channel == "iepose-mesh"
+        if (!forceDirect && !meshLine && isTailnetOrigin(url)) {
             val port = tailnet?.socksPort
                 ?: return ProbeResult(url = url, reachable = false, error = "Tailnet 未就绪")
-            return probeWith(socksApi(port), credentials, url)
+            return probeWith(socksApi(port, credentials.tlsPin), credentials, url)
         }
         return probeWith(directApi, credentials, url)
     }
@@ -1924,6 +2304,7 @@ class SessionRepository(
                 reachable = false,
                 error = error.friendly(),
                 authFailure = isAuthFailure(error),
+                pinFailure = TlsPinning.isPinFailure(error),
             )
         }
     }
@@ -2050,6 +2431,7 @@ class SessionRepository(
                 return@update current
             }
             val authFailure = isAuthFailure(error)
+            val pinFailure = TlsPinning.isPinFailure(error)
             current.copy(
                 transports = current.transports.map { row ->
                     if (!row.current) row else row.copy(
@@ -2058,8 +2440,12 @@ class SessionRepository(
                     )
                 },
                 transportError = error.friendly(),
-                peerState = if (authFailure) "revoked" else "expiring",
-                connectionReason = if (authFailure) "auth-failed" else "transport-error",
+                peerState = if (authFailure || pinFailure) "revoked" else "expiring",
+                connectionReason = when {
+                    authFailure -> "auth-failed"
+                    pinFailure -> "pin-mismatch"
+                    else -> "transport-error"
+                },
                 lastProbeAtMs = monotonicMs(),
                 session = current.session?.let { session ->
                     if (session.connected) {
@@ -2177,12 +2563,13 @@ class SessionRepository(
             next.copy(
                 peerState = when {
                     result.reachable -> "valid"
-                    result.authFailure -> "revoked"
+                    result.authFailure || result.pinFailure -> "revoked"
                     else -> if (next.peerState == "revoked") "revoked" else "expiring"
                 },
                 connectionReason = when {
                     result.reachable -> null
                     result.authFailure -> "auth-failed"
+                    result.pinFailure -> "pin-mismatch"
                     else -> "no-reachable-line"
                 },
                 lastProbeAtMs = monotonicMs(),
@@ -2206,6 +2593,7 @@ class SessionRepository(
         val latencyMs: Long? = null,
         val error: String? = null,
         val authFailure: Boolean = false,
+        val pinFailure: Boolean = false,
     )
 
     /**
@@ -2303,17 +2691,24 @@ class SessionRepository(
     fun createSession(workspaceId: String? = null, agentPreset: String? = null) {
         if (_state.value.creatingSession) return
         val credentials = _state.value.credentials ?: return
+        val wantedWorkspace = workspaceId?.trim().orEmpty()
+        if (wantedWorkspace.isEmpty()) {
+            _state.update {
+                it.copy(createSessionError = "请先选择已登记工作区；无工作区时请在电脑端 DSH 添加")
+            }
+            return
+        }
         val wantedPreset = agentPreset?.trim()?.takeIf { it.isNotEmpty() }
         scope.launch {
             _state.update { it.copy(creatingSession = true, createSessionError = null) }
             try {
                 val slot = "session:create"
-                val signature = "$workspaceId|$wantedPreset"
+                val signature = "$wantedWorkspace|$wantedPreset"
                 val key = idempotencyKey(slot, signature)
                 val created = track(credentials) {
                     api.createSession(
                         credentials,
-                        workspaceId = workspaceId,
+                        workspaceId = wantedWorkspace,
                         agentPreset = wantedPreset,
                         idempotencyKey = key,
                     )
@@ -2429,6 +2824,823 @@ class SessionRepository(
         updateSession(session.sessionId) { it.copy(modeError = null) }
     }
 
+    /** Query file-reference candidates for the current session and @ token. */
+    fun loadFileReferences(query: String) {
+        val credentials = _state.value.credentials ?: return
+        val sessionId = _state.value.session?.sessionId ?: return
+        referenceQuery = query
+        referenceJob?.cancel()
+        referenceJob = scope.launch {
+            _state.update { it.copy(fileReferencesLoading = true, fileReferencesError = null) }
+            try {
+                val response = api.fileReferences(credentials, sessionId, query)
+                if (referenceQuery != query) return@launch
+                _state.update {
+                    it.copy(fileReferences = response.items, fileReferencesLoading = false, fileReferencesError = null)
+                }
+            } catch (error: Exception) {
+                if (referenceQuery != query) return@launch
+                _state.update {
+                    it.copy(fileReferences = emptyList(), fileReferencesLoading = false, fileReferencesError = error.friendly())
+                }
+            }
+        }
+    }
+
+    /** Refresh the host slash-command registry for the current session. */
+    fun loadCommands() {
+        val credentials = _state.value.credentials ?: return
+        if (_state.value.commandsLoading) return
+        val sessionId = _state.value.session?.sessionId
+        _state.update { it.copy(commandsLoading = true, commandsError = null) }
+        scope.launch {
+            try {
+                val response = api.commands(credentials, sessionId)
+                _state.update { it.copy(commands = response.items, commandsLoading = false, commandsError = null) }
+            } catch (error: Exception) {
+                _state.update { it.copy(commandsLoading = false, commandsError = error.friendly()) }
+            }
+        }
+    }
+
+    /** Refresh the Host skill catalog for the open session. */
+    fun loadSkills() {
+        val credentials = _state.value.credentials ?: return
+        if (_state.value.skillsLoading) return
+        val sessionId = _state.value.session?.sessionId
+        if (sessionId.isNullOrBlank()) {
+            _state.update { it.copy(skills = emptyList(), skillsError = null) }
+            return
+        }
+        _state.update { it.copy(skillsLoading = true, skillsError = null) }
+        scope.launch {
+            try {
+                val response = api.skills(credentials, sessionId)
+                if (!response.ok) throw IOException("读取技能目录失败")
+                _state.update {
+                    it.copy(
+                        skills = response.skills.filter { skill -> skill.name.isNotBlank() }.distinctBy { it.name },
+                        skillsLoading = false,
+                        skillsError = null,
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update { it.copy(skillsLoading = false, skillsError = error.friendly()) }
+            }
+        }
+    }
+
+    /** Refresh the Host permission-preset catalog for the open session. */
+    fun loadPermissionPresets() {
+        val credentials = _state.value.credentials ?: return
+        if (_state.value.permissionPresetsLoading) return
+        val sessionId = _state.value.session?.sessionId
+        _state.update { it.copy(permissionPresetsLoading = true, permissionPresetsError = null) }
+        scope.launch {
+            try {
+                val response = api.permissionPresets(credentials, sessionId)
+                _state.update {
+                    it.copy(
+                        permissionPresets = response.items,
+                        permissionPresetsAvailable = response.available,
+                        permissionPresetDefault = response.default,
+                        permissionPresetsLoading = false,
+                        permissionPresetsError = null,
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(permissionPresetsLoading = false, permissionPresetsError = error.friendly())
+                }
+            }
+        }
+    }
+
+    /**
+     * Switch the open session's permission preset through the Host command
+     * `/permission <value>`. Session-level only; settings.* is never written.
+     */
+    fun setPermissionPreset(value: String) {
+        val credentials = _state.value.credentials ?: return
+        val session = _state.value.session ?: return
+        val wanted = value.trim()
+        if (wanted.isEmpty() || _state.value.permissionPresetSetting) return
+        if (_state.value.permissionPresets.none { it.value == wanted }) return
+        _state.update { it.copy(permissionPresetSetting = true, permissionPresetError = null) }
+        scope.launch {
+            try {
+                val clientMessageId = "cm_${UUID.randomUUID().toString().replace("-", "").take(24)}"
+                track(credentials) {
+                    api.promptParts(
+                        credentials,
+                        session.sessionId,
+                        listOf(PromptContent.Text("/permission $wanted")),
+                        clientMessageId,
+                        mode = "auto",
+                    )
+                }
+                _state.update {
+                    it.copy(
+                        permissionPresetSetting = false,
+                        permissionPresetCurrent = wanted,
+                        permissionPresetError = null,
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(permissionPresetSetting = false, permissionPresetError = error.friendly())
+                }
+            }
+        }
+    }
+
+    fun clearPermissionPresetError() {
+        if (_state.value.permissionPresetError == null) return
+        _state.update { it.copy(permissionPresetError = null) }
+    }
+
+    /**
+     * Download one completed Host transfer file in 256 KiB chunks, verify the
+     * whole-file SHA-256, then save it through MediaStore (Android 10+) or the
+     * app downloads directory. Explicit user action; never a background poll.
+     */
+    fun downloadTransferFile(fileId: String) {
+        val credentials = _state.value.credentials ?: return
+        val wanted = fileId.trim()
+        if (!Regex("^file_[0-9a-f]{24}$").matches(wanted)) {
+            _state.update {
+                it.copy(transferDownload = FileDownloadState(fileId = wanted, error = "fileId 格式无效"))
+            }
+            return
+        }
+        if (_state.value.transferDownload.downloading) return
+        downloadJob?.cancel()
+        _state.update {
+            it.copy(transferDownload = FileDownloadState(fileId = wanted, downloading = true))
+        }
+        downloadJob = scope.launch {
+            try {
+                val info = api.fileInfo(credentials, wanted)
+                val total = info.totalChunks.coerceAtLeast(0)
+                val declared = info.size.coerceAtLeast(0)
+                val parts = ArrayList<ByteArray>(total)
+                var received = 0L
+                for (index in 0 until total) {
+                    val chunk = api.downloadFileChunk(credentials, wanted, index)
+                    if (!chunk.ok) throw IOException("分块下载被拒绝")
+                    val bytes = android.util.Base64.decode(chunk.data, android.util.Base64.DEFAULT)
+                    if (chunk.bytes > 0 && bytes.size != chunk.bytes) throw IOException("分块长度校验失败")
+                    parts.add(bytes)
+                    received += bytes.size
+                    val denom = if (declared > 0) declared else received.coerceAtLeast(1)
+                    _state.update { state ->
+                        state.copy(
+                            transferDownload = state.transferDownload.copy(
+                                name = info.name,
+                                receivedBytes = received,
+                                totalBytes = declared,
+                                progress = (received.toFloat() / denom).coerceIn(0f, 1f),
+                            ),
+                        )
+                    }
+                }
+                val joined = ByteArray(parts.sumOf { it.size })
+                var offset = 0
+                for (part in parts) {
+                    System.arraycopy(part, 0, joined, offset, part.size)
+                    offset += part.size
+                }
+                if (declared > 0 && joined.size.toLong() != declared) throw IOException("整文件长度校验失败")
+                if (info.sha256.isNotBlank()) {
+                    val digest = MessageDigest.getInstance("SHA-256").digest(joined)
+                        .joinToString("") { "%02x".format(it) }
+                    if (!digest.equals(info.sha256, ignoreCase = true)) throw IOException("整文件 SHA-256 校验失败")
+                }
+                val saved = saveDownloadedFile(info.name.ifBlank { wanted }, joined)
+                _state.update {
+                    it.copy(
+                        transferDownload = FileDownloadState(
+                            fileId = wanted,
+                            name = info.name,
+                            progress = 1f,
+                            receivedBytes = joined.size.toLong(),
+                            totalBytes = joined.size.toLong(),
+                            savedName = saved,
+                        ),
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        transferDownload = it.transferDownload.copy(
+                            downloading = false,
+                            error = error.friendly(),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelTransferDownload() {
+        val current = _state.value.transferDownload
+        if (!current.downloading) return
+        downloadJob?.cancel()
+        downloadJob = null
+        _state.update {
+            it.copy(
+                transferDownload = it.transferDownload.copy(
+                    downloading = false,
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun loadPrivilegedSettingsRead() {
+        val credentials = _state.value.credentials ?: return
+        if (_state.value.privilegedSettingsLoading) return
+        _state.update { it.copy(privilegedSettingsLoading = true, privilegedSettingsError = null) }
+        scope.launch {
+            try {
+                val response = api.privilegedSettingsRead(credentials)
+                if (!response.ok) throw IOException("读取宿主设置摘要失败")
+                _state.update {
+                    it.copy(
+                        privilegedSettingsKeys = summarizePrivilegedValue(response.value),
+                        privilegedSettingsLoading = false,
+                        privilegedSettingsError = null,
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        privilegedSettingsLoading = false,
+                        privilegedSettingsError = error.friendly(),
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadPrivilegedBalance() {
+        val credentials = _state.value.credentials ?: return
+        if (_state.value.privilegedBalanceLoading) return
+        _state.update { it.copy(privilegedBalanceLoading = true, privilegedBalanceError = null) }
+        scope.launch {
+            try {
+                val response = api.privilegedBalance(credentials)
+                if (!response.ok) throw IOException("读取余额快照失败")
+                _state.update {
+                    it.copy(
+                        privilegedBalanceLoaded = true,
+                        privilegedBalanceSupported = response.supported,
+                        privilegedBalanceKeys = if (response.supported) {
+                            summarizePrivilegedValue(response.snapshot)
+                        } else {
+                            emptyList()
+                        },
+                        privilegedBalanceLoading = false,
+                        privilegedBalanceError = null,
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        privilegedBalanceLoading = false,
+                        privilegedBalanceError = error.friendly(),
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadPrivilegedAgentPresetRead(agentPreset: String) {
+        val credentials = _state.value.credentials ?: return
+        val wanted = agentPreset.trim()
+        if (wanted.isEmpty() || _state.value.privilegedPresetLoading) return
+        _state.update { it.copy(privilegedPresetLoading = true, privilegedPresetError = null) }
+        scope.launch {
+            try {
+                val response = api.privilegedAgentPresetRead(credentials, wanted)
+                if (!response.ok) throw IOException("读取会话模式预设失败")
+                _state.update {
+                    it.copy(
+                        privilegedPresetKeys = summarizePrivilegedValue(response.value),
+                        privilegedPresetLoading = false,
+                        privilegedPresetError = null,
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        privilegedPresetLoading = false,
+                        privilegedPresetError = error.friendly(),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun saveDownloadedFile(rawName: String, bytes: ByteArray): String {
+        val safe = rawName
+            .replace(Regex("[\\/:*?\"<>|\u0000-\u001f]"), "_")
+            .trim()
+            .ifEmpty { "download.bin" }
+            .take(120)
+        val app = context?.applicationContext
+        if (app != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safe)
+                put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/DSH")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val resolver = app.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            if (uri != null) {
+                try {
+                    resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        ?: throw IOException("无法写入下载目录")
+                    values.clear()
+                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    return "下载/DSH/$safe"
+                } catch (error: Exception) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw error
+                }
+            }
+        }
+        if (app != null) {
+            val dir = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: app.filesDir
+            dir.mkdirs()
+            val file = File(dir, safe)
+            file.writeBytes(bytes)
+            return file.absolutePath
+        }
+        throw IOException("当前环境没有文件保存位置")
+    }
+
+    /** Explicit user-triggered read of the Host schedule catalog (read-only). */
+    fun loadAutomationTasks() {
+        val credentials = _state.value.credentials ?: return
+        if (_state.value.automationLoading) return
+        _state.update {
+            it.copy(automationLoading = true, automationError = null, automationUnavailable = false)
+        }
+        scope.launch {
+            try {
+                val response = api.scheduleCatalog(credentials)
+                if (!response.ok) throw IOException("读取定时任务失败")
+                _state.update {
+                    it.copy(
+                        automationTasks = response.records,
+                        automationLoading = false,
+                        automationError = null,
+                        automationUnavailable = false,
+                    )
+                }
+            } catch (error: Exception) {
+                val unavailable = error is ApiException && (error.code == "schedule-unavailable" || error.status == 503)
+                _state.update {
+                    it.copy(
+                        automationLoading = false,
+                        automationUnavailable = unavailable,
+                        automationError = if (unavailable) null else error.friendly(),
+                        automationTasks = if (unavailable) emptyList() else it.automationTasks,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Load one schedule's delivery history; `before` appends the next page. */
+    fun loadAutomationHistory(id: String, before: String? = null) {
+        val credentials = _state.value.credentials ?: return
+        val wanted = id.trim()
+        if (wanted.isEmpty() || _state.value.automationHistoryLoading) return
+        val appending = !before.isNullOrBlank() && _state.value.automationHistoryTaskId == wanted
+        val existing = if (appending) _state.value.automationHistory else emptyList()
+        _state.update {
+            it.copy(
+                automationHistoryTaskId = wanted,
+                automationHistory = existing,
+                automationHistoryLoading = true,
+                automationHistoryError = null,
+                automationHistoryEarlierUnavailable = if (appending) it.automationHistoryEarlierUnavailable else false,
+                automationHistoryEarlierPruned = if (appending) it.automationHistoryEarlierPruned else false,
+                automationHistoryNextBefore = if (appending) it.automationHistoryNextBefore else null,
+                automationHistoryRetentionDays = if (appending) it.automationHistoryRetentionDays else 0,
+                automationHistoryRetentionRecords = if (appending) it.automationHistoryRetentionRecords else 0,
+            )
+        }
+        scope.launch {
+            try {
+                val response = api.scheduleHistory(credentials, wanted, before = before)
+                if (!response.ok) throw IOException("读取运行记录失败")
+                if (_state.value.automationHistoryTaskId != wanted) return@launch
+                val merged = (existing + response.records).distinctBy { it.messageId }.take(200)
+                _state.update {
+                    it.copy(
+                        automationHistory = merged,
+                        automationHistoryLoading = false,
+                        automationHistoryError = null,
+                        automationHistoryEarlierUnavailable = response.earlierRecordsUnavailable,
+                        automationHistoryEarlierPruned = response.earlierRecordsPruned,
+                        automationHistoryNextBefore = response.nextBefore,
+                        automationHistoryRetentionDays = response.retention.days,
+                        automationHistoryRetentionRecords = response.retention.records,
+                    )
+                }
+            } catch (error: Exception) {
+                if (_state.value.automationHistoryTaskId != wanted) return@launch
+                _state.update {
+                    it.copy(automationHistoryLoading = false, automationHistoryError = error.friendly())
+                }
+            }
+        }
+    }
+
+    /** Close the automation detail sheet and drop its loaded history. */
+    fun clearAutomationHistory() {
+        if (_state.value.automationHistoryTaskId == null && _state.value.automationHistory.isEmpty()) return
+        _state.update {
+            it.copy(
+                automationHistoryTaskId = null,
+                automationHistory = emptyList(),
+                automationHistoryLoading = false,
+                automationHistoryError = null,
+                automationHistoryEarlierUnavailable = false,
+                automationHistoryEarlierPruned = false,
+                automationHistoryNextBefore = null,
+                automationHistoryRetentionDays = 0,
+                automationHistoryRetentionRecords = 0,
+            )
+        }
+    }
+
+    private fun submitAutomationAction(
+        key: String,
+        action: suspend (Credentials) -> dev.dsh.mobile.core.model.ScheduleMutationResponse,
+        notice: (dev.dsh.mobile.core.model.ScheduleMutationResponse) -> String? = { null },
+        after: (dev.dsh.mobile.core.model.ScheduleMutationResponse) -> Unit = {},
+    ) {
+        val credentials = _state.value.credentials ?: return
+        if (_state.value.automationActionId != null) return
+        _state.update {
+            it.copy(automationActionId = key, automationActionError = null, automationNotice = null)
+        }
+        scope.launch {
+            try {
+                val response = action(credentials)
+                if (!response.ok) throw IOException("定时任务操作失败")
+                after(response)
+                _state.update {
+                    it.copy(
+                        automationActionId = null,
+                        automationActionError = null,
+                        automationNotice = notice(response),
+                    )
+                }
+                loadAutomationTasks()
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        automationActionId = null,
+                        automationActionError = error.friendly(),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Create one Host schedule from a validated timing/target JSON object. */
+    fun createAutomationTask(
+        title: String,
+        prompt: String,
+        timing: JsonElement,
+        sessionId: String? = null,
+        target: JsonElement? = null,
+    ) {
+        val cleanTitle = title.trim().take(120)
+        val cleanPrompt = prompt.take(4000)
+        if (cleanTitle.isEmpty() || cleanPrompt.isBlank()) {
+            _state.update { it.copy(automationActionError = "需要标题和指令") }
+            return
+        }
+        submitAutomationAction(
+            key = "create",
+            action = { credentials ->
+                api.scheduleCreate(
+                    credentials,
+                    dev.dsh.mobile.core.model.ScheduleCreateRequest(
+                        title = cleanTitle,
+                        prompt = cleanPrompt,
+                        timing = timing,
+                        target = target,
+                        sessionId = sessionId?.takeIf { it.isNotBlank() },
+                    ),
+                )
+            },
+            notice = { "已创建定时任务" },
+        )
+    }
+
+    /** Update one Host schedule with a whitelisted patch object and CAS timestamp. */
+    fun updateAutomationTask(id: String, patch: JsonElement, expectedUpdatedAt: String? = null) {
+        val wanted = id.trim()
+        if (wanted.isEmpty()) return
+        submitAutomationAction(
+            key = "update:$wanted",
+            action = { credentials ->
+                api.scheduleUpdate(
+                    credentials,
+                    dev.dsh.mobile.core.model.ScheduleUpdateRequest(
+                        id = wanted,
+                        patch = patch,
+                        expectedUpdatedAt = expectedUpdatedAt,
+                    ),
+                )
+            },
+            notice = { "已保存定时任务" },
+        )
+    }
+
+    fun pauseAutomationTask(id: String, expectedUpdatedAt: String? = null) {
+        val wanted = id.trim()
+        if (wanted.isEmpty()) return
+        submitAutomationAction(
+            key = "pause:$wanted",
+            action = { credentials -> api.schedulePause(credentials, wanted, expectedUpdatedAt) },
+            notice = { "已暂停定时任务" },
+        )
+    }
+
+    fun resumeAutomationTask(id: String, expectedUpdatedAt: String? = null) {
+        val wanted = id.trim()
+        if (wanted.isEmpty()) return
+        submitAutomationAction(
+            key = "resume:$wanted",
+            action = { credentials -> api.scheduleResume(credentials, wanted, expectedUpdatedAt) },
+            notice = { "已恢复定时任务" },
+        )
+    }
+
+    fun runAutomationTask(id: String) {
+        val wanted = id.trim()
+        if (wanted.isEmpty()) return
+        submitAutomationAction(
+            key = "run:$wanted",
+            action = { credentials -> api.scheduleRun(credentials, wanted) },
+            notice = { response -> if (response.ran) "已触发执行" else "任务正在执行中" },
+        )
+    }
+
+    fun deleteAutomationTask(id: String, sessionId: String? = null, expectedUpdatedAt: String? = null) {
+        val wanted = id.trim()
+        if (wanted.isEmpty()) return
+        submitAutomationAction(
+            key = "delete:$wanted",
+            action = { credentials ->
+                api.scheduleDelete(
+                    credentials,
+                    wanted,
+                    sessionId = sessionId?.takeIf { it.isNotBlank() },
+                    expectedUpdatedAt = expectedUpdatedAt,
+                )
+            },
+            notice = { response -> if (response.deleted) "已删除定时任务" else "任务已不存在" },
+            after = {
+                if (_state.value.automationHistoryTaskId == wanted) clearAutomationHistory()
+            },
+        )
+    }
+
+    fun clearAutomationNotice() {
+        if (_state.value.automationNotice == null && _state.value.automationActionError == null) return
+        _state.update { it.copy(automationNotice = null, automationActionError = null) }
+    }
+
+    /** Read message feedback for one session from the Host sidecar (never model history). */
+    fun loadMessageFeedback(sessionId: String) {
+        val credentials = _state.value.credentials ?: return
+        val wanted = sessionId.trim()
+        if (wanted.isEmpty()) return
+        if (_state.value.feedbackLoading && _state.value.feedbackSessionId == wanted) return
+        val sameSession = _state.value.feedbackSessionId == wanted
+        _state.update {
+            it.copy(
+                feedbackSessionId = wanted,
+                feedbackItems = if (sameSession) it.feedbackItems else emptyList(),
+                feedbackLoading = true,
+                feedbackError = null,
+                feedbackUnavailable = false,
+            )
+        }
+        scope.launch {
+            try {
+                val response = api.messageFeedbackList(credentials, wanted)
+                if (!response.ok) throw IOException("读取消息反馈失败")
+                if (_state.value.feedbackSessionId != wanted) return@launch
+                val items = response.items
+                    .filter { row ->
+                        row.messageId.isNotBlank() &&
+                            (row.rating == "positive" || row.rating == "negative") &&
+                            row.version.isNotBlank()
+                    }
+                    .distinctBy { it.messageId }
+                _state.update {
+                    it.copy(
+                        feedbackItems = items,
+                        feedbackLoading = false,
+                        feedbackError = null,
+                        feedbackUnavailable = false,
+                    )
+                }
+            } catch (error: Exception) {
+                if (_state.value.feedbackSessionId != wanted) return@launch
+                val unavailable = error is ApiException && (error.code == "feedback-unavailable" || error.status == 503)
+                _state.update {
+                    it.copy(
+                        feedbackLoading = false,
+                        feedbackUnavailable = unavailable,
+                        feedbackError = if (unavailable) null else error.friendly(),
+                        feedbackItems = if (unavailable) emptyList() else it.feedbackItems,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Close the feedback sheet and drop its loaded message-feedback rows. */
+    fun clearMessageFeedback() {
+        if (_state.value.feedbackSessionId == null && _state.value.feedbackItems.isEmpty()) return
+        _state.update {
+            it.copy(
+                feedbackSessionId = null,
+                feedbackItems = emptyList(),
+                feedbackLoading = false,
+                feedbackError = null,
+                feedbackUnavailable = false,
+                feedbackActionKey = null,
+                feedbackActionError = null,
+                feedbackNotice = null,
+            )
+        }
+    }
+
+    private fun submitFeedbackAction(
+        key: String,
+        sessionId: String,
+        action: suspend (Credentials) -> MessageFeedbackResponse,
+        notice: String,
+        reload: Boolean = true,
+    ) {
+        val credentials = _state.value.credentials ?: return
+        if (_state.value.feedbackActionKey != null) return
+        _state.update {
+            it.copy(feedbackActionKey = key, feedbackActionError = null, feedbackNotice = null)
+        }
+        scope.launch {
+            try {
+                val response = action(credentials)
+                if (!response.ok) throw IOException("反馈操作失败")
+                _state.update {
+                    it.copy(
+                        feedbackActionKey = null,
+                        feedbackActionError = null,
+                        feedbackNotice = notice,
+                    )
+                }
+                if (reload) loadMessageFeedback(sessionId)
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        feedbackActionKey = null,
+                        feedbackActionError = error.friendly(),
+                    )
+                }
+                if (error is ApiException && error.code == "feedback-version-conflict") {
+                    loadMessageFeedback(sessionId)
+                }
+            }
+        }
+    }
+
+    /** Create or update one assistant message's feedback with CAS `ifVersion`. */
+    fun putMessageFeedback(
+        sessionId: String,
+        messageId: String,
+        rating: String,
+        note: String? = null,
+        ifVersion: String? = null,
+    ) {
+        val wantedSession = sessionId.trim()
+        val wantedMessage = messageId.trim()
+        if (wantedSession.isEmpty() || wantedMessage.isEmpty()) {
+            _state.update { it.copy(feedbackActionError = "缺少会话或消息标识") }
+            return
+        }
+        if (rating != "positive" && rating != "negative") {
+            _state.update { it.copy(feedbackActionError = "反馈只能是 positive 或 negative") }
+            return
+        }
+        val wantedVersion = ifVersion?.trim()?.takeIf { it.isNotEmpty() }
+        submitFeedbackAction(
+            key = "put:$wantedMessage",
+            sessionId = wantedSession,
+            action = { credentials ->
+                api.messageFeedbackPut(
+                    credentials,
+                    wantedSession,
+                    wantedMessage,
+                    rating,
+                    note?.takeIf { it.isNotEmpty() },
+                    wantedVersion,
+                )
+            },
+            notice = if (rating == "positive") "已记录为有帮助" else "已记录为待改进",
+        )
+    }
+
+    /** Delete one message's feedback with CAS `ifVersion`. */
+    fun deleteMessageFeedback(sessionId: String, messageId: String, ifVersion: String) {
+        val wantedSession = sessionId.trim()
+        val wantedMessage = messageId.trim()
+        val wantedVersion = ifVersion.trim()
+        if (wantedSession.isEmpty() || wantedMessage.isEmpty() || wantedVersion.isEmpty()) {
+            _state.update { it.copy(feedbackActionError = "缺少会话、消息或版本") }
+            return
+        }
+        submitFeedbackAction(
+            key = "delete:$wantedMessage",
+            sessionId = wantedSession,
+            action = { credentials ->
+                api.messageFeedbackDelete(credentials, wantedSession, wantedMessage, wantedVersion)
+            },
+            notice = "已移除消息反馈",
+        )
+    }
+
+    /** Append one log-only session feedback remark through `/feedback/session`. */
+    fun recordSessionFeedback(sessionId: String, text: String? = null, category: String? = null) {
+        val wanted = sessionId.trim()
+        if (wanted.isEmpty()) {
+            _state.update { it.copy(feedbackActionError = "缺少会话标识") }
+            return
+        }
+        submitFeedbackAction(
+            key = "session",
+            sessionId = wanted,
+            action = { credentials ->
+                api.sessionFeedbackRecord(
+                    credentials,
+                    wanted,
+                    text?.takeIf { it.isNotBlank() },
+                    category?.trim()?.takeIf { it.isNotEmpty() },
+                )
+            },
+            notice = "已记录会话反馈",
+            reload = false,
+        )
+    }
+
+    fun clearFeedbackNotice() {
+        if (_state.value.feedbackNotice == null && _state.value.feedbackActionError == null) return
+        _state.update { it.copy(feedbackNotice = null, feedbackActionError = null) }
+    }
+
+    /** Explicit user-triggered read of the Host provider catalog (readonly BFF). */
+    fun loadPrivilegedProviders() {
+        val credentials = _state.value.credentials ?: return
+        if (_state.value.privilegedProvidersLoading) return
+        _state.update { it.copy(privilegedProvidersLoading = true, privilegedProvidersError = null) }
+        scope.launch {
+            try {
+                val response = api.privilegedProviders(credentials)
+                if (!response.ok) throw IOException("读取宿主提供方失败")
+                _state.update {
+                    it.copy(
+                        privilegedProviders = parseHostProviders(response.value),
+                        privilegedProvidersLoading = false,
+                        privilegedProvidersError = null,
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        privilegedProvidersLoading = false,
+                        privilegedProvidersError = error.friendly(),
+                    )
+                }
+            }
+        }
+    }
+
+
     fun openSession(row: SessionRow) {
         val credentials = _state.value.credentials ?: return
         parentStack.clear()
@@ -2437,19 +3649,43 @@ class SessionRepository(
         val title = row.title.ifBlank { "未命名会话" }
         _state.update {
             it.copy(
+                sessionListFallback = false,
                 session = ConversationState(
                     sessionId = row.sessionId,
                     title = title,
                     agentPreset = row.agentPreset,
                     blank = row.blank,
                 ),
+                permissionPresets = emptyList(),
+                permissionPresetsAvailable = false,
+                permissionPresetsLoading = false,
+                permissionPresetsError = null,
+                permissionPresetDefault = null,
+                permissionPresetCurrent = null,
+                permissionPresetSetting = false,
+                permissionPresetError = null,
+                skills = emptyList(),
+                skillsLoading = false,
+                skillsError = null,
+                goalActionKey = null,
+                goalActionError = null,
+                goalNotice = null,
+                cordisResult = null,
+                cordisQueryError = null,
+                cordisQueryLoading = false,
             )
         }
         openSessions?.save(credentials.deviceId, row.sessionId, title)
+        referenceQuery = ""
+        loadCommands()
+        loadSkills()
+        loadPermissionPresets()
         streamJob = scope.launch {
             var active = credentials
             loadHistory(active, row.sessionId, reset = true)
             var attempt = 0
+            var useMultiplex = true
+            var lastConnectionSeq: Long? = null
             while (isActive) {
                 val watermark = _state.value.session
                     ?.takeIf { it.sessionId == row.sessionId }
@@ -2458,19 +3694,58 @@ class SessionRepository(
                 updateSession(row.sessionId) { it.copy(baselineAtMs = null) }
                 val lastFrame = AtomicLong(monotonicMs())
                 val attemptStartedAt = monotonicMs()
+                val fallbackToSingle = AtomicBoolean(false)
+                val terminalError = AtomicBoolean(false)
                 val stream = launch {
                     try {
-                        api.stream(active, row.sessionId, after = watermark).collect { event ->
-                            lastFrame.set(monotonicMs())
-                            attempt = 0
-                            applyEvent(active, row.sessionId, event)
+                        if (useMultiplex) {
+                            var baselineSessionSeq: Long? = null
+                            api.streamMultiplex(
+                                active,
+                                listOf(row.sessionId),
+                                after = lastConnectionSeq?.takeIf { it > 0 },
+                            ).collect { frame ->
+                                lastFrame.set(monotonicMs())
+                                attempt = 0
+                                frame.connectionSeq?.let { lastConnectionSeq = it }
+                                val event = adaptMultiplexEvent(frame, row.sessionId, baselineSessionSeq)
+                                if (event != null) {
+                                    if (event is BaselineEvent) baselineSessionSeq = event.data.lastSeq
+                                    applyEvent(active, row.sessionId, event)
+                                    if (event is StreamErrorEvent && isNonRetryableStreamError(event.data)) {
+                                        terminalError.set(true)
+                                        throw TerminalStreamException(event.data.message)
+                                    }
+                                }
+                            }
+                        } else {
+                            api.stream(active, row.sessionId, after = watermark).collect { event ->
+                                lastFrame.set(monotonicMs())
+                                attempt = 0
+                                applyEvent(active, row.sessionId, event)
+                                if (event is StreamErrorEvent && isNonRetryableStreamError(event.data)) {
+                                    terminalError.set(true)
+                                    throw TerminalStreamException(event.data.message)
+                                }
+                            }
+                        }
+                    } catch (terminal: TerminalStreamException) {
+                        val message = terminal.message?.takeIf { it.isNotBlank() } ?: "会话流已终止，请刷新会话列表"
+                        updateSession(row.sessionId) {
+                            it.copy(connected = false, error = message)
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        updateSession(row.sessionId) { it.copy(connected = false, error = error.friendly()) }
-                        if (isConnectivityFailure(error)) {
-                            markConnectionFailure(active.baseUrl, error)
+                        if (useMultiplex && error is ApiException && error.status == 404) {
+                            // Older hosts only expose the per-session SSE endpoint.
+                            useMultiplex = false
+                            fallbackToSingle.set(true)
+                        } else {
+                            updateSession(row.sessionId) { it.copy(connected = false, error = error.friendly()) }
+                            if (isConnectivityFailure(error)) {
+                                markConnectionFailure(active.baseUrl, error)
+                            }
                         }
                     }
                 }
@@ -2501,11 +3776,27 @@ class SessionRepository(
                     watchdog.cancel()
                 }
                 if (!isActive) break
+                if (terminalError.get()) {
+                    // X5: business continuity errors terminate the stream visibly
+                    // and must never enter the automatic reconnect loop.
+                    break
+                }
+                if (fallbackToSingle.get()) {
+                    updateSession(row.sessionId) { it.copy(connected = false) }
+                    continue
+                }
                 updateSession(row.sessionId) { it.copy(connected = false) }
                 // A revoked credential cannot recover by retrying; stop the loop.
                 if (_state.value.peerState == "revoked") {
                     updateSession(row.sessionId) {
                         it.copy(error = "设备凭据已撤销或失效，请重新配对", cursorState = "stale")
+                    }
+                    break
+                }
+                // A single reconnect round is bounded (§4.4): 12 attempts.
+                if (attempt >= 12) {
+                    updateSession(row.sessionId) {
+                        it.copy(error = "重连次数已达上限，请稍后手动重试", connected = false)
                     }
                     break
                 }
@@ -2545,6 +3836,7 @@ class SessionRepository(
         _state.update {
             it.copy(
                 session = null,
+                sessionListFallback = false,
                 retryTierMs = null,
                 rehandshakeCount = 0,
                 connectionProbing = false,
@@ -2552,27 +3844,83 @@ class SessionRepository(
         }
     }
 
-    /** Open a session by id, e.g. from a notification tap. */
-    fun openSessionById(sessionId: String) {
+    private fun localEditionInstanceId(): String? = context?.let { ctx ->
+        runCatching {
+            java.io.File(ctx.filesDir, "local-engine/instance-id").readText(Charsets.UTF_8).trim()
+        }.getOrNull()?.takeIf { it.matches(Regex("[A-Za-z0-9_.-]{1,128}")) }
+    }
+
+    /**
+     * Open a session by id, e.g. from a notification or deep link tap.
+     * Links tagged with an edition/instance open only when that edition is
+     * active; a mismatch falls back to the session list (X15).
+     */
+    fun openSessionById(sessionId: String, edition: String? = null, instanceId: String? = null) {
         if (sessionId.isBlank()) return
-        val credentials = _state.value.credentials ?: return
-        val known = _state.value.sessions.firstOrNull { it.sessionId == sessionId }
-        if (known != null) {
-            openSession(known)
+        val current = _state.value
+        if (deepLinkEditionMismatch(
+                activeEdition = current.edition,
+                activeRemoteInstanceId = current.credentials?.instanceId,
+                localInstanceId = localEditionInstanceId(),
+                linkEdition = edition,
+                linkInstanceId = instanceId,
+            )
+        ) {
+            openSessions?.clear()
+            _state.update {
+                it.copy(
+                    session = null,
+                    sessionListFallback = true,
+                    sessionsError = "会话属于其他 edition，已返回会话列表",
+                )
+            }
             return
         }
+        val credentials = current.credentials ?: return
+        val known = resolveDeepLinkedSession(sessionId, _state.value.sessions, _state.value.archivedSessions)
+        val knownRow = known.first
+        if (knownRow != null) {
+            if (!known.second) {
+                openSession(knownRow)
+            } else {
+                openSessions?.clear()
+                _state.update {
+                    it.copy(
+                        sessionListFallback = true,
+                        sessionsError = "该会话已归档，请在会话列表中恢复",
+                    )
+                }
+            }
+            return
+        }
+        val hostId = credentials.deviceId
         scope.launch {
             try {
                 val page = track(credentials) { api.sessions(credentials) }
-                _state.update { it.copy(sessions = page.items) }
-                val row = page.items.firstOrNull { it.sessionId == sessionId }
-                if (row != null) openSession(row)
-                else {
+                val archived = runCatching { api.sessions(credentials, archived = true) }
+                    .getOrNull()?.items ?: _state.value.archivedSessions
+                val (row, fallback) = resolveDeepLinkedSession(sessionId, page.items, archived)
+                _state.update {
+                    if (it.credentials?.deviceId != hostId) it
+                    else it.copy(sessions = page.items, archivedSessions = archived)
+                }
+                if (row != null && !fallback) {
+                    openSession(row)
+                } else {
                     openSessions?.clear()
-                    _state.update { it.copy(sessionsError = "会话不存在或已被删除") }
+                    _state.update {
+                        if (it.credentials?.deviceId != hostId) it
+                        else it.copy(
+                            sessionListFallback = true,
+                            sessionsError = if (row != null) "该会话已归档，请在会话列表中恢复" else "会话不存在或已被删除",
+                        )
+                    }
                 }
             } catch (error: Exception) {
-                _state.update { it.copy(sessionsError = error.friendly()) }
+                _state.update {
+                    if (it.credentials?.deviceId != hostId) it
+                    else it.copy(sessionsError = error.friendly())
+                }
             }
         }
     }
@@ -2598,6 +3946,38 @@ class SessionRepository(
                 }
             } catch (error: Exception) {
                 updateSession(session.sessionId) { it.copy(loadingOlder = false, error = error.friendly()) }
+            }
+        }
+    }
+
+    /**
+     * Load the 200-message range that continues after [seq]. The host walks
+     * backwards until it can prove continuity, so this is also the bounded
+     * repair/backfill call for a seq cursor. A page that cannot be covered
+     * asks for a full baseline rebuild instead of mixing cursors.
+     */
+    fun loadThrough(seq: Long) {
+        val credentials = _state.value.credentials ?: return
+        val session = _state.value.session ?: return
+        if (seq <= 0) return
+        scope.launch {
+            try {
+                val page = track(credentials) {
+                    api.messages(credentials, session.sessionId, limit = 200, after = seq)
+                }
+                if (page.resyncRequired) {
+                    loadHistory(credentials, session.sessionId, reset = true)
+                    return@launch
+                }
+                updateSession(session.sessionId) {
+                    it.copy(
+                        items = if (page.items.isEmpty()) it.items else mergeItems(page.items, it.items),
+                        lastSeq = maxOf(it.lastSeq, page.lastSeq, page.items.maxOfOrNull { item -> item.seq } ?: 0),
+                        error = null,
+                    )
+                }
+            } catch (error: Exception) {
+                updateSession(session.sessionId) { it.copy(error = error.friendly()) }
             }
         }
     }
@@ -2947,10 +4327,11 @@ class SessionRepository(
                 _state.update {
                     val code = (error as? ApiException)?.code
                     it.copy(
-                        peerState = if (isAuthFailure(error)) "revoked" else "expiring",
+                        peerState = if (isAuthFailure(error) || TlsPinning.isPinFailure(error)) "revoked" else "expiring",
                         connectionReason = when {
                             code == "clock-skew" -> "clock-skew"
                             isAuthFailure(error) -> "auth-failed"
+                            TlsPinning.isPinFailure(error) -> "pin-mismatch"
                             else -> "transport-error"
                         },
                         lastProbeAtMs = monotonicMs(),
@@ -2958,6 +4339,215 @@ class SessionRepository(
                 }
             }
         }
+    }
+
+    /** Apply one CAS-guarded goal action, then refresh the session goal projection. */
+    fun goalAction(
+        sessionId: String,
+        action: String,
+        refId: String,
+        refRevision: Int,
+        objective: String? = null,
+        maxGoalRounds: Int? = null,
+    ) {
+        val credentials = _state.value.credentials ?: return
+        val wantedSession = sessionId.trim()
+        val wantedAction = action.trim()
+        val wantedRef = refId.trim()
+        if (wantedSession.isEmpty() || wantedRef.isEmpty() || refRevision < 1) {
+            _state.update { it.copy(goalActionError = "缺少目标引用") }
+            return
+        }
+        if (wantedAction !in setOf("edit", "pause", "resume", "complete", "clear")) {
+            _state.update { it.copy(goalActionError = "不支持的目标动作") }
+            return
+        }
+        val wantedObjective = objective?.trim()?.takeIf { it.isNotEmpty() }
+        if (wantedAction == "edit" && wantedObjective == null && maxGoalRounds == null) {
+            _state.update { it.copy(goalActionError = "请输入目标说明或轮次上限") }
+            return
+        }
+        if (_state.value.goalActionKey != null) return
+        _state.update { it.copy(goalActionKey = wantedAction, goalActionError = null, goalNotice = null) }
+        scope.launch {
+            try {
+                val response = api.goalAction(
+                    credentials,
+                    GoalActionRequest(
+                        sessionId = wantedSession,
+                        action = wantedAction,
+                        ref = GoalRef(id = wantedRef, revision = refRevision),
+                        objective = wantedObjective,
+                        maxGoalRounds = maxGoalRounds,
+                    ),
+                )
+                if (!response.ok) throw IOException("目标操作失败")
+                val notice = when (wantedAction) {
+                    "edit" -> "已更新目标"
+                    "pause" -> "已暂停目标"
+                    "resume" -> "已恢复目标"
+                    "complete" -> "已标记目标完成"
+                    else -> "已清除目标"
+                }
+                _state.update { it.copy(goalActionKey = null, goalActionError = null, goalNotice = notice) }
+                loadPluginContent(force = true)
+            } catch (error: Exception) {
+                _state.update { it.copy(goalActionKey = null, goalActionError = error.friendly()) }
+                val code = (error as? ApiException)?.code
+                if (code == "goal-stale-revision" || code == "goal-not-found" || code == "goal-invalid-transition") {
+                    loadPluginContent(force = true)
+                }
+            }
+        }
+    }
+
+    fun clearGoalNotice() {
+        if (_state.value.goalNotice == null && _state.value.goalActionError == null) return
+        _state.update { it.copy(goalNotice = null, goalActionError = null) }
+    }
+
+    /** Run one read-only LSP query; line/character arrive one-based from the sheet. */
+    fun lspQuery(
+        operation: String,
+        filePath: String,
+        workspaceRoot: String,
+        line: Int,
+        character: Int,
+    ) {
+        val credentials = _state.value.credentials ?: return
+        val wantedOperation = operation.trim()
+        val wantedFile = filePath.trim()
+        val wantedRoot = workspaceRoot.trim()
+        if (wantedOperation !in setOf("goToDefinition", "findReferences", "goToImplementation", "hover")) {
+            _state.update { it.copy(lspError = "不支持的 LSP 操作", lspLoading = false) }
+            return
+        }
+        if (wantedFile.isEmpty() || wantedRoot.isEmpty()) {
+            _state.update { it.copy(lspError = "需要文件路径和工作区根目录", lspLoading = false) }
+            return
+        }
+        if (line < 1 || character < 1) {
+            _state.update { it.copy(lspError = "行和列必须是从 1 开始的正整数", lspLoading = false) }
+            return
+        }
+        if (_state.value.lspLoading) return
+        _state.update { it.copy(lspLoading = true, lspError = null, lspResult = null) }
+        scope.launch {
+            try {
+                val response = api.lspQuery(
+                    credentials,
+                    LspQueryRequest(
+                        operation = wantedOperation,
+                        filePath = wantedFile,
+                        workspaceRoot = wantedRoot,
+                        position = LspPosition(line = line - 1, character = character - 1),
+                    ),
+                )
+                if (!response.ok) throw IOException("LSP 查询失败")
+                _state.update { it.copy(lspLoading = false, lspError = null, lspResult = response) }
+            } catch (error: Exception) {
+                _state.update { it.copy(lspLoading = false, lspError = error.friendly()) }
+            }
+        }
+    }
+
+    fun clearLspResult() {
+        if (_state.value.lspResult == null && _state.value.lspError == null) return
+        _state.update { it.copy(lspResult = null, lspError = null) }
+    }
+
+    /** Load the read-only Host/Client Cordis inspect provider directory. */
+    fun loadCordisDirectory() {
+        val credentials = _state.value.credentials ?: return
+        if (_state.value.cordisDirectoryLoading) return
+        _state.update { it.copy(cordisDirectoryLoading = true, cordisDirectoryError = null) }
+        scope.launch {
+            try {
+                val response = api.cordisInspectDirectory(credentials)
+                if (!response.ok) throw IOException("读取 Cordis 运行时目录失败")
+                val providers = response.providers
+                    .filter { it.platform in setOf("host", "client") && it.id.isNotBlank() }
+                    .distinctBy { "${it.platform}:${it.id}" }
+                _state.update {
+                    it.copy(
+                        cordisProviders = providers,
+                        cordisDirectoryLoading = false,
+                        cordisDirectoryError = null,
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(cordisDirectoryLoading = false, cordisDirectoryError = error.friendly())
+                }
+            }
+        }
+    }
+
+    /** Run one read-only Cordis inspect query with an optional JSON input value. */
+    fun cordisQuery(
+        sessionId: String,
+        platform: String,
+        provider: String,
+        method: String,
+        inputJson: String? = null,
+    ) {
+        val credentials = _state.value.credentials ?: return
+        val wantedSession = sessionId.trim()
+        val wantedPlatform = platform.trim()
+        val wantedProvider = provider.trim()
+        val wantedMethod = method.trim()
+        if (wantedSession.isEmpty() || wantedProvider.isEmpty() || wantedMethod.isEmpty()) {
+            _state.update { it.copy(cordisQueryError = "需要会话、提供方和查询方法", cordisQueryLoading = false) }
+            return
+        }
+        if (wantedPlatform != "host" && wantedPlatform != "client") {
+            _state.update { it.copy(cordisQueryError = "platform 必须是 host 或 client", cordisQueryLoading = false) }
+            return
+        }
+        val rawInput = inputJson?.trim().orEmpty()
+        val input = if (rawInput.isEmpty()) {
+            null
+        } else {
+            if (rawInput.toByteArray(Charsets.UTF_8).size > 16 * 1024) {
+                _state.update { it.copy(cordisQueryError = "input 上限 16 KiB", cordisQueryLoading = false) }
+                return
+            }
+            try {
+                Json.parseToJsonElement(rawInput)
+            } catch (error: Exception) {
+                _state.update { it.copy(cordisQueryError = "input 必须是合法 JSON 值", cordisQueryLoading = false) }
+                return
+            }
+        }
+        if (_state.value.cordisQueryLoading) return
+        _state.update { it.copy(cordisQueryLoading = true, cordisQueryError = null, cordisResult = null) }
+        scope.launch {
+            try {
+                val response = api.cordisInspectQuery(
+                    credentials,
+                    CordisInspectQueryRequest(
+                        sessionId = wantedSession,
+                        platform = wantedPlatform,
+                        provider = wantedProvider,
+                        method = wantedMethod,
+                        input = input,
+                    ),
+                )
+                if (!response.ok) throw IOException("Cordis 查询失败")
+                _state.update {
+                    it.copy(cordisQueryLoading = false, cordisQueryError = null, cordisResult = response)
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(cordisQueryLoading = false, cordisQueryError = error.friendly())
+                }
+            }
+        }
+    }
+
+    fun clearCordisResult() {
+        if (_state.value.cordisResult == null && _state.value.cordisQueryError == null) return
+        _state.update { it.copy(cordisResult = null, cordisQueryError = null) }
     }
 
     /** Read the right-drawer plugin sections for the open session. */
@@ -3104,10 +4694,15 @@ class SessionRepository(
                 browser = WorkspaceBrowserState(
                     workspaceId = workspace.workspaceId,
                     title = workspace.title.ifBlank { workspace.path },
+                    targetKey = workspace.targetKey,
                 ),
             )
         }
-        loadWorkspaceDir(workspace.workspaceId, "")
+        if (workspace.targetKey.isNotBlank()) {
+            loadWorkspaceTree(workspace.workspaceId, workspace.targetKey)
+        } else {
+            loadWorkspaceDir(workspace.workspaceId, "")
+        }
     }
 
     fun closeWorkspaceBrowser() {
@@ -3115,15 +4710,30 @@ class SessionRepository(
     }
 
     /** Load one directory; `path` is workspace-relative (empty is the root). */
-    fun browseWorkspace(path: String) {
+    fun browseWorkspace(path: String, targetKey: String? = null) {
         val workspaceId = _state.value.browser.workspaceId ?: return
-        loadWorkspaceDir(workspaceId, path)
+        val key = targetKey.orEmpty()
+        if (key.isNotBlank()) {
+            loadWorkspaceTree(workspaceId, key, path)
+        } else if (_state.value.browser.targetKey.isNotBlank() && path.isNotEmpty()) {
+            // A targetKey browser cannot fall back to path coordinates without
+            // exposing the filesystem root; keep the current listing and surface
+            // the missing key instead of silently switching coordinate systems.
+            _state.update { it.copy(browser = it.browser.copy(error = "缺少 targetKey，无法打开这个目录")) }
+        } else {
+            loadWorkspaceDir(workspaceId, path)
+        }
     }
 
-    /** Read the first page of one text file over the current listing. */
-    fun openWorkspaceFile(path: String) {
+    /** Read one file; bytes use the preview whitelist when targetKey is present. */
+    fun openWorkspaceFile(path: String, targetKey: String? = null) {
         val workspaceId = _state.value.browser.workspaceId ?: return
-        loadWorkspaceFile(workspaceId, path, 0)
+        val key = targetKey.orEmpty()
+        if (key.isNotBlank()) {
+            loadWorkspacePreview(workspaceId, path, key)
+        } else {
+            loadWorkspaceFile(workspaceId, path, 0)
+        }
     }
 
     fun closeWorkspaceFile() {
@@ -3149,6 +4759,66 @@ class SessionRepository(
                 }
             } catch (error: Exception) {
                 _state.update { it.copy(browser = it.browser.copy(loading = false, error = error.friendly())) }
+            }
+        }
+    }
+
+    private fun loadWorkspaceTree(workspaceId: String, targetKey: String, displayPath: String = "") {
+        val credentials = _state.value.credentials ?: return
+        _state.update {
+            it.copy(browser = it.browser.copy(path = displayPath, loading = true, error = null))
+        }
+        scope.launch {
+            try {
+                val listing: WorkspaceListing = api.workspaceTree(credentials, workspaceId, targetKey)
+                _state.update {
+                    it.copy(
+                        browser = it.browser.copy(
+                            path = listing.displayPath.ifBlank { displayPath },
+                            targetKey = listing.targetKey.ifBlank { targetKey },
+                            parentTargetKey = listing.parentTargetKey,
+                            entries = listing.entries,
+                            truncated = listing.truncated,
+                            loading = false,
+                            error = null,
+                        ),
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update { it.copy(browser = it.browser.copy(loading = false, error = error.friendly())) }
+            }
+        }
+    }
+
+    private fun loadWorkspacePreview(workspaceId: String, path: String, targetKey: String) {
+        val credentials = _state.value.credentials ?: return
+        _state.update {
+            it.copy(browser = it.browser.copy(file = WorkspaceFileState(path = path, loading = true)))
+        }
+        scope.launch {
+            try {
+                val preview = api.workspacePreview(credentials, workspaceId, targetKey)
+                _state.update {
+                    it.copy(
+                        browser = it.browser.copy(
+                            file = WorkspaceFileState(
+                                path = preview.displayPath.ifBlank { path },
+                                text = preview.text,
+                                kind = preview.kind,
+                                mediaType = preview.mediaType,
+                                encoding = preview.encoding,
+                                base64 = preview.data,
+                                size = preview.size,
+                                loading = false,
+                                eof = true,
+                            ),
+                        ),
+                    )
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(browser = it.browser.copy(file = WorkspaceFileState(path = path, loading = false, error = error.friendly())))
+                }
             }
         }
     }
@@ -3208,22 +4878,167 @@ class SessionRepository(
             return
         }
         if (session.uploading) return
-        updateSession(session.sessionId) { it.copy(uploading = true, uploadError = null) }
+        if (bytes.isEmpty()) {
+            updateSession(session.sessionId) { it.copy(uploadError = "文件为空") }
+            return
+        }
+        if (pendingUpload != null) cancelPendingUpload(cancelRemote = true)
+        val chunkSize = TRANSFER_CHUNK_SIZE
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        val uploadId = "up_${UUID.randomUUID().toString().replace("-", "")}"
+        val pending = PendingUpload(
+            sessionId = session.sessionId,
+            uploadId = uploadId,
+            name = displayName,
+            bytes = bytes,
+            sha256 = digest,
+            chunkSize = chunkSize,
+            totalChunks = (bytes.size + chunkSize - 1) / chunkSize,
+        )
+        pendingUpload = pending
+        updateSession(session.sessionId) {
+            it.copy(
+                uploading = true,
+                uploadError = null,
+                uploadPaused = false,
+                uploadProgress = 0f,
+                uploadReceivedBytes = 0,
+                uploadTotalBytes = bytes.size.toLong(),
+                uploadFileName = displayName ?: "附件",
+            )
+        }
+        launchChunkedUpload(credentials, pending)
+    }
+
+    /** Continue a paused chunked upload from its next unacknowledged chunk. */
+    fun resumeUpload() {
+        val credentials = _state.value.credentials ?: return
+        val pending = pendingUpload ?: return
+        if (pending.sessionId != _state.value.session?.sessionId) return
+        if (uploadJob?.isActive == true) return
+        updateSession(pending.sessionId) {
+            it.copy(
+                uploading = true,
+                uploadError = null,
+                uploadPaused = false,
+            )
+        }
+        launchChunkedUpload(credentials, pending)
+    }
+
+    /** Cancel an in-flight or paused chunked upload and drop temporary chunks. */
+    fun cancelUpload() {
+        val credentials = _state.value.credentials ?: return
+        val pending = pendingUpload ?: return
+        cancelPendingUpload(cancelRemote = false)
         scope.launch {
+            runCatching { api.cancelTransfer(credentials, pending.uploadId) }
+        }
+    }
+
+    private fun cancelPendingUpload(cancelRemote: Boolean) {
+        val pending = pendingUpload ?: return
+        pendingUpload = null
+        uploadJob?.cancel()
+        uploadJob = null
+        updateSession(pending.sessionId) {
+            it.copy(
+                uploading = false,
+                uploadPaused = false,
+                uploadProgress = 0f,
+                uploadReceivedBytes = 0,
+                uploadTotalBytes = 0,
+                uploadFileName = "",
+                uploadError = null,
+            )
+        }
+        if (cancelRemote) {
+            val credentials = _state.value.credentials ?: return
+            scope.launch { runCatching { api.cancelTransfer(credentials, pending.uploadId) } }
+        }
+    }
+
+    private fun launchChunkedUpload(credentials: Credentials, pending: PendingUpload) {
+        uploadJob?.cancel()
+        uploadJob = scope.launch {
             try {
-                val receipt = api.uploadFile(credentials, session.sessionId, bytes, displayName)
-                updateSession(session.sessionId) {
+                while (pending.nextIndex < pending.totalChunks) {
+                    val index = pending.nextIndex
+                    val start = index * pending.chunkSize
+                    val end = minOf(pending.bytes.size, start + pending.chunkSize)
+                    val chunk = pending.bytes.copyOfRange(start, end)
+                    val response = api.uploadChunk(
+                        credentials,
+                        FileChunkRequest(
+                            uploadId = pending.uploadId,
+                            totalBytes = pending.bytes.size.toLong(),
+                            sha256 = pending.sha256,
+                            chunkSize = pending.chunkSize,
+                            index = index,
+                            name = pending.name,
+                            data = android.util.Base64.encodeToString(chunk, android.util.Base64.NO_WRAP),
+                        ),
+                    )
+                    if (!response.ok) throw IOException("分块上传被拒绝")
+                    pending.nextIndex = index + 1
+                    val received = if (response.receivedBytes > 0) response.receivedBytes else end.toLong()
+                    val total = pending.bytes.size.toLong().coerceAtLeast(1)
+                    updateSession(pending.sessionId) {
+                        it.copy(
+                            uploadReceivedBytes = received,
+                            uploadProgress = (received.toFloat() / total).coerceIn(0f, 1f),
+                        )
+                    }
+                }
+                val complete = api.completeFile(credentials, pending.uploadId, pending.sha256)
+                if (!complete.ok || complete.fileId.isBlank()) throw IOException("整文件校验失败")
+                val receipt = api.stageTransferFile(credentials, pending.sessionId, complete.fileId, pending.name)
+                if (pendingUpload === pending) pendingUpload = null
+                updateSession(pending.sessionId) {
                     it.copy(
                         uploading = false,
+                        uploadPaused = false,
+                        uploadProgress = 0f,
+                        uploadReceivedBytes = 0,
+                        uploadTotalBytes = 0,
+                        uploadFileName = "",
+                        uploadError = null,
                         draftFiles = it.draftFiles + DraftFile(
                             receiptId = receipt.receiptId,
-                            name = receipt.file?.name ?: displayName ?: "附件",
-                            bytes = receipt.file?.bytes ?: bytes.size.toLong(),
+                            name = receipt.file?.name ?: pending.name ?: complete.name.ifBlank { "附件" },
+                            bytes = receipt.file?.bytes ?: complete.size,
                         ),
                     )
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
-                updateSession(session.sessionId) { it.copy(uploading = false, uploadError = error.friendly()) }
+                if (pendingUpload !== pending) return@launch
+                val permanent = error is ApiException && error.status in 400..499 &&
+                    error.status != 408 && error.status != 429
+                if (permanent) {
+                    pendingUpload = null
+                    updateSession(pending.sessionId) {
+                        it.copy(
+                            uploading = false,
+                            uploadPaused = false,
+                            uploadProgress = 0f,
+                            uploadReceivedBytes = 0,
+                            uploadTotalBytes = 0,
+                            uploadFileName = "",
+                            uploadError = error.friendly(),
+                        )
+                    }
+                } else {
+                    updateSession(pending.sessionId) {
+                        it.copy(
+                            uploading = false,
+                            uploadPaused = true,
+                            uploadError = null,
+                        )
+                    }
+                }
             }
         }
     }
@@ -3854,6 +5669,7 @@ class SessionRepository(
                     summary = event.data.summary ?: existing?.summary,
                     output = event.data.output ?: existing?.output,
                     meta = event.data.meta ?: existing?.meta,
+                    attachments = event.data.attachments.ifEmpty { existing?.attachments ?: emptyList() },
                     endedSeq = event.seq ?: existing?.endedSeq,
                     endedTime = event.time,
                 )
@@ -3867,6 +5683,19 @@ class SessionRepository(
             is ApprovalResolvedEvent -> updateSession(sessionId) { state ->
                 state.copy(pending = state.pending.filterNot { it.rpcId == event.data.approvalId })
             }
+
+            is ApprovalExpiredEvent -> updateSession(sessionId) { state ->
+                val approvalId = event.data.approvalId
+                val rpcId = event.data.rpcId
+                state.copy(
+                    pending = state.pending.filterNot {
+                        (approvalId != null && it.rpcId == approvalId) ||
+                            (rpcId != null && it.rpcId == rpcId)
+                    },
+                )
+            }
+
+            is StaleCursorEvent -> handleStaleCursor(credentials, sessionId, event.data.lastSeq)
 
             is QuestionRequestedEvent -> updateSession(sessionId) { state ->
                 state.copy(pending = state.pending.filterNot { it.rpcId == event.data.rpcId } + event.data, connected = true)
@@ -3922,11 +5751,13 @@ class SessionRepository(
                 running = data.running,
                 connected = true,
                 pending = data.pendingInteractions,
+                pendingApprovals = data.pendingApprovals,
                 error = null,
                 generation = data.generation ?: it.generation,
                 baselineAtMs = monotonicMs(),
                 pendingReplayed = firstBaseline,
                 cursorState = when {
+                    data.cursorState == "stale" -> "stale"
                     data.lastSeq < it.lastSeq -> "stale"
                     it.lastSeq == 0L || data.lastSeq > it.lastSeq -> "buffered"
                     else -> "fresh"
@@ -3942,6 +5773,22 @@ class SessionRepository(
         }
         if (data.lastSeq == state.lastSeq || state.lastSeq == 0L) return
         repairGap(credentials, sessionId, from = state.lastSeq, target = data.lastSeq)
+    }
+
+    /**
+     * React to the host's `stale-cursor` frame: mark the cursor stale and
+     * rebuild or repair the window without tearing down the stream.
+     */
+    private suspend fun handleStaleCursor(credentials: Credentials, sessionId: String, targetSeq: Long?) {
+        val state = _state.value.session?.takeIf { it.sessionId == sessionId } ?: return
+        val target = targetSeq ?: state.lastSeq
+        updateSession(sessionId) { it.copy(cursorState = "stale") }
+        when {
+            target < state.lastSeq -> loadHistory(credentials, sessionId, reset = true)
+            target > state.lastSeq && state.lastSeq > 0 -> repairGap(credentials, sessionId, state.lastSeq, target)
+            target == state.lastSeq -> updateSession(sessionId) { it.copy(cursorState = "fresh") }
+            else -> loadHistory(credentials, sessionId, reset = true)
+        }
     }
 
     /**
@@ -4008,20 +5855,6 @@ class SessionRepository(
         }
     }
 
-    private fun mergeItems(incoming: List<ChatItem>, current: List<ChatItem>): List<ChatItem> {
-        val byKey = LinkedHashMap<String, ChatItem>()
-        fun key(item: ChatItem): String = when (item) {
-            is ChatMessage -> "m:${item.id}"
-            is ToolNode -> "t:${item.callId}"
-            is ContextNode -> "c:${item.id}"
-        }
-        current.forEach { byKey[key(it)] = it }
-        for (item in incoming) {
-            val existing = byKey[key(item)]
-            byKey[key(item)] = if (existing is ToolNode && item is ToolNode) mergeTool(existing, item) else item
-        }
-        return byKey.values.sortedBy { it.seq }
-    }
 
     /**
      * Durable frames carry a real seq and advance the watermark. Chunks,
@@ -4035,19 +5868,6 @@ class SessionRepository(
         event is TurnEndEvent ||
         event is ToolCallEvent ||
         event is ToolResultEvent
-
-    /** Keep the call identity from the call frame while taking the result fields. */
-    private fun mergeTool(call: ToolNode, result: ToolNode): ToolNode = call.copy(        status = result.status,
-        summary = result.summary ?: call.summary,
-        output = result.output ?: call.output,
-        meta = result.meta ?: call.meta,
-        endedSeq = result.endedSeq ?: call.endedSeq,
-        endedTime = result.endedTime ?: call.endedTime,
-        title = call.title ?: result.title,
-        arguments = call.arguments ?: result.arguments,
-        turn = call.turn ?: result.turn,
-        step = call.step ?: result.step,
-    )
 
     private fun retryTierBase(attempt: Int): Long = when (attempt) {
         0 -> 500L
@@ -4074,3 +5894,33 @@ class SessionRepository(
     }
 
 }
+
+/** Fold/merge client history by durable identity (message id, tool callId, context id). */
+internal fun mergeItems(incoming: List<ChatItem>, current: List<ChatItem>): List<ChatItem> {
+    val byKey = LinkedHashMap<String, ChatItem>()
+    fun key(item: ChatItem): String = when (item) {
+        is ChatMessage -> "m:${item.id}"
+        is ToolNode -> "t:${item.callId}"
+        is ContextNode -> "c:${item.id}"
+    }
+    current.forEach { byKey[key(it)] = it }
+    for (item in incoming) {
+        val existing = byKey[key(item)]
+        byKey[key(item)] = if (existing is ToolNode && item is ToolNode) mergeTool(existing, item) else item
+    }
+    return byKey.values.sortedBy { it.seq }
+}
+
+/** Keep the call identity from the call frame while taking the result fields. */
+internal fun mergeTool(call: ToolNode, result: ToolNode): ToolNode = call.copy(
+    status = result.status,
+    summary = result.summary ?: call.summary,
+    output = result.output ?: call.output,
+    meta = result.meta ?: call.meta,
+    endedSeq = result.endedSeq ?: call.endedSeq,
+    endedTime = result.endedTime ?: call.endedTime,
+    title = call.title ?: result.title,
+    arguments = call.arguments ?: result.arguments,
+    turn = call.turn ?: result.turn,
+    step = result.step ?: result.step,
+)

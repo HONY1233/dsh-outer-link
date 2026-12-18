@@ -84,11 +84,11 @@ function openSealedPairRequest(input) {
  * @param {Buffer} pairKey
  * @param {string} instanceId
  * @param {object} payload 明文回包（token / cookie / deviceCredential / serverTime …）
- * @returns {{ ok: true, proto: 2, sealed: string }}
+ * @returns {{ ok: true, proto: 1, sealed: string }}
  */
 function sealPairResponse(pairKey, instanceId, payload) {
   const sealed = e2ee.seal(pairKey, Buffer.from(JSON.stringify(payload), 'utf8'), e2ee.pairAad(instanceId));
-  return { ok: true, proto: 2, sealed: Buffer.from(sealed).toString('base64') };
+  return { ok: true, proto: 1, sealed: Buffer.from(sealed).toString('base64') };
 }
 
 module.exports = { openSealedPairRequest, sealPairResponse, DEVICE_KEY_RE, KEY_ID_RE };

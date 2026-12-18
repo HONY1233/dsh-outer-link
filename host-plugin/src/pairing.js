@@ -19,7 +19,7 @@ import { CREDENTIAL_TTL_MS, DeviceStore, consumeTicket, createTicket, readTicket
 export function buildPairUri({ instanceId, ticket, urls = [], name }) {
   const payload = {
     v: 1,
-    proto: 2,
+    proto: 1,
     instanceId,
     ticket,
     ...(urls.length === 0 ? {} : { urls }),
@@ -92,7 +92,7 @@ export function claimPairing({ instanceId, sealed, claimedInstanceId }) {
   const now = Date.now()
   const body = sealPairResponse(opened.pairKey, instanceId, {
     ok: true,
-    proto: 2,
+    proto: 1,
     instanceId,
     token: credential,
     cookie: `dsh_lan=${credential}`,

@@ -1,5 +1,5 @@
 /**
- * Device authentication for v2 routes.
+ * Device authentication for v1 routes.
  *
  * The credential identifies the device; the signature and envelope prove the
  * caller holds its key. Both must agree on the same device record, so a

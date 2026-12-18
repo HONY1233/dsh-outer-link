@@ -81,7 +81,7 @@ export async function readModels(ctx, sessionId) {
   const proxy = serviceOf(ctx, 'apiProxy')
   if (proxy !== null && typeof proxy.sessions?.models === 'function') {
     const response = await proxy.sessions.models({
-      rpcId: 'mobile-v2',
+      rpcId: 'mobile-v1',
       method: 'session.models',
       payload: { sessionId },
     })

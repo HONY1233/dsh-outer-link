@@ -226,6 +226,7 @@ class SessionConfigBar extends StatelessWidget {
     required this.onOpenRightDrawer,
     this.onOpenMode,
     this.onOpenModel,
+    this.onOpenPermission,
   });
 
   final DshAppState state;
@@ -233,6 +234,7 @@ class SessionConfigBar extends StatelessWidget {
   final VoidCallback onOpenRightDrawer;
   final VoidCallback? onOpenMode;
   final VoidCallback? onOpenModel;
+  final VoidCallback? onOpenPermission;
 
   DshWorkspace? _workspace() {
     for (final w in state.workspaces) {
@@ -262,6 +264,23 @@ class SessionConfigBar extends StatelessWidget {
     return id;
   }
 
+  String? _permissionLabel() {
+    if (!state.permissionPresetsAvailable || state.permissionPresets.isEmpty) {
+      return null;
+    }
+    final wanted = state.permissionPresetCurrent ?? state.permissionPresetDefault;
+    if (wanted != null && wanted.isNotEmpty) {
+      for (final preset in state.permissionPresets) {
+        if (preset.value == wanted) {
+          return preset.name.isEmpty ? preset.value : preset.name;
+        }
+      }
+      return wanted;
+    }
+    final first = state.permissionPresets.first;
+    return first.name.isEmpty ? first.value : first.name;
+  }
+
   @override
   Widget build(BuildContext context) {
     final workspace = _workspace();
@@ -278,17 +297,20 @@ class SessionConfigBar extends StatelessWidget {
                     .firstOrNull,
           );
     final model = conversation.modelCurrent?.label;
+    final permission = _permissionLabel();
     final locked =
         !conversation.blank || conversation.running || !state.isAdmin;
     final summary = [
       workspaceLabel,
       ?preset,
       if (model != null && model.isNotEmpty) model,
+      if (permission != null) '权限：$permission',
     ].join(' · ');
     final semanticParts = <String>[
       workspaceLabel,
       ?preset,
       if (model != null && model.isNotEmpty) model,
+      if (permission != null) '权限 $permission',
     ];
     final semantics =
         '会话配置：${semanticParts.join('，')}，'
@@ -318,6 +340,20 @@ class SessionConfigBar extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (permission != null && onOpenPermission != null)
+                  Semantics(
+                    button: true,
+                    label: '切换权限预设，当前 $permission',
+                    child: IconButton(
+                      tooltip: '切换权限预设',
+                      onPressed: onOpenPermission,
+                      icon: const Icon(Icons.shield_outlined, size: 16),
+                      color: DshColors.textMuted,
+                      padding: const EdgeInsets.all(6),
+                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
                 if (locked)
                   const Padding(
                     padding: EdgeInsets.only(left: 6),

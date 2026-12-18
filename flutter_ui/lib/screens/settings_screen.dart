@@ -7,9 +7,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bridge.dart';
 import '../glass.dart';
+import '../local_export_dialog.dart';
 import '../models.dart';
+import '../model_picker.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'workspace_screen.dart';
 
 /// Public Corresponding Source URL for AGPL §6. Release builds must supply it
 /// via `--dart-define=DSH_SOURCE_URL=https://...`; without it the About page
@@ -144,7 +147,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 title: '关于',
                 subtitle: version.isEmpty ? '版本与开源信息' : '版本 $version',
                 onTap: () => _push(
-                  AboutSettingsScreen(bridge: widget.bridge),
+                  AboutSettingsScreen(bridge: widget.bridge, state: state),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            const SectionLabel('会话与工作区'),
+            const SizedBox(height: 8),
+            _SettingsEntry(
+              icon: Icons.folder_outlined,
+              title: '工作区与文件',
+              subtitle: state.workspaces.isEmpty
+                  ? '浏览电脑端工作区文件'
+                  : '${state.workspaces.length} 个工作区',
+              onTap: () => _push(
+                WorkspaceScreen(bridge: widget.bridge, state: state),
+              ),
+            ),
+            const SizedBox(height: 8),
+            _SettingsEntry(
+              icon: Icons.shield_outlined,
+              title: '权限预设',
+              subtitle: state.permissionPresetCurrent ??
+                  state.permissionPresetDefault ??
+                  (state.permissionPresetsAvailable
+                      ? '${state.permissionPresets.length} 个预设'
+                      : '打开会话后查看'),
+              onTap: () => _push(
+                PermissionSettingsScreen(
+                  bridge: widget.bridge,
+                  state: state,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            _SettingsEntry(
+              icon: Icons.auto_awesome_outlined,
+              title: '模型与推理',
+              subtitle: state.conversation?.modelCurrent?.label ??
+                  (state.conversation == null ? '打开会话后切换' : '选择当前会话模型'),
+              onTap: () => _push(
+                ModelSettingsScreen(
+                  bridge: widget.bridge,
+                  state: state,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            _SettingsEntry(
+              icon: Icons.download_outlined,
+              title: '文件下载',
+              subtitle: state.transferDownload.downloading
+                  ? '正在下载 ${(state.transferDownload.progress * 100).clamp(0, 100).round()}%'
+                  : '按 fileId 分块下载已传输文件',
+              onTap: () => _push(
+                TransferDownloadSettingsScreen(
+                  bridge: widget.bridge,
+                  state: state,
                 ),
               ),
             ),
@@ -495,6 +554,16 @@ class ConnectionSettingsScreen extends StatelessWidget {
                     _StabilityRow('契约', summary.contract),
                   if (summary.generation != null)
                     _StabilityRow('基线代次', summary.generation!),
+                  _StabilityRow(
+                    '编辑版本',
+                    summary.activeEdition == 'local'
+                        ? '本地引擎'
+                        : summary.activeEdition == 'remote'
+                        ? '远程宿主'
+                        : '未知',
+                  ),
+                  if (summary.instanceId.isNotEmpty)
+                    _StabilityRow('实例', summary.instanceId),
                   const _StabilityRow('推送兜底', '未配置（后台通知依赖前台服务）'),
                   Wrap(
                     alignment: WrapAlignment.end,
@@ -504,6 +573,11 @@ class ConnectionSettingsScreen extends StatelessWidget {
                         onPressed: () => _copyDiagnostics(context, state),
                         icon: const Icon(Icons.copy, size: 16),
                         label: const Text('复制诊断'),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => _saveDiagnostics(context, bridge, state),
+                        icon: const Icon(Icons.save_alt, size: 16),
+                        label: const Text('保存诊断包'),
                       ),
                       if (state.hasFeature('rehandshake'))
                         TextButton.icon(
@@ -519,6 +593,20 @@ class ConnectionSettingsScreen extends StatelessWidget {
               ),
             ),
             ],
+            const SizedBox(height: 8),
+            _SettingsEntry(
+              icon: Icons.widgets_outlined,
+              title: '功能入口与特权（只读）',
+              subtitle: 'surfaceStates · privilegedStates 宿主投影',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SurfaceStatesSettingsScreen(
+                    bridge: bridge,
+                    state: state,
+                  ),
+                ),
+              ),
+            ),
             const SizedBox(height: 16),
             Row(
               children: [
@@ -571,6 +659,10 @@ class ConnectionSettingsScreen extends StatelessWidget {
                     ? null
                     : () => bridge.removeTransport(transport.url),
               ),
+            if (!state.transports.any((transport) => transport.channel == 'iepose-mesh')) ...[
+              const SizedBox(height: 4),
+              _MeshChannelHint(),
+            ],
             const SizedBox(height: 12),
             Theme(
               data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -689,6 +781,449 @@ class ConnectionSettingsScreen extends StatelessWidget {
   }
 }
 
+/// Read-only presentation of the host's 13 surfaceStates and three-tier
+/// privilegedStates. Values are diagnostic projections only; this page never
+/// changes connection phase, capability bits or triggers a new subscription.
+class SurfaceStatesSettingsScreen extends StatelessWidget {
+  const SurfaceStatesSettingsScreen({
+    super.key,
+    required this.bridge,
+    required this.state,
+  });
+
+  final DshBridge bridge;
+  final DshAppState state;
+
+  static const _surfaceLabels = <String, String>{
+    'commands': '斜杠命令',
+    'fileReferences': '文件引用',
+    'askUser': '提问',
+    'permissionPresets': '权限预设',
+    'workspaceAttach': '工作区附件',
+    'sessionTitle': '会话标题',
+    'feedback': '反馈',
+    'goalsJobsTodosSkills': '目标 / 任务 / 待办 / 技能',
+    'runtimePanels': '运行态面板',
+    'settingsSubsurfaces': '设置子页',
+    'nativeNotifications': '通知',
+    'clipboardTheme': '剪贴板 / 主题',
+    'privilegedSurfaces': '特权入口',
+  };
+
+  static const _tierLabels = <String, String>{
+    'readonly': '只读',
+    'interactive': '交互',
+    'protected': '受保护',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsSubpageScaffold(
+      title: '功能入口与特权',
+      bridge: bridge,
+      initial: state,
+      body: (context, state) {
+        final surfaces = state.surfaceStates;
+        final privileged = state.privilegedStates;
+        if (surfaces.isEmpty && privileged.isEmpty) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                '宿主未提供状态派生（surfaceStates / privilegedStates）',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: DshColors.textMuted, fontSize: 12),
+              ),
+            ),
+          );
+        }
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                '只读诊断投影，不改变连接阶段、能力位或会话订阅。',
+                style: TextStyle(color: DshColors.textMuted, fontSize: 11),
+              ),
+            ),
+            if (surfaces.isNotEmpty) ...[
+              const SectionLabel('功能入口'),
+              const SizedBox(height: 6),
+              DshGlass(
+                radius: 14,
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  children: [
+                    for (final entry in _surfaceLabels.entries)
+                      _StateRow(
+                        label: entry.value,
+                        state: surfaces[entry.key] ?? 'absent',
+                      ),
+                    for (final key in surfaces.keys)
+                      if (!_surfaceLabels.containsKey(key))
+                        _StateRow(label: key, state: surfaces[key] ?? 'absent'),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+            if (privileged.isNotEmpty) ...[
+              const SectionLabel('特权方法集'),
+              const SizedBox(height: 6),
+              DshGlass(
+                radius: 14,
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  children: [
+                    for (final tier in privileged.entries) ...[
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            _tierLabels[tier.key] ?? tier.key,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                      for (final method in tier.value.entries)
+                        _StateRow(label: method.key, state: method.value),
+                      const SizedBox(height: 6),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              const SectionLabel('宿主提供方（只读）'),
+              const SizedBox(height: 6),
+              _PrivilegedProvidersCard(bridge: bridge, state: state),
+              const SizedBox(height: 12),
+              _PrivilegedReadDiagnosticsCard(bridge: bridge, state: state),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _PrivilegedReadDiagnosticsCard extends StatelessWidget {
+  const _PrivilegedReadDiagnosticsCard({
+    required this.bridge,
+    required this.state,
+  });
+
+  final DshBridge bridge;
+  final DshAppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final readonly = state.privilegedStates['readonly'] ?? const {};
+    final settingsAvailable = readonly['settings.read'] == 'available';
+    final presetAvailable = readonly['agentPreset.read'] == 'available';
+    final preset = state.conversation?.agentPreset;
+    return DshGlass(
+      radius: 14,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            '按需读取设置摘要或当前会话模式预设；只展示顶层字段名，不展示字段值。',
+            style: TextStyle(color: DshColors.textMuted, fontSize: 11),
+          ),
+          const SizedBox(height: 8),
+          if (state.privilegedSettingsError != null) ...[
+            ErrorBanner(state.privilegedSettingsError!),
+            const SizedBox(height: 6),
+          ],
+          if (state.privilegedSettingsKeys.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '设置字段：${state.privilegedSettingsKeys.join('、')}',
+                style: const TextStyle(fontSize: 11.5),
+              ),
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: !settingsAvailable || state.privilegedSettingsLoading
+                  ? null
+                  : bridge.loadPrivilegedSettingsRead,
+              icon: state.privilegedSettingsLoading
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.tune_outlined, size: 16),
+              label: Text(settingsAvailable ? '读取设置摘要' : '宿主未提供设置只读'),
+            ),
+          ),
+          if (state.privilegedPresetError != null) ...[
+            ErrorBanner(state.privilegedPresetError!),
+            const SizedBox(height: 6),
+          ],
+          if (state.privilegedPresetKeys.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '模式预设字段：${state.privilegedPresetKeys.join('、')}',
+                style: const TextStyle(fontSize: 11.5),
+              ),
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: !presetAvailable ||
+                      state.privilegedPresetLoading ||
+                      preset == null ||
+                      preset.isEmpty
+                  ? null
+                  : () => bridge.loadPrivilegedAgentPresetRead(preset),
+              icon: state.privilegedPresetLoading
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.badge_outlined, size: 16),
+              label: Text(
+                !presetAvailable
+                    ? '宿主未提供模式预设只读'
+                    : (preset == null || preset.isEmpty)
+                    ? '打开会话后读取模式预设'
+                    : '读取当前模式预设',
+              ),
+            ),
+          ),
+          if (state.privilegedBalanceError != null) ...[
+            ErrorBanner(state.privilegedBalanceError!),
+            const SizedBox(height: 6),
+          ],
+          if (state.privilegedBalanceLoaded) ...[
+            if (state.privilegedBalanceSupported)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  state.privilegedBalanceKeys.isEmpty
+                      ? '余额快照已读取'
+                      : '余额快照字段：${state.privilegedBalanceKeys.join('、')}',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+              )
+            else
+              const Padding(
+                padding: EdgeInsets.only(bottom: 6),
+                child: Text(
+                  '余额快照不可用（supported:false），不调用 llm.balance。',
+                  style: TextStyle(color: DshColors.textMuted, fontSize: 11.5),
+                ),
+              ),
+          ],
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: state.privilegedBalanceLoading
+                  ? null
+                  : bridge.loadPrivilegedBalance,
+              icon: state.privilegedBalanceLoading
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.account_balance_wallet_outlined, size: 16),
+              label: Text(
+                state.privilegedBalanceLoaded ? '刷新余额快照' : '读取余额快照',
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PrivilegedProvidersCard extends StatelessWidget {
+  const _PrivilegedProvidersCard({
+    required this.bridge,
+    required this.state,
+  });
+
+  final DshBridge bridge;
+  final DshAppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final canRead =
+        state.privilegedStates['readonly']?['llm.listProviders'] ==
+        'available';
+    return DshGlass(
+      radius: 14,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            '经特权只读端点读取宿主提供方列表；未配置或宿主未提供时保持不可用。',
+            style: TextStyle(color: DshColors.textMuted, fontSize: 11),
+          ),
+          const SizedBox(height: 8),
+          if (state.privilegedProvidersError != null) ...[
+            ErrorBanner(state.privilegedProvidersError!),
+            const SizedBox(height: 8),
+          ],
+          if (state.privilegedProviders.isNotEmpty) ...[
+            for (final provider in state.privilegedProviders)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        provider.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      provider.id,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: DshColors.textMuted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 6),
+          ] else if (!state.privilegedProvidersLoading)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: Text(
+                '尚未读取',
+                style: TextStyle(color: DshColors.textMuted, fontSize: 11),
+              ),
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: !canRead || state.privilegedProvidersLoading
+                  ? null
+                  : bridge.loadPrivilegedProviders,
+              icon: state.privilegedProvidersLoading
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.download_outlined, size: 16),
+              label: Text(canRead ? '读取提供方列表' : '宿主未提供特权只读方法'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StateRow extends StatelessWidget {
+  const _StateRow({required this.label, required this.state});
+
+  final String label;
+  final String state;
+
+  @override
+  Widget build(BuildContext context) {
+    final (text, color) = switch (state) {
+      'available' => ('可用', DshColors.success),
+      'locked' => ('锁定', DshColors.warning),
+      _ => ('不可用', DshColors.textMuted),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+          Text(text, style: TextStyle(color: color, fontSize: 11)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Explains the absent iepose-mesh entry without faking reachability or
+/// silently downgrading to another channel.
+class _MeshChannelHint extends StatelessWidget {
+  void _show(BuildContext context) {
+    showDshSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => const SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20, 4, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '节点小宝组网未检测到入口',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              SizedBox(height: 10),
+              Text(
+                '手机需先安装节点小宝并登录同一账号取得 100.x 虚拟 IP；宿主侧完成组网绑定后才会发布节点小宝组网线路。',
+                style: TextStyle(fontSize: 12, height: 1.5),
+              ),
+              SizedBox(height: 8),
+              Text(
+                'APK 只识别 100.x 虚拟组网线路并做健康探测，不放宽可信 Host，也不伪造可达状态；未安装客户端时此入口保持不可用。',
+                style: TextStyle(
+                  color: DshColors.textMuted,
+                  fontSize: 11,
+                  height: 1.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.hub_outlined, size: 20, color: DshColors.textMuted),
+      title: const Text('节点小宝组网', style: TextStyle(fontSize: 13)),
+      subtitle: const Text(
+        '入口不可用 · 未检测到 100.x 线路（需安装并登录客户端）',
+        style: TextStyle(color: DshColors.textMuted, fontSize: 11),
+      ),
+      trailing: const Icon(Icons.info_outline, size: 18, color: DshColors.textMuted),
+      onTap: () => _show(context),
+    );
+  }
+}
+
 /// Local, user-triggered diagnostic snapshot: closed enums and counts only.
 String _diagnosticSnapshot(DshAppState state) {
   final c = state.connection;
@@ -711,6 +1246,8 @@ String _diagnosticSnapshot(DshAppState state) {
     'pendingReplayed': c.pendingReplayed,
     'rehandshakeCount': c.rehandshakeCount,
     'generation': c.generation,
+    'activeEdition': c.activeEdition,
+    'instanceId': c.instanceId,
     'lastSeq': state.conversation?.lastSeq,
     'features': state.features,
     'p2pSupported': state.p2pSupported,
@@ -801,6 +1338,408 @@ class _StabilityRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class PermissionSettingsScreen extends StatelessWidget {
+  const PermissionSettingsScreen({
+    super.key,
+    required this.bridge,
+    required this.state,
+  });
+
+  final DshBridge bridge;
+  final DshAppState state;
+
+  static String _label(DshPermissionPreset preset) =>
+      preset.name.isEmpty ? preset.value : preset.name;
+
+  Future<void> _select(
+    BuildContext context,
+    DshAppState state,
+    DshPermissionPreset preset,
+  ) async {
+    if (!state.permissionPresetsAvailable || preset.value.isEmpty) return;
+    if (preset.value == state.permissionPresetCurrent) return;
+    if (preset.value == 'danger-full-access') {
+      final confirmed = await showDshDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('切换到完全访问？'),
+          content: const Text(
+            'danger-full-access 允许会话访问工作区之外的资源。此切换仅对当前会话生效。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('确认切换'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+    }
+    try {
+      await bridge.setPermissionPreset(preset.value);
+    } catch (error) {
+      if (context.mounted) showBridgeError(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsSubpageScaffold(
+      title: '权限预设',
+      bridge: bridge,
+      initial: state,
+      body: (context, state) {
+        final hasSession = state.conversation != null;
+        final available =
+            state.permissionPresetsAvailable && state.permissionPresets.isNotEmpty;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Text(
+                '切换仅对当前会话生效；通过宿主 /permission 命令完成，不写入全局设置。',
+                style: TextStyle(color: DshColors.textMuted, fontSize: 11.5),
+              ),
+            ),
+            if (!hasSession)
+              const DshGlass(
+                radius: 14,
+                padding: EdgeInsets.all(14),
+                child: Text(
+                  '打开会话后可查看并切换权限预设。',
+                  style: TextStyle(color: DshColors.textMuted, fontSize: 12),
+                ),
+              )
+            else if (!available)
+              DshGlass(
+                radius: 14,
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  state.permissionPresetsError ?? '宿主未提供权限预设目录。',
+                  style: const TextStyle(
+                    color: DshColors.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+              )
+            else ...[
+              if (state.permissionPresetError != null) ...[
+                ErrorBanner(state.permissionPresetError!),
+                const SizedBox(height: 8),
+              ],
+              DshGlass(
+                radius: 14,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  children: [
+                    for (final preset in state.permissionPresets)
+                      ListTile(
+                        dense: true,
+                        enabled: !state.permissionPresetSetting,
+                        title: Text(_label(preset)),
+                        subtitle: Text(
+                          [
+                            preset.value,
+                            if (preset.description.isNotEmpty)
+                              preset.description,
+                          ].join(' · '),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: preset.value == state.permissionPresetCurrent
+                            ? const Text(
+                                '当前',
+                                style: TextStyle(
+                                  color: DshColors.primary,
+                                  fontSize: 12,
+                                ),
+                              )
+                            : preset.value == state.permissionPresetDefault
+                            ? const Text(
+                                '默认',
+                                style: TextStyle(
+                                  color: DshColors.textMuted,
+                                  fontSize: 12,
+                                ),
+                              )
+                            : null,
+                        onTap: state.permissionPresetSetting
+                            ? null
+                            : () => _select(context, state, preset),
+                      ),
+                    if (state.permissionPresetSetting)
+                      const Padding(
+                        padding: EdgeInsets.all(10),
+                        child: LinearProgressIndicator(minHeight: 2),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class ModelSettingsScreen extends StatelessWidget {
+  const ModelSettingsScreen({
+    super.key,
+    required this.bridge,
+    required this.state,
+  });
+
+  final DshBridge bridge;
+  final DshAppState state;
+
+  Future<void> _pick(BuildContext context) async {
+    final choice = await showModelPicker(context, bridge: bridge);
+    if (choice == null || !context.mounted) return;
+    try {
+      await bridge.selectModel(
+        choice.provider,
+        choice.model,
+        reasoningEffort: choice.effort,
+      );
+    } catch (error) {
+      if (context.mounted) showBridgeError(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsSubpageScaffold(
+      title: '模型与推理',
+      bridge: bridge,
+      initial: state,
+      body: (context, state) {
+        final conversation = state.conversation;
+        if (conversation == null) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                '打开会话后可选择模型与推理等级；选择仅作用于当前会话。',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: DshColors.textMuted, fontSize: 12),
+              ),
+            ),
+          );
+        }
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Text(
+                '模型目录按当前会话向宿主查询；不保存全局默认。',
+                style: TextStyle(color: DshColors.textMuted, fontSize: 11.5),
+              ),
+            ),
+            DshGlass(
+              radius: 14,
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '当前会话模型',
+                    style: TextStyle(color: DshColors.textMuted, fontSize: 11),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    modelDisplayName(conversation),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (currentEffortLabel(conversation) != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      '推理等级：${currentEffortLabel(conversation)}',
+                      style: const TextStyle(
+                        color: DshColors.textMuted,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (conversation.modelsError != null) ...[
+              ErrorBanner(conversation.modelsError!),
+              const SizedBox(height: 8),
+            ],
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                onPressed: conversation.selectingModel
+                    ? null
+                    : () => _pick(context),
+                icon: conversation.selectingModel
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.auto_awesome_outlined, size: 16),
+                label: const Text('选择模型'),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class TransferDownloadSettingsScreen extends StatefulWidget {
+  const TransferDownloadSettingsScreen({
+    super.key,
+    required this.bridge,
+    required this.state,
+  });
+
+  final DshBridge bridge;
+  final DshAppState state;
+
+  @override
+  State<TransferDownloadSettingsScreen> createState() =>
+      _TransferDownloadSettingsScreenState();
+}
+
+class _TransferDownloadSettingsScreenState
+    extends State<TransferDownloadSettingsScreen> {
+  late final TextEditingController _fileId = TextEditingController(
+    text: widget.state.transferDownload.fileId,
+  );
+
+  @override
+  void dispose() {
+    _fileId.dispose();
+    super.dispose();
+  }
+
+  Future<void> _download() async {
+    final value = _fileId.text.trim();
+    if (value.isEmpty) return;
+    try {
+      await widget.bridge.downloadTransferFile(value);
+    } catch (error) {
+      if (mounted) showBridgeError(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsSubpageScaffold(
+      title: '文件下载',
+      bridge: widget.bridge,
+      initial: widget.state,
+      body: (context, state) {
+        final d = state.transferDownload;
+        final percent = (d.progress * 100).clamp(0, 100).round();
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Text(
+                '输入宿主分块传输完成后的 fileId（file_ 开头）；客户端按 256 KiB 分块拉取并校验整文件 SHA-256，再保存到系统下载目录。',
+                style: TextStyle(color: DshColors.textMuted, fontSize: 11.5),
+              ),
+            ),
+            TextField(
+              controller: _fileId,
+              enabled: !d.downloading,
+              decoration: const InputDecoration(
+                labelText: 'fileId',
+                hintText: 'file_...',
+              ),
+              onSubmitted: d.downloading ? null : (_) => _download(),
+            ),
+            const SizedBox(height: 12),
+            if (d.error != null) ...[
+              ErrorBanner(d.error!),
+              const SizedBox(height: 8),
+            ],
+            if (d.downloading || d.progress > 0 || d.savedName.isNotEmpty)
+              DshGlass(
+                radius: 14,
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      d.name.isEmpty ? d.fileId : d.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(value: d.progress > 0 ? d.progress : null),
+                    const SizedBox(height: 6),
+                    Text(
+                      d.downloading
+                          ? '正在下载 $percent%'
+                          : d.savedName.isNotEmpty
+                          ? '已保存：${d.savedName}'
+                          : '已停止',
+                      style: const TextStyle(
+                        color: DshColors.textMuted,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    if (d.totalBytes > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          '${d.receivedBytes} / ${d.totalBytes} 字节',
+                          style: const TextStyle(
+                            color: DshColors.textMuted,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (d.downloading)
+                  OutlinedButton(
+                    onPressed: widget.bridge.cancelTransferDownload,
+                    child: const Text('取消下载'),
+                  )
+                else
+                  FilledButton.icon(
+                    onPressed: _download,
+                    icon: const Icon(Icons.download_outlined, size: 16),
+                    label: const Text('开始下载'),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -977,10 +1916,54 @@ class DevicesSettingsScreen extends StatelessWidget {
   }
 }
 
+Future<void> _exportLocalSessions(
+  BuildContext context,
+  DshBridge bridge,
+) async {
+  final root = await showLocalSessionExportDialog(context);
+  if (root == null || !context.mounted) return;
+  if (root.isEmpty) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('请输入显式的 DSH_SESSION_ROOT 绝对路径')),
+    );
+    return;
+  }
+  try {
+    final saved = await bridge.exportLocalSessions(root);
+    if (!context.mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(saved == null ? '已取消导出' : '已导出本地会话到 $saved')),
+    );
+  } catch (error) {
+    if (context.mounted) showBridgeError(context, error);
+  }
+}
+
+Future<void> _saveDiagnostics(
+  BuildContext context,
+  DshBridge bridge,
+  DshAppState state,
+) async {
+  try {
+    final saved = await bridge.saveDiagnosticPackage(_diagnosticSnapshot(state));
+    if (!context.mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(saved == null ? '已取消保存' : '已保存诊断包到 $saved')),
+    );
+  } catch (error) {
+    if (context.mounted) showBridgeError(context, error);
+  }
+}
+
 class AboutSettingsScreen extends StatelessWidget {
-  const AboutSettingsScreen({super.key, required this.bridge});
+  const AboutSettingsScreen({
+    super.key,
+    required this.bridge,
+    required this.state,
+  });
 
   final DshBridge bridge;
+  final DshAppState state;
 
   Future<void> _showLegal(
     BuildContext context,
@@ -1089,6 +2072,27 @@ class AboutSettingsScreen extends StatelessWidget {
                 value: '依赖、参考项目与许可证',
                 onTap: () =>
                     _showLegal(context, bridge, '第三方声明', 'THIRD_PARTY_NOTICES.md'),
+              ),
+              const SizedBox(height: 8),
+              _AboutRow(
+                title: 'Node 运行时许可证',
+                value: '本地引擎内置 Node.js 24（MIT 与第三方声明）',
+                onTap: () =>
+                    _showLegal(context, bridge, 'Node 运行时许可证', 'NODE_LICENSE'),
+              ),
+              const SizedBox(height: 16),
+              const SectionLabel('本地数据'),
+              const SizedBox(height: 8),
+              _AboutRow(
+                title: '导出本地会话',
+                value: '显式路径 · 脱敏 · 不含凭据与 jobs',
+                onTap: () => _exportLocalSessions(context, bridge),
+              ),
+              const SizedBox(height: 8),
+              _AboutRow(
+                title: '保存诊断包',
+                value: '闭集枚举与计数 · 不含凭据',
+                onTap: () => _saveDiagnostics(context, bridge, state),
               ),
             ],
           ),
@@ -1296,7 +2300,7 @@ String _tailnetLabel(DshTailnet tailnet) {
 }
 
 String _tunnelLabel(DshP2pTunnel tunnel) {
-  if (tunnel.probing) return '正在经 DataChannel 请求 v2 接口…';
+  if (tunnel.probing) return '正在经 DataChannel 请求 v1 接口…';
   if (tunnel.ok) {
     return '隧道正常 · HTTP ${tunnel.healthMs}ms · 会话 ${tunnel.sessions ?? 0} · SSE ${tunnel.sseFrames ?? 0} 帧';
   }
@@ -1403,17 +2407,28 @@ class _TransportTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = switch (transport.reachable) {
-      true => DshColors.success,
-      false => DshColors.danger,
-      null => DshColors.textMuted,
-    };
-    final detail = switch (transport.reachable) {
+    final color = transport.locked
+        ? DshColors.warning
+        : switch (transport.reachable) {
+            true => DshColors.success,
+            false => DshColors.danger,
+            null => DshColors.textMuted,
+          };
+    var detail = switch (transport.reachable) {
       true =>
         transport.latencyMs == null ? '可达' : '可达 · ${transport.latencyMs}ms',
       false => '不可达${transport.error == null ? '' : ' · ${transport.error}'}',
       null => '未探测',
     };
+    if (transport.locked) {
+      detail = '已锁定${transport.reason == null ? '' : ' · ${transport.reason}'}';
+    } else {
+      if (transport.channelLabel.isNotEmpty) {
+        detail = '${transport.channelLabel} · $detail';
+      }
+      if (transport.rotates) detail = '$detail · 地址会轮换';
+      if (transport.p2p) detail = '$detail · P2P';
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(

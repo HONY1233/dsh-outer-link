@@ -1,0 +1,7 @@
+{
+  "type": "client-response",
+  "rpcId": "q1",
+  "payload": {
+    "answer": "yes"
+  }
+}

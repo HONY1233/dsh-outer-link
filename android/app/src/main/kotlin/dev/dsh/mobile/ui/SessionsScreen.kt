@@ -170,7 +170,10 @@ fun SessionsScreen(state: AppState, viewModel: AppViewModel, onSettings: () -> U
         ) {
             if (state.createSessionError != null) {
                 Box(Modifier.padding(horizontal = DshSpace.lg, vertical = DshSpace.xs)) {
-                    ErrorBanner(state.createSessionError) { viewModel.createSession() }
+                    ErrorBanner(state.createSessionError) {
+                        viewModel.refreshWorkspaces()
+                        choosingWorkspace = true
+                    }
                 }
             }
 
@@ -265,18 +268,14 @@ fun SessionsScreen(state: AppState, viewModel: AppViewModel, onSettings: () -> U
                 WorkspaceChoiceList(
                     state = state,
                     onPick = { workspace ->
-                        viewModel.createSessionIn(workspace?.workspaceId)
+                        viewModel.createSessionIn(workspace.workspaceId)
                         choosingWorkspace = false
                     },
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    viewModel.createSessionIn(null)
-                    choosingWorkspace = false
-                }) { Text("默认目录") }
+                TextButton(onClick = { choosingWorkspace = false }) { Text("取消") }
             },
-            dismissButton = { TextButton(onClick = { choosingWorkspace = false }) { Text("取消") } },
         )
     }
 
@@ -424,7 +423,7 @@ fun SessionsScreen(state: AppState, viewModel: AppViewModel, onSettings: () -> U
 
 /** Expandable workspace list used by both the create and browse dialogs. */
 @Composable
-private fun WorkspaceChoiceList(state: AppState, onPick: (Workspace?) -> Unit) {
+private fun WorkspaceChoiceList(state: AppState, onPick: (Workspace) -> Unit) {
     when {
         state.workspacesLoading && state.workspaces.isEmpty() -> Box(
             Modifier.fillMaxWidth().padding(DshSpace.md),
@@ -438,7 +437,7 @@ private fun WorkspaceChoiceList(state: AppState, onPick: (Workspace?) -> Unit) {
         )
 
         state.workspaces.isEmpty() -> Text(
-            "宿主没有注册工作区，只能使用默认目录。",
+            "还没有已登记工作区。请先在电脑端 DSH 添加工作区，再新建会话。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

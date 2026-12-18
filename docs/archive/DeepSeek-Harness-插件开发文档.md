@@ -1,6 +1,6 @@
 # DeepSeek Harness 插件开发文档
 
-> **定位（2026-12-16）**：v2 契约与端点参考。原“薄 fork”集成路线（[`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md)）未采用；现行宿主形态与边界以 [`DeepSeek-Harness-插件与APK总体规格书.md`](../../DeepSeek-Harness-插件与APK总体规格书.md) 为准。
+> **定位（2026-12-16）**：v2 契约与端点参考。原“薄 fork”集成路线（[`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md)）未采用；现行宿主形态与边界以 [`DeepSeek-Harness-插件与APK总体规格书.md`](../spec/DeepSeek-Harness-插件与APK总体规格书.md) 为准。
 
 > **基座：`WNLUO/dsh-mobile-plugin` 0.5.x（上游参考）**
 > **客户端：自研 APK `dev.dsh.mobile`（Flutter + Kotlin），走 v2 协议**
@@ -20,7 +20,7 @@
                     ┌──────────────── dsh-mobile-plugin（宿主内）────────────────┐
 官方 App ── v1 ────▶ │ /api/mobile/v1/*   上游原有：会话、事件流、配对、扩展页      │
                     │                                                            │
-自研 APK ── v2 ────▶ │ /api/mobile/v2/*   新增子模块：配对、设备作用域、SSE、审批  │
+自研 APK ── v2 ────▶ │ /api/mobile/v1/*   新增子模块：配对、设备作用域、SSE、审批  │
                     │                                                            │
                     │ 共用：Cordis 生命周期、会话控制器、宿主事件、线路、mDNS    │
                     └────────────────────────────────────────────────────────────┘
@@ -38,8 +38,8 @@
 
 | | 上游 v1 | 自研 v2 |
 |---|---|---|
-| 基址 | `/api/mobile/v1` | `/api/mobile/v2` |
-| 配对二维码 | `dshpair://v1?data=<URI-encoded JSON>` | 同 scheme，`data=<base64url JSON>`，含 `proto:2` |
+| 基址 | `/api/mobile/v1` | `/api/mobile/v1` |
+| 配对二维码 | `dshpair://v1?data=<URI-encoded JSON>` | 同 scheme，`data=<base64url JSON>`，含 `proto:1` |
 | 配对密钥 | `pairKey = HKDF(ticket, salt=instanceId, info="dsh-pair-v2")` | 同算法，但票据/实例号来自 v2 自己的票据表 |
 | 凭据 | T1（token/cookie/设备凭据合一） | 每设备凭据 + `deviceKey` 派生签名 |
 | 请求保护 | 加密信封 | 加密信封 + HMAC 签名 + 时间窗 + nonce |
@@ -67,9 +67,9 @@ dsh-mobile-plugin/
 │   ├── impl.js                 # 装配点：挂 v1 路由之后，再挂 v2
 │   ├── routes/mobile-api.js    # v1（不动）
 │   ├── mobile/                 # v1 投影/审批/扩展（不动）
-│   └── mobile-v2/              # 新增
+│   └── mobile-v1/              # 新增
 │       ├── index.js            # registerV2Routes(...)
-│       ├── routes.js           # /api/mobile/v2/*
+│       ├── routes.js           # /api/mobile/v1/*
 │       ├── auth.js
 │       ├── store.js            # devices.json / pairing.json
 │       ├── pairing.js
@@ -93,7 +93,7 @@ mount('移动端路由', () => registerMobileRoutes({ registerRoute, ... }))
 在它后面加一行（位置很关键：`registerRoute`、`mount`、`warn`、`state` 都已在作用域里）：
 
 ```js
-const { registerV2Routes } = require('./mobile-v2/index.js')
+const { registerV2Routes } = require('./mobile-v1/index.js')
 
 mount('v2 网关', () => registerV2Routes({
   ctx,
@@ -120,7 +120,7 @@ mount('v2 网关', () => registerV2Routes({
 v2 的 handler 是 `(req, res)`；`registerRoute` 只是把路由对象交给 `ctx.webServer.register`，不会改写签名：
 
 ```js
-// lib/mobile-v2/index.js
+// lib/mobile-v1/index.js
 function registerV2Routes({ ctx, registerRoute, warn, getInstanceId, getInstanceName, getLanPort, safeLanCandidates }) {
   const config = normalizeConfig({
     instanceId: getInstanceId(),
@@ -144,7 +144,7 @@ function registerV2Routes({ ctx, registerRoute, warn, getInstanceId, getInstance
 
 | 项 | 取值 | 说明 |
 |---|---|---|
-| `basePath` | `/api/mobile/v2` | 固定；APK 的 `DshApi` 写死了这个前缀 |
+| `basePath` | `/api/mobile/v1` | 固定；APK 的 `DshApi` 写死了这个前缀 |
 | `instanceId` | **复用** `state.instanceId` | 与 v1 的二维码/线路/mDNS 保持同一台宿主身份 |
 | `instanceName` | `state.name` | 手机显示名 |
 | 配置覆盖 | `$DSH_HOME/storages/dsh-mobile-gateway/config.json` | 不想改上游 `apply(ctx)` 的签名，就把 v2 配置独立落盘 |
@@ -209,11 +209,11 @@ const controller = ctx.get('sessionController')
 
 ## 4. 传输层：让 v2 真的能到插件
 
-APK 现在能直连宿主，也能走线路。把 v2 挂进插件之后，**每条线路都要单独确认它是否放行 `/api/mobile/v2`**。
+APK 现在能直连宿主，也能走线路。把 v2 挂进插件之后，**每条线路都要单独确认它是否放行 `/api/mobile/v1`**。
 
 ### 4.1 直连宿主 web 端口
 
-最省事的一条：APK 直接打 `http://<host>:<webPort>/api/mobile/v2`。
+最省事的一条：APK 直接打 `http://<host>:<webPort>/api/mobile/v1`。
 
 前提：
 
@@ -237,7 +237,7 @@ v2 请求带的是 `X-Dsh-Device-Credential` + 签名，`authOutcome` 不认识�
 
 ```js
 // lib/relay/lan-proxy.js，handleRequest 里、authOutcome 之前
-if (url.pathname === '/api/mobile/v2' || url.pathname.startsWith('/api/mobile/v2/')) {
+if (url.pathname === '/api/mobile/v1' || url.pathname.startsWith('/api/mobile/v1/')) {
   proxyToUpstream(req, res, { snapshot: false })   // ← 必须跳过镜像快照
   return
 }
@@ -273,7 +273,7 @@ v2 的 TXT：
 |---|---|
 | `proto` | `2` |
 | `instance` | `state.instanceId` |
-| `path` | `/api/mobile/v2` |
+| `path` | `/api/mobile/v1` |
 | `name` | `state.name` |
 
 地址/端口不要用 `ctx.webServer.host/port` 直接填：无头宿主里 web 服务在回环上，手机连不上。用上游的候选策略（候选是 `{ url, … }`，从 URL 里取 host/port）：
@@ -308,7 +308,7 @@ APK 现有的 P2P 是 WebRTC → 我们的 Go 网关（`gateway/rtc.go`），不
 v2 需要自己的票据表（120s、一次性、绑定 `instanceId`）。生成二维码时必须是 APK 认识的形状：
 
 ```js
-// lib/mobile-v2/pairing.js
+// lib/mobile-v1/pairing.js
 const payload = {
   v: 1,
   proto: 2,
@@ -323,7 +323,7 @@ const uri = `dshpair://v1?data=${Buffer.from(JSON.stringify(payload), 'utf8').to
 与 v1 的区别：
 
 - v1：`data=<encodeURIComponent(JSON.stringify(payload))>`，载荷有 `type`、`version`、`code`、`relayUrl`、`lanUrls`；
-- v2：`data=<base64url(JSON)>`，载荷有 `v`、`proto:2`、`ticket`、`urls`。
+- v2：`data=<base64url(JSON)>`，载荷有 `v`、`proto:1`、`ticket`、`urls`。
 
 **两张码分开展示**：面板/CLI 给 v1 一张、v2 一张（或一个“给自研 App”开关）。不要把两张码拼成一张——扫错的那一端只会得到解码失败。
 
@@ -410,7 +410,7 @@ ctx.on('user-questions/request', (event, next) => answerQuestion(event, next), {
 |---|---|
 | 配对前 `GET /capabilities`，要求 `proto === 2` | v2 capabilities 必须在配对前可匿名访问 |
 | `PairingUri.parse` 接受 `dshpair://v1?data=<base64url>` | v2 二维码用 base64url JSON，不是 URI-encoded |
-| `DshApi` 全部路径 `/api/mobile/v2/...` | 前缀必须逐字一致，不能改成 `/v2/mobile` |
+| `DshApi` 全部路径 `/api/mobile/v1/...` | 前缀必须逐字一致，不能改成 `/v2/mobile` |
 | 请求带 `x-dsh-device-credential` / `x-dsh-key-id` / `x-dsh-ts` / `x-dsh-nonce` / `x-dsh-sig` | LAN proxy/隧道必须原样转发，不能改写 body/查询串 |
 | 响应按信封解 | v2 路由必须用 `reply()` 加密；错误可以是明文 |
 | SSE 每帧独立信封 + `frameSeq` | 不能用 v1 的 SSE 帧格式 |
@@ -431,7 +431,7 @@ APK 当前**不读** `features` / `minApp` / `contract`，所以不能靠这些�
 python3 contract/validate.py
 
 # v2 网关单测（搬进上游后仍保留）
-node --test test/mobile-v2/*.test.js
+node --test test/mobile-v1/*.test.js
 
 # 上游回归（v1 不能坏）
 node --test --test-concurrency=1 test/*.test.cjs
@@ -446,17 +446,17 @@ cd flutter_ui && flutter test
 ```sh
 # 1) 起宿主（桌面或 host.js），确认 v1 与 v2 都在
 curl -s http://127.0.0.1:3080/api/mobile/v1/health
-curl -s http://127.0.0.1:3080/api/mobile/v2/health
-curl -s http://127.0.0.1:3080/api/mobile/v2/capabilities
+curl -s http://127.0.0.1:3080/api/mobile/v1/health
+curl -s http://127.0.0.1:3080/api/mobile/v1/capabilities
 
 # 2) 生成 v2 二维码并用 CLI 走一遍
-node tools/pair-v2.mjs new --instance <id> --url http://127.0.0.1:3080
-node tools/pair-v2.mjs claim --uri '<dshpair://…>' --base http://127.0.0.1:3080
-node tools/pair-v2.mjs sessions --creds /tmp/v2.json
-node tools/pair-v2.mjs stream --creds /tmp/v2.json --session <id> --frames 3
+node tools/pair-v1.mjs new --instance <id> --url http://127.0.0.1:3080
+node tools/pair-v1.mjs claim --uri '<dshpair://…>' --base http://127.0.0.1:3080
+node tools/pair-v1.mjs sessions --creds /tmp/v2.json
+node tools/pair-v1.mjs stream --creds /tmp/v2.json --session <id> --frames 3
 
 # 3) 走 LAN proxy
-curl -s http://<LAN>:<sidecarPort>/api/mobile/v2/health
+curl -s http://<LAN>:<sidecarPort>/api/mobile/v1/health
 # 4) 走隧道/中转（如果启用）
 ```
 
@@ -478,7 +478,7 @@ curl -s http://<LAN>:<sidecarPort>/api/mobile/v2/health
 
 | 面 | 必须守住 |
 |---|---|
-| v2 旁路 | 只放行 `/api/mobile/v2/`；v2 handler 是唯一鉴权点，必须拒绝无签名/坏签名 |
+| v2 旁路 | 只放行 `/api/mobile/v1/`；v2 handler 是唯一鉴权点，必须拒绝无签名/坏签名 |
 | 快照 | v2 旁路必须跳过镜像快照，不能把 v1 缓存当 v2 响应 |
 | body | 代理不得改写请求体/查询串；签名覆盖它们 |
 | 凭据 | v2 设备库独立、`0600`、哈希存储；`deviceKey` 明文是已知缺口 |
@@ -492,7 +492,7 @@ curl -s http://<LAN>:<sidecarPort>/api/mobile/v2/health
 
 | 现象 | 最可能原因 | 处理 |
 |---|---|---|
-| APK 配对提示“宿主协议版本为 0/其它” | v2 没挂上；或连到了只跑 v1 的端口 | `curl /api/mobile/v2/capabilities`；查 `mount('v2 网关')` |
+| APK 配对提示“宿主协议版本为 0/其它” | v2 没挂上；或连到了只跑 v1 的端口 | `curl /api/mobile/v1/capabilities`；查 `mount('v2 网关')` |
 | 直连能用，走 LAN/隧道就 401/404 | LAN proxy 在 v2 鉴权前挡了 | 加 4.2 的前缀旁路 |
 | 走隧道后签名全部失败 | 代理改写了 body/查询串/头 | 透明转发；不要重新序列化 JSON |
 | v2 GET 返回 v1 的旧数据 | LAN proxy 命中了镜像快照 | 旁路加 `{ snapshot: false }` |
@@ -567,11 +567,11 @@ curl -s http://<LAN>:<sidecarPort>/api/mobile/v2/health
 
 ## 12. 一页纸
 
-1. **一个插件、两套协议**：v1 原样保留，v2 作为 `lib/mobile-v2/` 子模块挂进去；APK 不改。
+1. **一个插件、两套协议**：v1 原样保留，v2 作为 `lib/mobile-v1/` 子模块挂进去；APK 不改。
 2. **装配点**：`impl.js` 的 `mount('移动端路由')` 之后，再 `mount('v2 网关', registerV2Routes(...))`。
 3. **v2 路由用 `registerRoute` + `auth:'anonymous'`**，身份由 v2 自己的 `authenticate()` 验；不要再套 v1 的 `guarded`。
 4. **`instanceId` 复用 `state.instanceId`**；身份轮换时同步清 v2 票据/设备，或给 v2 独立实例号。
-5. **LAN proxy 必须在 v1 鉴权前旁路 `/api/mobile/v2/`**，并**跳过镜像快照**；body/头原样转发，否则签名必挂。
+5. **LAN proxy 必须在 v1 鉴权前旁路 `/api/mobile/v1/`**，并**跳过镜像快照**；body/头原样转发，否则签名必挂。
 6. **两张二维码**：v1 是 URI-encoded JSON，v2 是 base64url JSON；不能混用。
 7. **两套设备库/作用域**：v1 的 full 不等于 v2 的 admin；撤销互不联动。
 8. **审批/提问两个钩子**：只在各自客户端有打开的流时参与，其余时刻 `next()`。

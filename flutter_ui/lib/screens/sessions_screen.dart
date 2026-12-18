@@ -434,7 +434,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
               if (state.sessionsError != null) const SizedBox(height: 8),
               ErrorBanner(
                 state.createSessionError,
-                onRetry: widget.bridge.createSession,
+                onRetry: () =>
+                    startNewSession(context, widget.bridge, widget.state),
               ),
               if (state.renameError != null) const SizedBox(height: 8),
               ErrorBanner(
@@ -562,6 +563,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
             }
           },
           drawer: DshLeftDrawer(
+            bridge: widget.bridge,
             state: state,
             onNewSession: () => startNewSession(context, widget.bridge, state),
             onOpenPlugins: _openPlugins,

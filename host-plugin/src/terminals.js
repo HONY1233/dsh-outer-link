@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 
+import { appendAudit } from './audit.js'
 import { sendError } from './http.js'
 
 /** Terminals one session may keep at once. */
@@ -325,6 +326,12 @@ export async function handleTerminalRequest(ctx, controller, auth, sessionId, te
     }
     if (req.method === 'POST') {
       const created = await createTerminal(ctx, auth, controller, sessionId, auth.body ?? {})
+      appendAudit({
+        deviceId: auth.device.deviceId,
+        action: 'terminal-open',
+        targetId: `${sessionId}/${created.terminalId}`,
+        result: 'ok',
+      })
       reply(req, res, auth, { ok: true, terminal: created }, sendJson)
       return
     }
@@ -359,6 +366,12 @@ export async function handleTerminalRequest(ctx, controller, auth, sessionId, te
     const data = submit && !text.endsWith('\n') ? `${text}\n` : text
     await terminal.handle.write(data)
     touch(terminal)
+    appendAudit({
+      deviceId: auth.device.deviceId,
+      action: 'terminal-input',
+      targetId: `${sessionId}/${terminal.id}`,
+      result: 'ok',
+    })
     reply(req, res, auth, { ok: true }, sendJson)
     return
   }
@@ -410,6 +423,12 @@ export async function handleTerminalRequest(ctx, controller, auth, sessionId, te
       return
     }
     await closeTerminal(terminal)
+    appendAudit({
+      deviceId: auth.device.deviceId,
+      action: 'terminal-close',
+      targetId: `${sessionId}/${terminal.id}`,
+      result: 'ok',
+    })
     reply(req, res, auth, { ok: true }, sendJson)
     return
   }

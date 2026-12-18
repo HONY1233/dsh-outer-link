@@ -24,7 +24,7 @@ DeepSeek Harness Android 客户端的 Flutter 前端。它是 `android/` 的 add
 | `lib/screens/plugins_screen.dart` | 旧插件页实现（保留供兼容测试；App 使用 `HostPage` + `PluginStatusGroups`） |
 | `lib/model_picker.dart` | 输入区模型 seat 的两级模型/推理档位 Sheet |
 | `lib/pixel_whale.dart` | 桌面端像素鲸鱼图集、点阵绘制；用于启动动画（v4 空白首页不再显示） |
-| `lib/splash.dart` | 启动页：循环播放像素鲸鱼 + wordmark + 连接状态/桥接错误 |
+| `lib/splash.dart` | 启动页：系统 splash 退出后完整播放一遍像素鲸鱼 + wordmark + 连接状态/桥接错误 |
 | `lib/new_session.dart` / `lib/workspace_filter.dart` | 全局新建会话请求与工作区过滤 |
 | `lib/composer_usage.dart` | 输入框下方的单行上下文/token/回合用量摘要（点击展开明细） |
 | `lib/screens/settings_screen.dart` | 旧设置入口与子页（保留供兼容测试；App 使用单页 `SettingsPage`） |
@@ -72,7 +72,7 @@ addingHost             -> PairScreen(adding: true)
 - 返回键：面板/DockSheet 先关；根会话/空白页再按返回回到空白页/桌面，子会话回父会话。
 - 深链：`dshpair://` 配对/添加电脑；通知会话链接；`target=dock/connection/stability` 映射为打开会话并展开 DockSheet，面板展开态不进入深链。
 
-> 布局与验收以 [`../DeepSeek-Harness-界面布局重构方案-v1.1.md`](../DeepSeek-Harness-界面布局重构方案-v1.1.md) 为准；0.4.0 v4 方案仅作历史对照。
+> 布局与验收以 [`../DeepSeek-Harness-界面布局重构方案-v1.1.md`](../docs/archive/DeepSeek-Harness-界面布局重构方案-v1.1.md) 为准；0.4.0 v4 方案仅作历史对照。
 
 ### 输入区
 
@@ -80,15 +80,15 @@ addingHost             -> PairScreen(adding: true)
 - 两行输入卡：上行输入框，下行附件/模型 seat/停止与发送；玻璃输入卡下方是单行 `DshComposerUsage` 摘要（上下文、输出、回合），点击展开明细。
 - 只在会话打开和 `running true → false` 后 800ms 刷新，不轮询；失败显示“用量暂不可用 / 刷新失败 · 重试”，不阻塞输入。
 - 运行中且输入非空时显示“排队 / 插话”分段；发送按当前模式提交，不再弹框。
-- v4 空白首页不再播放像素鲸鱼；像素鲸鱼仅保留在启动页（`assets/branding/pixel_whale_atlas.webp`，137 帧、5.7s、24fps）。
+- v4 空白首页不再播放像素鲸鱼；像素鲸鱼仅保留在启动页（`assets/branding/pixel_whale_atlas.webp`，137 帧、5.7s、24fps），启动时完整播放一遍（2× 约 2.85s）后再进入。
 - `+`（tooltip `添加内容`）打开玻璃 Sheet：图片（`pickAttachment(image)`）、文件（`pickAttachment(any)`）、电脑工作区文件（`WorkspaceScreen(pickFile: true)`）。
 - 工作区选文件后调用 `attachWorkspaceFile(workspaceId, path)`：宿主直接读取电脑上的文件并生成一次性 receipt，字节不经过手机；工作区图片按普通文件附件处理。
 
 ### 启动图
 
-`SplashScreen`（`lib/splash.dart`）用像素鲸鱼作启动动画：上方循环播放 5.7s 图集（2× 速度、3.2× 墨量、主题蓝），下方是 `DeepSeek Harness / 移动控制台` wordmark、连接 spinner 与“正在连接电脑…”，桥接失败时同一处显示错误与重试。原静态卡片 `assets/branding/splash_card.webp` 保留在资源中，当前不再显示。
+`SplashScreen`（`lib/splash.dart`）用像素鲸鱼作启动动画：上方将 5.7s 图集完整播放一遍（2× 速度、3.2× 墨量、主题蓝，约 2.85s），下方是 `DeepSeek Harness / 移动控制台` wordmark、连接 spinner 与“正在连接电脑…”，桥接失败时同一处显示错误与重试。`PixelWhale` 通过 `onCompleted` 在完整播完后回传（图集加载失败或 `disableAnimations` 时立即回传）；`SplashScreen` 的 `animationActive` 只在平台 splash 退出后置真，播放期间不进入根页面。原静态卡片 `assets/branding/splash_card.webp` 保留在资源中，当前不再显示。
 
-Android 12+ 的系统 splash 会盖住首帧，`FlutterMainActivity` 在系统 splash 真正退出时通过 bridge 发 `systemSplashGone`；Dart 收到后才开始 900ms 最短展示（5 秒兜底）。API ≤ 30 由 `onWindowFocusChanged` 发同一事件。`disableAnimations` 下鲸鱼不播放，页面其余部分正常。
+Android 12+ 的系统 splash 会盖住首帧，`FlutterMainActivity` 在系统 splash 真正退出时通过 bridge 发 `systemSplashGone`；Dart 收到后才开始播放鲸鱼（平台事件缺失 5 秒兜底）。`DshFlutterApp` 仅在 `systemSplashGone && splashAnimationDone` 且已有根状态后进入主页面，动画另有 8 秒兜底；API ≤ 30 由 `onWindowFocusChanged` 发同一事件。`disableAnimations` 或图集加载失败时鲸鱼不播放，启动门控立即完成，页面其余部分正常。
 
 ### Bridge 边界
 
@@ -113,13 +113,13 @@ flutter analyze
 flutter test
 ```
 
-当前基线：**206 个测试**，12 张 golden：
+当前基线：**209 个测试**，12 张 golden：
 
 - `pair.png`、`chat_blank.png`、`chat_left_drawer_sessions.png`、`plugins.png`
 - `conversation.png`、`conversation_left_drawer.png`、`chat_session_tools.png`、`conversation_plugin_content.png`、`chat_plugin_float.png`
 - `pixel_whale.png`、`splash.png`、`settings.png`
 
-布局测试覆盖 390×844 @2x 与 320×640，包括空白对话页、左抽屉会话列表、会话工具 Sheet、插件浮窗、矢量动效、模型选择、审批/提问、统计与终端；`test/layout_refactor_test.dart` 覆盖 Dock/DockSheet/几何与语义、NavShell 零连接字段、SessionConfigBar、横滑 G1–G12（含 RTL、代码块边界交接）、PluginStatusGroups、HostPage 与 SettingsPage；抽屉行为测试在 `test/drawers_test.dart`，模型选择在 `test/model_picker_test.dart`，插件页与分组开关在 `test/plugins_test.dart`，会话模式在 `test/session_mode_test.dart`，排队/插话在 `test/session_extras_test.dart`，像素鲸鱼在 `test/pixel_whale_test.dart`，启动页在 `test/splash_test.dart`，插件内容在 `test/plugin_content_test.dart`，Web 面板入口在 `test/drawers_test.dart`，无障碍语义在 `test/semantics_test.dart`。
+布局测试覆盖 390×844 @2x 与 320×640，包括空白对话页、左抽屉会话列表、会话工具 Sheet、插件浮窗、矢量动效、模型选择、审批/提问、统计与终端；`test/layout_refactor_test.dart` 覆盖 Dock/DockSheet/几何与语义、NavShell 零连接字段、SessionConfigBar、横滑 G1–G12（含 RTL、代码块边界交接）、PluginStatusGroups、HostPage 与 SettingsPage；抽屉行为测试在 `test/drawers_test.dart`，模型选择在 `test/model_picker_test.dart`，插件页与分组开关在 `test/plugins_test.dart`，会话模式在 `test/session_mode_test.dart`，排队/插话在 `test/session_extras_test.dart`，像素鲸鱼在 `test/pixel_whale_test.dart`，启动页与启动门控在 `test/splash_test.dart`、`test/startup_test.dart`，插件内容在 `test/plugin_content_test.dart`，Web 面板入口在 `test/drawers_test.dart`，无障碍语义在 `test/semantics_test.dart`。
 
 视觉改动后：
 
@@ -138,8 +138,8 @@ Flutter 代码通过 `android/` 的 `:flutter` 模块编入 APK。宿主 `app/bu
 
 ## 相关文档
 
-- [`../DeepSeek-Harness-APK开发文档.md`](../DeepSeek-Harness-APK开发文档.md)：APK 构建、签名、发布、验收、排障
-- [`../DeepSeek-Harness-界面布局重构方案-v1.1.md`](../DeepSeek-Harness-界面布局重构方案-v1.1.md)：0.5.0 布局重构唯一入口与验收清单
+- [`../DeepSeek-Harness-APK开发文档.md`](../docs/dev/DeepSeek-Harness-APK开发文档.md)：APK 构建、签名、发布、验收、排障
+- [`../DeepSeek-Harness-界面布局重构方案-v1.1.md`](../docs/archive/DeepSeek-Harness-界面布局重构方案-v1.1.md)：0.5.0 布局重构唯一入口与验收清单
 - [`../DeepSeek-Harness-界面设计方案.md`](../docs/archive/DeepSeek-Harness-界面设计方案.md)：v3 信息架构与抽屉/输入区设计（历史）
 - [`../android/README.md`](../android/README.md)：Kotlin 模块、Bridge、配对、运行
 - [`../DeepSeek-Harness-移动端开发方案.md`](../docs/archive/DeepSeek-Harness-移动端开发方案.md)：总体架构与路线图

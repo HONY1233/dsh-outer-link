@@ -28,6 +28,7 @@
 | `io.github.webrtc-sdk:android` | 150.7871.10 | BSD-3-Clause | WebRTC project authors |
 | `libtailnet.aar`（tsnet / Tailscale） | 见 `android/tailnet-go` | BSD-3-Clause | Tailscale Inc. |
 | Go 运行时（AAR 内） | 1.27.x | BSD-3-Clause | The Go Authors |
+| Node.js 内置运行时（`:engine` AAR） | 24.22.1 | MIT | Node.js contributors；Android 构建来自 `fogtape/nodejs-mobile` 24.22.1-0 配方（MIT），完整许可证随 `legal/LICENSE.node.txt` 打包，Node 二进制内含 V8/OpenSSL/ICU 等按其上游许可证分发 |
 
 ## 已知非自由依赖（发布阻断项）
 

@@ -15,7 +15,7 @@ info:
 x-contract-date: "2026-12-12"
 x-wire-envelope: v2
 servers:
-  - url: https://{host}:{port}/api/mobile/v2
+  - url: https://{host}:{port}/api/mobile/v1
     variables:
       host:
         default: 127.0.0.1
@@ -75,7 +75,7 @@ paths:
     post:
       summary: 重新握手并刷新服务器时间
       description: |
-        需要 **viewer** 及以上，走 v2 签名 + E2EE。仅重新鉴权并返回服务器时间，
+        需要 **viewer** 及以上，走 v1 签名 + E2EE。仅重新鉴权并返回服务器时间，
         不创建或修改任何业务状态。宿主未启用 rehandshake 能力时返回 409 capability-disabled。
       x-stage: P1
       responses:
@@ -541,6 +541,41 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+
+  /stream:
+    get:
+      summary: 单连接多会话事件流（SSE 多路复用）
+      description: |
+        把 1–16 个会话复用在同一物理 SSE 连接上。信封与 AAD 规则同 `/sessions/{sessionId}/stream`。
+        首个逻辑帧是 `baseline`，`data.sessions[]` 给出每个会话的 `sessionId/lastSeq/running/pendingInteractions`，
+        `data.pendingApprovals` 是跨会话审批总数。顶层 `seq` 为全连接序号；实时帧额外带
+        `sessionId` 与 `sessionSeq`。重连用 `Last-Event-ID` 或 `after`（按连接序号比较），
+        水位不一致时返回 `cursorState: "stale"` 与 `stale-cursor` 帧，客户端按各会话游标补缝。
+      x-stage: P1
+      parameters:
+        - name: sessionIds
+          in: query
+          required: true
+          schema:
+            type: string
+          description: 逗号分隔的 1–16 个不重复会话 id
+        - name: after
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: Last-Event-ID
+          in: header
+          schema: { type: string }
+      responses:
+        "200":
+          description: 事件流
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: "每帧为信封 JSON，解封后结构见 events.schema.json"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /sessions/{sessionId}/stream:
     parameters:
@@ -1456,7 +1491,7 @@ components:
       type: object
       required: [proto, contract, features, limits]
       properties:
-        proto: { type: integer, const: 2 }
+        proto: { type: integer, const: 1 }
         contract: { type: string, examples: ["2026-12-12"] }
         minApp: { type: integer, description: 宿主要求的最低 App versionCode }
         features:
@@ -1533,7 +1568,7 @@ components:
       required: [ok, proto, sealed]
       properties:
         ok: { type: boolean, const: true }
-        proto: { type: integer, const: 2 }
+        proto: { type: integer, const: 1 }
         sealed: { type: string, description: "base64(nonce(12) || 密文 || tag(16))" }
 
     PairClaimRequest:
@@ -1575,7 +1610,11 @@ components:
       type: string
       enum: [viewer, operator, admin]
       description: |
-        viewer 只读；operator 可读、可聊、可审批；admin 额外可新建会话、文件写入、终端、git。
+        viewer：读取会话/消息/流、工作区文件与 Git、模型与统计、会话模式和连接探测。
+        operator：在 viewer 基础上可发送/停止/改名/置顶/归档会话、选模型、上传与暂存附件、
+        读取插件内容与后台任务、回答审批/提问、读取插件清单，并管理本设备的改名与撤销。
+        admin：在 operator 基础上可新建会话、切换首回合前的会话模式、使用终端、开关插件与插件包，
+        以及修改其它设备或任何设备的作用域/撤销其它设备。宿主始终校验最终权限。
 
     Device:
       type: object
@@ -1651,7 +1690,7 @@ components:
         clientMessageId: { type: string }
         attachments:
           type: array
-          description: 用户消息携带的图片/文件引用；图片用 `/sessions/{sessionId}/attachment` 读回。
+          description: 消息携带的图片/文件引用；图片用 `/sessions/{sessionId}/attachment` 读回。
           items:
             oneOf:
               - $ref: "#/components/schemas/ImageAttachmentRef"
@@ -1691,6 +1730,13 @@ components:
             path: { type: string }
             additions: { type: integer }
             deletions: { type: integer }
+        attachments:
+          type: array
+          description: 工具结果携带的图片/文件引用（例如 `read_image` 的图片块）；图片用 `/sessions/{sessionId}/attachment` 读回。
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/ImageAttachmentRef"
+              - $ref: "#/components/schemas/FileAttachmentRef"
         turn: { type: integer }
         step: { type: integer }
         seq: { type: integer, format: int64 }

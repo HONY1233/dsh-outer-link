@@ -1,0 +1,52 @@
+{
+  "contract": "v1",
+  "featureVocabulary": "v1/features.json",
+  "note": "Closed 28-name v1 feature vocabulary (contract/v1/features.json). Disabled features reject their endpoints before auth/handler mutation with 409 capability-disabled and details.missing.",
+  "gates": [
+    {
+      "capability": "workspaces",
+      "endpoint": "GET /api/mobile/v1/workspaces",
+      "whenDisabled": { "status": 409, "code": "capability-disabled" }
+    },
+    {
+      "capability": "files",
+      "endpoint": "POST /api/mobile/v1/files/chunks",
+      "whenDisabled": { "status": 409, "code": "capability-disabled" }
+    },
+    {
+      "capability": "connectionSummary",
+      "endpoint": "GET /api/mobile/v1/connection",
+      "whenDisabled": { "status": 409, "code": "capability-disabled" }
+    },
+    {
+      "capability": "rehandshake",
+      "endpoint": "POST /api/mobile/v1/connection/rehandshake",
+      "whenDisabled": { "status": 409, "code": "capability-disabled" }
+    },
+    {
+      "capability": "stream",
+      "endpoint": "GET /api/mobile/v1/stream",
+      "whenDisabled": { "status": 409, "code": "capability-disabled" }
+    },
+    {
+      "capability": "prompt",
+      "endpoint": "GET /api/mobile/v1/file-references",
+      "whenDisabled": { "status": 409, "code": "capability-disabled" }
+    },
+    {
+      "capability": "tools",
+      "endpoint": "GET /api/mobile/v1/commands",
+      "whenDisabled": { "status": 409, "code": "capability-disabled" }
+    },
+    {
+      "capability": "agentPresets",
+      "endpoint": "GET /api/mobile/v1/privileged/presets/read",
+      "whenDisabled": { "status": 409, "code": "capability-disabled" }
+    },
+    {
+      "capability": "models",
+      "endpoint": "GET /api/mobile/v1/privileged/providers",
+      "whenDisabled": { "status": 409, "code": "capability-disabled" }
+    }
+  ]
+}

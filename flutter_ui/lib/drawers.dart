@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'automation_sheet.dart';
 import 'bridge.dart';
 import 'glass.dart';
 import 'models.dart';
@@ -428,6 +429,7 @@ class DshDrawerInfoRow extends StatelessWidget {
 class DshLeftDrawer extends StatelessWidget {
   const DshLeftDrawer({
     super.key,
+    required this.bridge,
     required this.state,
     required this.onNewSession,
     required this.onOpenPlugins,
@@ -437,6 +439,7 @@ class DshLeftDrawer extends StatelessWidget {
     required this.onSelectWorkspace,
   });
 
+  final DshBridge bridge;
   final DshAppState state;
   final VoidCallback onNewSession;
   final VoidCallback onOpenPlugins;
@@ -452,26 +455,7 @@ class DshLeftDrawer extends StatelessWidget {
 
   void _showAutomation(BuildContext context) {
     Scaffold.of(context).closeDrawer();
-    showDshSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (_) => const SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text(
-                '自动化任务',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text('手机端暂不支持定时任务，请在电脑端管理。'),
-            ),
-            SizedBox(height: 12),
-          ],
-        ),
-      ),
-    );
+    showAutomationSheet(context, bridge: bridge, state: state);
   }
 
   @override
@@ -525,7 +509,7 @@ class DshLeftDrawer extends StatelessWidget {
                 DshDrawerItem(
                   icon: Icons.schedule_outlined,
                   label: '自动化任务',
-                  subtitle: '请在电脑端管理',
+                  subtitle: '定时任务与运行记录（只读）',
                   onTap: () => _showAutomation(context),
                 ),
                 const DshDrawerSectionLabel('工作区'),

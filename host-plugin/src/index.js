@@ -1,7 +1,7 @@
 /**
  * DeepSeek Harness mobile gateway plugin.
  *
- * Registers the v2 contract's public endpoints, device pairing and management,
+ * Registers the v1 contract's public endpoints, device pairing and management,
  * and the session read/stream/input routes. Interaction cards and the node
  * union land in later P0 steps.
  *
@@ -30,7 +30,7 @@ const BFF_VERSION = '0.2.0'
  */
 export const DEFAULT_CONFIG = Object.freeze({
   /** Mount point, no trailing slash. */
-  basePath: '/api/mobile/v2',
+  basePath: '/api/mobile/v1',
   /** Stable host identity shown to paired devices. Generated once and persisted when unset. */
   instanceId: '',
   /** Display name for the host; omitted from capabilities when empty. */
@@ -61,7 +61,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     upstream: '',
   }),
   /**
-   * Stable mobile entry: only the v2 API and /rtc/ws, Host rewritten to the
+   * Stable mobile entry: only the v1 API and /rtc/ws, Host rewritten to the
    * loopback origin. Off by default so existing direct-to-3090 setups do not
    * gain a listener on upgrade; enable it for LAN/tailnet/Cloudflare.
    */

@@ -1,0 +1,96 @@
+openapi: 3.1.0
+info:
+  title: DSH Mobile v1 logical contract (baseline)
+  version: 0.1.0-m1
+  description: >-
+    Target v1 endpoint family. The capability vocabulary is frozen to the 28
+    published names in features.json (23 default-enabled, p2p dynamic under
+    rtc.enabled, staged/mapped names mapped explicitly). This file is a
+    baseline index, not a full input/output schema; the root contract/openapi.yaml
+    remains the detailed regression schema.
+paths:
+  /api/mobile/v1/capabilities:
+    get:
+      summary: Capability negotiation over the frozen v1 vocabulary
+      description: Public. features follows features.json; p2p is appended only when rtc.enabled is true.
+      responses:
+        "200":
+          description: Capabilities payload (proto=1)
+  /api/mobile/v1/connection:
+    get:
+      summary: Authenticated connection probe (viewer+)
+      description: Gated by connectionSummary; returns ok/serverTime/scope/contract sealed.
+      responses:
+        "200":
+          description: Credentials and envelope verified
+        "409":
+          description: connectionSummary disabled (capability-disabled)
+  /api/mobile/v1/connection/rehandshake:
+    post:
+      summary: Authenticated rehandshake (viewer+, no side effects)
+      description: Gated by rehandshake; returns ok/serverTime/scope/contract sealed.
+      responses:
+        "200":
+          description: Credentials verified
+        "409":
+          description: rehandshake disabled (capability-disabled)
+  /api/mobile/v1/workspaces:
+    get:
+      summary: List workspaces
+      responses:
+        "200":
+          description: Workspace list with opaque targetKey coordinates
+  /api/mobile/v1/workspaces/{id}/attach:
+    post:
+      summary: Attach a session workspace
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Attached
+  /api/mobile/v1/workspaces/{id}/tree:
+    get:
+      summary: List a workspace directory
+      responses:
+        "200":
+          description: Relative entries
+  /api/mobile/v1/workspaces/{id}/preview:
+    get:
+      summary: Preview a whitelisted file
+      responses:
+        "200":
+          description: Preview payload
+  /api/mobile/v1/files/chunks:
+    post:
+      summary: Upload a chunk
+      responses:
+        "200":
+          description: Chunk accepted
+  /api/mobile/v1/files/chunks/{id}:
+    get:
+      summary: Download a chunk
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Chunk bytes
+  /api/mobile/v1/files/complete:
+    post:
+      summary: Complete an upload with whole-file SHA-256 verification
+      responses:
+        "200":
+          description: Verified
+components:
+  securitySchemes:
+    officialCookie:
+      type: apiKey
+      in: cookie
+      name: dsh_session

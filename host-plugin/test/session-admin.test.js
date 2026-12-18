@@ -14,7 +14,7 @@ const { apply } = await import('../src/index.js')
 const { DeviceStore } = await import('../src/store.js')
 const { parsePrompt } = await import('../src/sessions.js')
 
-const BASE = '/api/mobile/v2'
+const BASE = '/api/mobile/v1'
 const INSTANCE = 'admin1'
 
 function mockResponse() {
@@ -58,7 +58,7 @@ function pairedDevice(scope = 'operator') {
   return { deviceKey, keyId, token }
 }
 
-/** Build one signed v2 request, including a query string in the canonical form. */
+/** Build one signed v1 request, including a query string in the canonical form. */
 function signed(device, { method, path, query = '', body }) {
   const keys = e2ee.deriveSessionKeys(Buffer.from(device.deviceKey, 'base64url'))
   const ts = Date.now()
@@ -262,7 +262,7 @@ test('models projects the Host catalog onto the contract shape', async () => {
   const signature = signed(device, { method: 'GET', path: `${BASE}/sessions/s1/models` })
   const { status, response } = await dispatch(controllerDouble(), signature, { apiProxy })
   assert.equal(status, 200)
-  assert.deepEqual(seen[0], { rpcId: 'mobile-v2', method: 'session.models', payload: { sessionId: 's1' } })
+  assert.deepEqual(seen[0], { rpcId: 'mobile-v1', method: 'session.models', payload: { sessionId: 's1' } })
   const body = openResponse(signature, 'GET', `${BASE}/sessions/s1/models`, response)
   assert.deepEqual(body.current, { provider: 'p', model: 'm', reasoningEffort: 'high' })
   assert.equal(body.groups.length, 1)

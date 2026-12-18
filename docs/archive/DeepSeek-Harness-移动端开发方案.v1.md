@@ -1,6 +1,6 @@
 # DeepSeek Harness 移动端（原生 Android）开发方案 v1
 
-> **⚠️ 历史归档**：原生 Android-only 旧方案，已被 Flutter 前端与 v2 协议取代；现行总纲见 [`DeepSeek-Harness-插件与APK总体规格书.md`](../../DeepSeek-Harness-插件与APK总体规格书.md)。
+> **⚠️ 历史归档**：原生 Android-only 旧方案，已被 Flutter 前端与 v2 协议取代；现行总纲见 [`DeepSeek-Harness-插件与APK总体规格书.md`](../spec/DeepSeek-Harness-插件与APK总体规格书.md)。
 >
 > 依据：`/path/to/deepseek-harness`（DeepSeek Harness 0.2.3-alpha.4，master `da0d984253`）的开发文档与源码，以及 `/path/to/dsh-outer-link`（`dsh-outer-link` 0.5.177）现有 Android 工程。
 > 结论先行：在现有原生工程上继续做，但按 DeepSeek Harness 的扩展点规范重构为 **App + Host 内移动网关（BFF）** 两层，冻结一份小而稳定的移动契约；UI 按 DeepSeek Harness 移动端设计规范逐条对齐，并用可度量的验收标准定义"完美适配"。
@@ -12,7 +12,7 @@
 | 项 | 决定 |
 |---|---|
 | 形态 | 原生 Android（Kotlin + Jetpack Compose），不做 WebView 壳 |
-| 协议 | 不直连 Typert Gateway；Host 内保留并收窄 **Mobile BFF**，对外只有 `/api/mobile/v2` 一组版本化 REST + SSE |
+| 协议 | 不直连 Typert Gateway；Host 内保留并收窄 **Mobile BFF**，对外只有 `/api/mobile/v1` 一组版本化 REST + SSE |
 | 鉴权 | 保留现有单次配对票据 + 设备主密钥 + AES-256-GCM 信封；补 **设备身份、作用域、撤销、审计** |
 | UI 基线 | 390dp 为首要验收宽度；48dp 触控目标；16sp 输入下限；不自动弹键盘；深浅色 + 200% 字体缩放 |
 | 交付节奏 | P0 稳定可用（2 周）→ P1 对话完整性（3 周）→ P2 完整伴侣（3 周）→ 硬化发布（1 周） |
@@ -107,7 +107,7 @@
 │                  ←  core:net 传输 + 契约 DTO   │
 └───────────────────────┬───────────────────────┘
                         │ HTTPS（可选 TLS）+ 应用层 E2EE v2
-                        │ REST + SSE，`/api/mobile/v2`
+                        │ REST + SSE，`/api/mobile/v1`
 ┌───────────────────────▼───────────────────────┐
 │ DeepSeek Harness Host 内的移动网关插件                       │
 │  配对 / 设备凭据 / 作用域 / 审计 / 限流          │
@@ -194,7 +194,7 @@ DeepSeek Harness 官方拒绝通配绑定（`0.0.0.0` 启动即失败），所�
 ### 4.1 版本与能力协商
 
 ```
-GET /api/mobile/v2/capabilities
+GET /api/mobile/v1/capabilities
 → {
   "proto": 2,
   "host": { "version": "0.2.3-alpha.4", "instanceId": "...", "name": "书房主机" },
@@ -414,7 +414,7 @@ DeepSeek Harness 用 CSS 变量；App 用 `core:design` 中的 `DshTheme`，两�
 ```
 /path/to/dsh-mobile
 ├── contract/                 # 契约单一来源
-│   ├── openapi.yaml          # /api/mobile/v2
+│   ├── openapi.yaml          # /api/mobile/v1
 │   ├── events.schema.json    # SSE 事件联合类型
 │   └── fixtures/             # 黄金样例（请求/响应/事件序列）
 ├── host-plugin/              # DeepSeek Harness 插件（移动网关）

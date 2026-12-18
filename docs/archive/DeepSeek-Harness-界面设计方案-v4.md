@@ -3,7 +3,7 @@
 > **状态（2026-12-15）**：**已实现（0.3.0）**。主界面固定为对话页（空白对话页/会话消息 + 两行输入卡）；左抽屉承载会话列表（工作区/已归档、搜索、置顶/归档/重命名）；右抽屉移除，工具与插件内容进入 `⋮ → 会话工具` Sheet；消息流去头像/竖轨/日期分隔，工具卡单行可展开。Flutter 全套测试通过。
 > **依据**：官方 App 仓库 `WNLUO/dsh-mobile-plugin` 的 `assets/screenshot-phone.png`、`assets/screenshot-ipad.png`、`assets/banner.jpg`；当前 v3 实现见 [`DeepSeek-Harness-界面设计方案.md`](DeepSeek-Harness-界面设计方案.md)。
 > **代码**：`/path/to/dsh-mobile/flutter_ui`、`/path/to/dsh-mobile/android`
-> **关联**：[`DeepSeek-Harness-手机端美化开发文档.md`](../../DeepSeek-Harness-手机端美化开发文档.md)、[`DeepSeek-Harness-矢量动效方案.md`](DeepSeek-Harness-矢量动效方案.md)、[`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md)
+> **关联**：[`DeepSeek-Harness-手机端美化开发文档.md`](../dev/DeepSeek-Harness-手机端美化开发文档.md)、[`DeepSeek-Harness-矢量动效方案.md`](DeepSeek-Harness-矢量动效方案.md)、[`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md)
 > **原则**：对齐官方 App 的**信息架构与视觉密度**，保留 DeepSeek Harness 自己的深色令牌、克制的玻璃和全部宿主能力；不复制官方品牌、图标与配色。
 
 ---

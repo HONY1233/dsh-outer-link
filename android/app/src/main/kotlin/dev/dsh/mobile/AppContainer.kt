@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** One object graph for the whole process. */
 class AppContainer(context: Context) {
@@ -28,13 +29,14 @@ class AppContainer(context: Context) {
     private val legalDocs = mapOf(
         "LICENSE" to "legal/LICENSE",
         "THIRD_PARTY_NOTICES.md" to "legal/THIRD_PARTY_NOTICES.md",
+        "NODE_LICENSE" to "legal/LICENSE.node.txt",
     )
     private val api = DshApi()
     private val p2p = P2pClient(appContext)
     private val tailnet = TailnetClient(appContext)
     private val credentials = CredentialStore(appContext)
     private val openSessions = OpenSessionStore(appContext)
-    val repository = SessionRepository(api, credentials, p2p, tailnet, openSessions).also { it.start() }
+    val repository = SessionRepository(api, credentials, p2p, tailnet, openSessions, appContext).also { it.start() }
     private var streamKey: Pair<String, String>? = null
 
     /**
@@ -48,13 +50,22 @@ class AppContainer(context: Context) {
     init {
         alerts.launch {
             var lastKey: Pair<String?, List<String>>? = null
+            var lastSession: ConversationState? = null
             repository.state.collect { state ->
                 val session = state.session
                 val key = session?.sessionId to (session?.pending?.map { it.rpcId } ?: emptyList())
-                if (key == lastKey) return@collect
-                lastKey = key
-                if (session == null) InteractionAlerts.clear(appContext)
-                else InteractionAlerts.sync(appContext, session, AppVisibility.isForeground)
+                if (key != lastKey) {
+                    lastKey = key
+                    if (session == null) InteractionAlerts.clear(appContext)
+                    else InteractionAlerts.sync(appContext, session, AppVisibility.isForeground)
+                }
+                TaskCompletionAlerts.sync(
+                    appContext,
+                    lastSession,
+                    session,
+                    AppVisibility.isForeground,
+                )
+                lastSession = session
             }
         }
         // Wi-Fi/cellular changes invalidate LAN and tunnel origins alike.
@@ -76,6 +87,11 @@ class AppContainer(context: Context) {
         if (session == null) InteractionAlerts.clear(appContext)
         else InteractionAlerts.sync(appContext, session, foreground = false)
     }
+
+    /** Persisted local-edition instance id written by `LocalHostService`; never a secret. */
+    fun localInstanceId(): String? = runCatching {
+        File(appContext.filesDir, "local-engine/instance-id").readText(Charsets.UTF_8).trim()
+    }.getOrNull()?.takeIf { it.matches(Regex("[A-Za-z0-9_.-]{1,128}")) }
 
     /** Reads a bundled legal document; null for anything outside the allowlist. */
     fun readLegalDoc(name: String): String? {

@@ -1,0 +1,1469 @@
+{
+  "schema": 1,
+  "releaseId": "rel-0123456789abcdef",
+  "note": "基线登记；2026-12-18 用户决定 M6/G6 按纯模拟器范围条件收口：已实测有证据项为 pass（范围限定在证据注明），真实设备/真实账号/外部通道/灰度/发布候选未执行项及上游方法/宿主 wire 未冻结项为 waived（理由写入豁免字段），skipped=0；不得把未执行写成通过。",
+  "gates": [
+    {
+      "id": "1prime",
+      "name": "冻结前置",
+      "status": "waived",
+      "evidence": [
+        "release-manifest.js/release-train.js、scripts/release-manifest.mjs 与 test/mobile-v1/release-manifest-cli.test.js 覆盖 manifest/releaseId/不可变/三方比对/聚类；无发布候选或实际发布批次，按纯模拟器范围明确豁免"
+      ]
+    },
+    {
+      "id": "1",
+      "name": "契约/夹具/向量",
+      "status": "pass",
+      "evidence": [
+        "python3 contract/validate.py",
+        "python3 tools/validate_target_contract.py",
+        "python3 tools/validate_gate_evidence.py"
+      ]
+    },
+    {
+      "id": "2",
+      "name": "宿主单测",
+      "status": "pass",
+      "evidence": [
+        "npm test",
+        "npm run test:v1"
+      ]
+    },
+    {
+      "id": "3",
+      "name": "Flutter",
+      "status": "pass",
+      "evidence": [
+        "flutter analyze",
+        "flutter test"
+      ]
+    },
+    {
+      "id": "4",
+      "name": "Android 单测/lint",
+      "status": "pass",
+      "evidence": [
+        "./gradlew :core:model:testDebugUnitTest :core:net:testDebugUnitTest :engine:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease -PskipDependencyChecks=true（BUILD SUCCESSFUL）"
+      ]
+    },
+    {
+      "id": "5",
+      "name": "功能矩阵",
+      "status": "pass",
+      "evidence": [
+        "F15–F28/A19–A30/J9–J20/X1–X60 共 98 项台账逐项登记：72 pass / 26 waived / 0 skipped（真实设备、账号、外部通道、灰度与未冻结上游项按纯模拟器范围豁免）；python3 tools/validate_gate_evidence.py 通过"
+      ]
+    },
+    {
+      "id": "6",
+      "name": "真机/外部通道矩阵",
+      "status": "waived",
+      "evidence": [
+        "docs/evidence/p04-m6/gray-matrix.md：纯模拟器范围收口；2026-12-18 AVD zcode_test Android 15 x86_64 仪器测试 11 例通过；真实设备/真实上游 Host/provider 账号/外部通道端到端按用户决定明确豁免"
+      ]
+    },
+    {
+      "id": "7",
+      "name": "稳定性矩阵",
+      "status": "waived",
+      "evidence": [
+        "docs/evidence/p04-m6/gray-matrix.md 与 docs/evidence/p04-m6/README.md：模拟器启动/告警/凭据/LAN/本地 Host 仪器测试通过；真机六链路+稳定性四件套与灰度按纯模拟器范围明确豁免"
+      ]
+    },
+    {
+      "id": "8",
+      "name": "发布/安全卫生",
+      "status": "waived",
+      "evidence": [
+        "python3 tools/scan_release_hygiene.py：1551 files / 0 findings；发布候选未构建、灰度未采集（用户 2026-12-18 决定先不构建候选）；对外发布仅在候选通过后另行确认"
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "caseId": "F15-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "F15"
+      ],
+      "evidence": [
+        "宿主 workspace-transfer.test.js/m3-stability.test.js 覆盖 SHA-256/幂等/预算/重启重放；Android 分块上传下载与整文件 SHA-256 校验、MediaStore 保存测试通过；真机大文件验收归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "F16-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "F16"
+      ],
+      "evidence": [
+        "宿主取消清理/空闲上传过期/断电 pending 不复活/原子完成恢复测试（m3-stability.test.js、workspace-transfer.test.js）；Android 断线暂停续传取消与 Flutter 固定高度行测试（workspace_attachment_test.dart）；真机断线验收归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "F17-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "F17"
+      ],
+      "evidence": [
+        "宿主单一 broker/多设备单次收敛/归档 TTL expired/跨会话 pendingApprovals 单测（interactions.test.js、approval-state.test.js、m3-stability.test.js）；Android/Flutter 只读 stub 卡片与 answererState 默认 stub 回归（conversation_pending_test.dart）通过；真机多设备广播归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "approval-question",
+        "privilege": "answerer"
+      }
+    },
+    {
+      "caseId": "F18-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "F18"
+      ],
+      "evidence": [
+        "transport-safety.test.js 5 例（外部 HTTPS/100.64 不可信/pin 缺失失配过期/拒绝降级开关）、TlsPinningTest 3 例、TlsPinningSimulatorTest 4 例真实 TLS 握手通过；Android pin 捕获/强制固定失败映射 revoked+pin-mismatch；真机外部通道矩阵归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "channel": "external-tls"
+      }
+    },
+    {
+      "caseId": "F19-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "F19"
+      ],
+      "evidence": [
+        "renewOfficialCookieDecision() 同六步/API 验签、保留 jti/operatorId/kind/authority、刷新 30 天、过期/撤销/篡改/错 authority 失败关闭，official-host.renewSession() 与 official-cookie/official-host/g2-flow 测试通过"
+      ],
+      "waiverReason": "远端 BFF/客户端自动续期的宿主 wire/路由未冻结，未猜测实现；宿主侧续期库与同一验签门已测，按明确豁免登记至上游签名冻结/M6 复验，不记为通过"
+    },
+    {
+      "caseId": "F20-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "F20"
+      ],
+      "evidence": [
+        "续十八 startup_test.dart 断言通知权限仅在 ready 后请求一次、拒绝不改 connected phase、后续状态不再请求；模拟器权限拒绝记录见续十六；真机验证归 M5/M6"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "F21-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "F21"
+      ],
+      "evidence": [
+        "DeviceStore (edition,instanceId) 分区隔离/错键 fail-closed/AES-256-GCM 加密与迁移测试；m3-stability.test.js 同 keyId 多宿主分区隔离；设备端 store/device-crypto 与模拟器 CredentialStoreTest 多宿主加密 vault 通过；真机跨宿主隔离归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "device-store",
+        "channel": "multi-host"
+      }
+    },
+    {
+      "caseId": "F22-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "F22"
+      ],
+      "evidence": [
+        "共享门禁写分类/ACTIVATING 503 复用 requestId/主要写 handler 成功一次重放与四门 adopt 全链单测通过；Android createSession/selectSessionMode/plugin toggle 幂等键透传与重试逻辑已有；真机端到端归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "write-activation-gate"
+      }
+    },
+    {
+      "caseId": "F23-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "F23"
+      ],
+      "evidence": [
+        "宿主 generation 保留、提问/审批独立通道与队列项不进入 pending 单测（approval-state/interactions/sessions-resume）；客户端只呈现真实交互；真机执行期验收归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "F24-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "F24"
+      ],
+      "evidence": [
+        "本地安装缓存按 (edition,instanceId) 版本号校验/旧 schema 重置不触碰 session root（local-lifecycle.test.js）、发布回滚不新 releaseId（release-manifest.test.js/release-train.test.js）通过；M6 整列回滚切换与快照收敛演练归 M6"
+      ],
+      "dimensions": {
+        "edition": "local",
+        "surface": "rollback-cache"
+      }
+    },
+    {
+      "caseId": "F25-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "F25"
+      ],
+      "evidence": [
+        "release-train.test.js 覆盖 verifyTriple manifest/capabilities/engineAssets 不匹配分类；scripts/release-manifest.mjs verify-triple 与 test/mobile-v1/release-manifest-cli.test.js 通过；无实际发布批次与硬拦截切换"
+      ],
+      "waiverReason": "用户 2026-12-18 决定 M6 按纯模拟器范围收口；纯模拟器范围不构建发布候选/不建立实际发布批次，实体三方比对硬拦截未接线，按明确豁免登记，不记为通过"
+    },
+    {
+      "caseId": "F26-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "F26"
+      ],
+      "evidence": [
+        "pairing-contract.test.js 覆盖 (instanceId,ticket) 双键/120s 单调钟/首扫单一 winner/重新生成作废旧票/撤销优先；pairing-store-hardening.test.js 墙钟跳变/短票过期/撤销清票；g2-flow.test.js 真实 QR 解码+密封 claim 单次消费（二次 pairing-retired）通过；真机并发扫码归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "pairing",
+        "bootstrap": "pairing"
+      }
+    },
+    {
+      "caseId": "F27-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "F27"
+      ],
+      "evidence": [
+        "release-manifest.test.js/release-train.test.js 覆盖 closure/manifest/版本/倾斜窗口；rootfs 闭包修复并加 local-engine-closure.test.js（36 文件、伴生件签名/篡改）；本地精简闭包绑定与 releaseId 门已测；完整上游插件集热更/正式发布列车按 G4/G6 明确豁免至 M6/后续"
+      ],
+      "dimensions": {
+        "edition": "local",
+        "bootstrap": "closure",
+        "surface": "release-manifest"
+      }
+    },
+    {
+      "caseId": "F28-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "F28"
+      ],
+      "evidence": [
+        "privileged-bff.test.js/privileged.test.js/m5-discipline.test.js 覆盖缺鉴权/缺 scope/缺六步/缺确认/缺审计/缺 requestId 拒绝与固定三档白名单、SCOPE_DENIED 不带 details；交互与 credentials.set 真实宿主 wire 按 G5 明确豁免至 M6/后续"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "privilege": "three-tier"
+      }
+    },
+    {
+      "caseId": "A19-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "A19"
+      ],
+      "evidence": [
+        "Flutter composer 上传状态行固定高度 20px；workspace_attachment_test.dart 对比 10%/90% 进度行高均 20；真机视觉验收归 M5"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "A20-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "A20"
+      ],
+      "evidence": [
+        "断线/暂停行内提示、无全局错误、输入与发送仍可用（workspace_attachment_test.dart）；真机断网验收归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "A21-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "A21"
+      ],
+      "evidence": [
+        "privileged-bff.test.js/m5-discipline.test.js 固定端点映射与门禁通过；host.pickDirectory/host.openPath 交互档真实宿主 wire 未冻结，处理器保持 absent 不猜测；Flutter/Android 审批提问卡 stub 默认改为只读并已测"
+      ],
+      "waiverReason": "交互档 host.pickDirectory/host.openPath 宿主 wire 未冻结，未实现/未猜测；无倒计时可取消验证对象，按 G5 明确豁免至上游签名冻结/M6 复验，不记为通过"
+    },
+    {
+      "caseId": "A22-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "A22"
+      ],
+      "evidence": [
+        "transport-safety.test.js 缺 pin/失配/过期均 offline+repairRequired:true+trustDowngrade:false；Android TlsPinningSimulatorTest/TlsPinningTest 失败关闭；Errors.kt/connection_dock/SessionRepository 映射“需重新配对/证书指纹已变化，需重新配对”与 peer-revoked/pin-mismatch；真机 UI/外部通道矩阵豁免至 M6"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "A23-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "A23"
+      ],
+      "evidence": [
+        "续十八 startup_test.dart 验证通知权限拒绝不改变 phase 且不反复请求；模拟器拒绝记录见续十六；真机验证归 M5/M6"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "A24-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "A24"
+      ],
+      "evidence": [
+        "startup_test.dart 验证 0–500ms 保持 Splash 无可见切换、握手 ready/snapshot 照常发起；真机首启计时归 M5"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "A25-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "A25"
+      ],
+      "evidence": [
+        "宿主 DeviceStore 按 (edition,instanceId) 分区不合并、模拟器 CredentialStoreTest 多宿主 vault 切换不合并；Android SessionRepository.switchToHost 重置 host-scoped 流/缓存/线路，bridge_test.dart 转发 switchHost；真机多宿主切换验收豁免至 M6"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "A26-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "A26"
+      ],
+      "evidence": [
+        "Android resolveDeepLinkedSession 归档/缺失深链回落列表、BridgeState sessionListFallback、Flutter 根页面显示 SessionsScreen 与归档提示（M3ResilienceTest、startup_test.dart）；真机深链验收归 M5"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "A27-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "A27"
+      ],
+      "evidence": [
+        "上传暂停不锁输入与发送（workspace_attachment_test.dart）；chooseChunkSize 32KiB 下限、预算超限 429 不落盘不扣额（m3-stability.test.js）；真机弱网验收归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "A28-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "A28"
+      ],
+      "evidence": [
+        "workspace_attachment_test.dart 断言语义去重，layout_refactor_test.dart/semantics_test.dart 覆盖连接、会话卡、设置开关、插件开关与抽屉按钮语义；全量 TalkBack 真机归 M5/M6"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "A29-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "A29"
+      ],
+      "evidence": [
+        "release-train.test.js 与 release-manifest.mjs rollback 断言回滚不产生新 releaseId、不改 CONTRACT、不清凭据；bootstrap-runtime 快照恢复测试通过"
+      ],
+      "waiverReason": "用户 2026-12-18 决定 M6 按纯模拟器范围收口；无发布候选/整列回滚客户端演练，回滚后不复用旧 releaseId 快照的端到端未执行，按明确豁免登记，不记为通过"
+    },
+    {
+      "caseId": "A30-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "A30"
+      ],
+      "evidence": [
+        "buildDiagnosticPackage 64KiB 限额/结构化字段/审计条数、diagnostics.test.js 扩展 doctor CLI 输出扫描无审计原文/票据/身份文件/路径；Flutter 诊断快照保存测试；真机导出扫描归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "J9-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "J9"
+      ],
+      "evidence": [
+        "自动化首轮：m3-stability.test.js（分块断线/预算/断电/多宿主）、interactions.test.js（多设备收敛）、transport-safety.test.js（证书固定）、push-health.test.js（推送全挂前台一次重拉）通过"
+      ],
+      "waiverReason": "J9–J12 逐条组定义依赖上游完整规格底稿，当前底稿缺失；已有自动化证据覆盖组内可执行项，按 M0 决议不编造定义，明确豁免至底稿补录/M6 复验"
+    },
+    {
+      "caseId": "J10-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "J10"
+      ],
+      "evidence": [
+        "自动化首轮：m3-stability.test.js（分块断线/预算/断电/多宿主）、interactions.test.js（多设备收敛）、transport-safety.test.js（证书固定）、push-health.test.js（推送全挂前台一次重拉）通过"
+      ],
+      "waiverReason": "J9–J12 逐条组定义依赖上游完整规格底稿，当前底稿缺失；已有自动化证据覆盖组内可执行项，按 M0 决议不编造定义，明确豁免至底稿补录/M6 复验"
+    },
+    {
+      "caseId": "J11-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "J11"
+      ],
+      "evidence": [
+        "自动化首轮：m3-stability.test.js（分块断线/预算/断电/多宿主）、interactions.test.js（多设备收敛）、transport-safety.test.js（证书固定）、push-health.test.js（推送全挂前台一次重拉）通过"
+      ],
+      "waiverReason": "J9–J12 逐条组定义依赖上游完整规格底稿，当前底稿缺失；已有自动化证据覆盖组内可执行项，按 M0 决议不编造定义，明确豁免至底稿补录/M6 复验"
+    },
+    {
+      "caseId": "J12-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "J12"
+      ],
+      "evidence": [
+        "自动化首轮：m3-stability.test.js（分块断线/预算/断电/多宿主）、interactions.test.js（多设备收敛）、transport-safety.test.js（证书固定）、push-health.test.js（推送全挂前台一次重拉）通过"
+      ],
+      "waiverReason": "J9–J12 逐条组定义依赖上游完整规格底稿，当前底稿缺失；已有自动化证据覆盖组内可执行项，按 M0 决议不编造定义，明确豁免至底稿补录/M6 复验"
+    },
+    {
+      "caseId": "J13-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "J13"
+      ],
+      "evidence": [
+        "自动化首轮：会话执行/队列隔离/在途写重放（activation-gate/handler-write-replay/sessions-resume）、审批过期（approval-state）、release-manifest/release-train 三方与倾斜窗口、配对载荷（pairing-contract）测试通过"
+      ],
+      "waiverReason": "J13–J16 逐条组定义依赖上游完整规格底稿，当前底稿缺失；已有自动化证据覆盖组内可执行项，真机/回滚演练与底稿定义待补，明确豁免至补录/M6 复验"
+    },
+    {
+      "caseId": "J14-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "J14"
+      ],
+      "evidence": [
+        "自动化首轮：会话执行/队列隔离/在途写重放（activation-gate/handler-write-replay/sessions-resume）、审批过期（approval-state）、release-manifest/release-train 三方与倾斜窗口、配对载荷（pairing-contract）测试通过"
+      ],
+      "waiverReason": "J13–J16 逐条组定义依赖上游完整规格底稿，当前底稿缺失；已有自动化证据覆盖组内可执行项，真机/回滚演练与底稿定义待补，明确豁免至补录/M6 复验"
+    },
+    {
+      "caseId": "J15-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "J15"
+      ],
+      "evidence": [
+        "自动化首轮：会话执行/队列隔离/在途写重放（activation-gate/handler-write-replay/sessions-resume）、审批过期（approval-state）、release-manifest/release-train 三方与倾斜窗口、配对载荷（pairing-contract）测试通过"
+      ],
+      "waiverReason": "J13–J16 逐条组定义依赖上游完整规格底稿，当前底稿缺失；已有自动化证据覆盖组内可执行项，真机/回滚演练与底稿定义待补，明确豁免至补录/M6 复验"
+    },
+    {
+      "caseId": "J16-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "J16"
+      ],
+      "evidence": [
+        "自动化首轮：会话执行/队列隔离/在途写重放（activation-gate/handler-write-replay/sessions-resume）、审批过期（approval-state）、release-manifest/release-train 三方与倾斜窗口、配对载荷（pairing-contract）测试通过"
+      ],
+      "waiverReason": "J13–J16 逐条组定义依赖上游完整规格底稿，当前底稿缺失；已有自动化证据覆盖组内可执行项，真机/回滚演练与底稿定义待补，明确豁免至补录/M6 复验"
+    },
+    {
+      "caseId": "J17-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "J17"
+      ],
+      "evidence": [
+        "M4 库级/模拟器已覆盖闭包/Provider/双键诊断与豁免登记；上游完整规格底稿缺失导致逐条定义未发布"
+      ],
+      "waiverReason": "上游完整规格底稿缺失导致逐条定义未发布；按 M0 决议以增补条文+本地基线推进，不编造缺失定义，补录底稿后复验"
+    },
+    {
+      "caseId": "J18-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "J18"
+      ],
+      "evidence": [
+        "M4 库级/模拟器已覆盖闭包/Provider/双键诊断与豁免登记；上游完整规格底稿缺失导致逐条定义未发布"
+      ],
+      "waiverReason": "上游完整规格底稿缺失导致逐条定义未发布；按 M0 决议以增补条文+本地基线推进，不编造缺失定义，补录底稿后复验"
+    },
+    {
+      "caseId": "J19-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "J19"
+      ],
+      "evidence": [
+        "M4 库级/模拟器已覆盖闭包/Provider/双键诊断与豁免登记；上游完整规格底稿缺失导致逐条定义未发布"
+      ],
+      "waiverReason": "上游完整规格底稿缺失导致逐条定义未发布；按 M0 决议以增补条文+本地基线推进，不编造缺失定义，补录底稿后复验"
+    },
+    {
+      "caseId": "J20-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "J20"
+      ],
+      "evidence": [
+        "M4 库级/模拟器已覆盖闭包/Provider/双键诊断与豁免登记；上游完整规格底稿缺失导致逐条定义未发布"
+      ],
+      "waiverReason": "上游完整规格底稿缺失导致逐条定义未发布；按 M0 决议以增补条文+本地基线推进，不编造缺失定义，补录底稿后复验"
+    },
+    {
+      "caseId": "X1-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X1"
+      ],
+      "evidence": [
+        "official-host.test.js、m1-full-chain.test.js、events-host-boundary.test.js 覆盖 POST /api/ 唯一入口/GET 426/四象限桥接与 events.host 归属；完整上游方法抓包与真机归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "official-host/api+bff"
+      }
+    },
+    {
+      "caseId": "X2-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X2"
+      ],
+      "evidence": [
+        "interactions.test.js/approval-state.test.js/diagnostics.test.js 覆盖 stub answerer 默认与 not-pending 只读拒答；Flutter conversation_pending_test.dart 新增 stub 只读卡片测试，Android answererState 默认 stub；真机验收归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "answerer-stub",
+        "privilege": "answerer"
+      }
+    },
+    {
+      "caseId": "X3-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X3"
+      ],
+      "evidence": [
+        "official-cookie.test.js/official-host.test.js/interactions.test.js/approval-state.test.js 覆盖 interactions 仅 answer/none、none 拒绝 waterfall、answering owner 同 Peer 回复与非 owner 广播；真机多角色验收归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "interactions-none",
+        "privilege": "answerer"
+      }
+    },
+    {
+      "caseId": "X4-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X4"
+      ],
+      "evidence": [
+        "official.test.js（details 必填）、official-cookie.test.js、release-manifest.test.js（Cookie 30 天 manifest 行）、security-field-scan.test.js（单 tap 脱敏/全字段 0 泄漏）通过；UI/日志/诊断/CLI 0 回显与真机扫描归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "details+version-manifest"
+      }
+    },
+    {
+      "caseId": "X5-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X5"
+      ],
+      "evidence": [
+        "宿主 classifyStreamFailure 输出 retryable:false 并终止单路/多路流、物理错误 retryable:true（sessions-resume.test.js）；Android isNonRetryableStreamError 终止自动重连与 12 次重连上限（M3ResilienceTest）；m3-stability.test.js 断线重连/回填去重"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "X6-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "X6"
+      ],
+      "evidence": [
+        "official.test.js（不设时限例外）、route-activation-gate.test.js、handler-write-replay.test.js、official-host.test.js 覆盖 admitted unary/command.execute 超时与 requestId 重放；客户端取消语义不产生 L4 pending"
+      ],
+      "waiverReason": "续期由 BFF 显式驱动的远端路由未冻结（与 F19 同源），未猜测实现；command.execute 取消/不设时限与在途重放已测，明确豁免至接口冻结/M6 复验"
+    },
+    {
+      "caseId": "X7-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "X7"
+      ],
+      "evidence": [
+        "android-provider.test.js 10 例：createAndroidProviderPlugin 真实 Cordis Context 挂载 ctx.fs/ctx.subprocess、ctx.sandbox 保持 absent、policy 随调用传递、工具参数/结果/元数据无二次 DTO、真实 child_process.spawn 与闭集观察事件"
+      ],
+      "waiverReason": "本地精简 36 文件闭包不包含上游 Bash/PTY/LSP/tool-fs 四消费者；已完成真实 Cordis ctx.fs/ctx.subprocess 挂载、七契约/参数结果透传/真实 spawn 执行世界测试，四消费者零改动集成豁免至完整上游闭包引入时复验"
+    },
+    {
+      "caseId": "X8-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X8"
+      ],
+      "evidence": [
+        "android-provider.test.js 验证受限模式缺 Provider 抛 SANDBOX_UNAVAILABLE、danger-full-access 直出、runnerFailureRules 先于 denialSignatures 且不取并集；真实 Cordis Context 挂载/卸载与 Provider 移除 fail-closed 测试通过"
+      ],
+      "dimensions": {
+        "edition": "local"
+      }
+    },
+    {
+      "caseId": "X9-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "X9"
+      ],
+      "evidence": [
+        "workspace-transfer.test.js + android-provider.test.js：tk1 AES-256-GCM 篡改/越根/符号链接逃逸/跨 workspace 拒绝、processPath/fileUrl/safUri/contains、fs-observation-policy 默认 disabled 与闭集事件"
+      ],
+      "waiverReason": "真实 Android SAF/ContentProvider 根与设备级 Provider 集成未执行；共享 tk1 不透明 targetKey、篡改/越根/跨 workspace 拒绝、processPath/processPathFromHostPath/fileUrl/safUri/contains 与观察策略默认 disabled/闭集事件均通过库级测试，设备 SAF 豁免至 M6/后续"
+    },
+    {
+      "caseId": "X10-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "X10"
+      ],
+      "evidence": [
+        "LocalHostServiceTest（Android 15 x86_64 模拟器）真实启动 :bg Node 24.22.1、令牌单跳、host.describe、/api/mobile/v1/capabilities、status 无 token/cookie；LocalEngineSupportTest 验证伴生件验签/篡改/闭包不一致/rootfs 哈希不匹配/路径穿越硬失败；local-engine-closure.test.js 校验内置闭包与签名"
+      ],
+      "waiverReason": "真实冷启动/引擎启动/能力端点已在 Android 15 x86_64 模拟器通过，伴生件缺失/篡改/闭包不匹配/rootfs 哈希不匹配由 Kotlin 单测硬失败覆盖；设备级缺失伴生件注入与双下行 WS 真机验证豁免至 M6"
+    },
+    {
+      "caseId": "X11-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "X11"
+      ],
+      "evidence": [
+        "android-provider.test.js 验证 provider=poc、enforcement=partial、sandboxed=false、sandboxProviderState=poc、permissionTier=admin、审计事件、到期迁移项与过期 fail-closed"
+      ],
+      "waiverReason": "POC 未进入默认路径且未在设备启用/未做 UI 权限档；createPocProviderDescriptor 的 enforcement=partial/sandboxed=false/admin/审计/到期迁移项与过期 fail-closed 已通过库级测试，按“仅临时”豁免登记"
+    },
+    {
+      "caseId": "X12-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X12"
+      ],
+      "evidence": [
+        "local-host.test.js/local-engine.test.js 验证本地 edition 默认/切换、capabilities.lines 仅回环+可选外出上限 16、linesRevision、切换后快照不匹配与 resetPending；LocalEngineSupportTest 校验本地 capabilities 回环 line；LocalLifecycleTest 校验 buildLocalEditionLines"
+      ],
+      "dimensions": {
+        "edition": "local"
+      }
+    },
+    {
+      "caseId": "X13-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "X13"
+      ],
+      "evidence": [
+        "local-engine.test.js/LocalEngineSupportTest/LocalHostServiceTest 验证 stdout 单行令牌单跳 Cookie、二次 401、非法 Host 403、status/capabilities 无 token/cookie；security-field-scan.test.js 覆盖二维码/诊断日志/摘要/authenticatedUrl 零泄漏；provider-runtime.test.js 断言 lines 无 ts.net/authenticatedUrl/funnel"
+      ],
+      "waiverReason": "令牌单跳/Cookie authority/状态脱敏/字段扫描已测（含 authenticatedUrl 脱敏与 lines 排除）；真实设备抓包与全量二维码/静态资源/APK/诊断包设备扫描未执行，豁免至 M6 真机安全扫描"
+    },
+    {
+      "caseId": "X14-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X14"
+      ],
+      "evidence": [
+        "local-engine.test.js 与 LocalEditionTest 对 DSH_HOME/DSH_CORDIS_CONFIG/DSH_SESSION_ROOT 逐键缺失验证 local-config-missing 与不输出令牌；模拟器 LocalHostServiceTest 缺配置失败；LocalEdition 拒绝相对路径/~/.dsh 回退；LocalEngineClosure/closure 30 天 cookie 约束测试通过"
+      ],
+      "dimensions": {
+        "edition": "local"
+      }
+    },
+    {
+      "caseId": "X15-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "X15"
+      ],
+      "evidence": [
+        "local-host.test.js/local-lifecycle.test.js 验证 (local,instanceId) 仲裁、深链 edition+instance 快照匹配、active 快照切换 resetPending 与双键隔离；LocalEditionTest 验 deepLinkEditionMismatch 矩阵；startup_test.dart 验深链透传 edition/instance；flutter_ui 测试通过"
+      ],
+      "waiverReason": "双键仲裁/快照隔离/深链 edition+instance 不匹配回落会话列表已测；双 edition 同时存活的实时线路、pending/Dock 高度与 L2 重握手 UI 未接入，登记明确豁免至 M6/后续"
+    },
+    {
+      "caseId": "X16-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X16"
+      ],
+      "evidence": [
+        "模拟器 LocalHostServiceTest：SIGKILL 模拟 LMK 后前台返回重启新 pid、同 instanceId/port，只重建持久事件且 jobs=[]/jobsResurrected=false；adb install -r 保留 instance-id 与会话 JSONL、pm clear 清空、卸载重装无残留；LocalLifecycleTest 校验导出校验/脱敏，Flutter 导出/诊断保存桥测试通过（真实 Linux/SAF 选择器端到端豁免登记）"
+      ],
+      "dimensions": {
+        "edition": "local"
+      }
+    },
+    {
+      "caseId": "X17-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X17"
+      ],
+      "evidence": [
+        "local-host.test.js 验证闭包/资产变更必须新 releaseId；LocalEditionTest/LocalEngineSupportTest 验证闭包哈希/伴生件验签/rootfs 哈希不匹配与路径穿越硬失败；local-engine-closure.test.js 校验 36 文件 rootfs/closure.json/companion.json RSA SHA-256 与篡改拒绝；完整手机端插件集热更归 X24 豁免"
+      ],
+      "dimensions": {
+        "edition": "local"
+      }
+    },
+    {
+      "caseId": "X18-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X18"
+      ],
+      "evidence": [
+        "diagnostics.test.js 13 键 surfaceStates/三档 privilegedStates/线路只读封闭枚举；features.test.js 28 项词表默认 23 + 动态 p2p + 拒绝未知；m5-discipline.test.js surfaceStates/privilegedStates 不进 features 无未知键；Android 全量单测含 ConnectionLineTest/ConnectionSummaryTest，Flutter 261 测含连接/抽屉回归；真机矩阵豁免至 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "surfaceStates",
+        "privilege": "privilegedStates"
+      }
+    },
+    {
+      "caseId": "X19-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X19"
+      ],
+      "evidence": [
+        "P0 宿主五项测试 commands.test.js/references.test.js/interactions.test.js/permission-presets.test.js/sessions-input.test.js/session-admin.test.js；Flutter/Android 新建会话与空白 composer 强制选择工作区、无工作区引导不创建、移除默认目录入口（v4_test.dart/session_mode_test.dart/workspace_attachment_test.dart/BridgeStateTest/sessions-input.test.js workspaceId 用例）；m5-discipline.test.js 三档白名单；真实主机端到端豁免至 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "P0",
+        "privilege": "tiers"
+      }
+    },
+    {
+      "caseId": "X20-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X20"
+      ],
+      "evidence": [
+        "m5-discipline.test.js 13 键封闭投影/空 ctx 全 absent/不进 features；diagnostics.test.js deriveSurfaceStates 按服务保守派生；surface-states.js 未组合服务 absent；Flutter 入口降级 m5_surface_gating_test.dart；其余官方 ui-* 统一 absent 不新增键/入口/能力位；真实上游 Host 取遍抓包豁免至 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "surfaceStates"
+      }
+    },
+    {
+      "caseId": "X21-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X21"
+      ],
+      "evidence": [
+        "Android 单一 SSE 多路复用消费；loadOlder 50 与 loadThrough(seq) 200（after=seq、mergeItems 身份合并/seq 去重、resyncRequired 回退全量）；sessions-resume.test.js 分页/重复 seq 去重、M5HistoryTest、bridge_test.dart；Flutter 按 surfaceStates 隐藏未挂载面板入口（m5_surface_gating_test.dart）；无新订阅/第二套 DTO/下行 socket；真实上游 Host 抓包豁免至 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "panel": "read-only"
+      }
+    },
+    {
+      "caseId": "X22-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X22"
+      ],
+      "evidence": [
+        "settings_screen_test.dart/permission_preset_test.dart 覆盖设置工作区/权限/模型子页与本地玻璃强度；权限切换走会话级 /permission 不写 settings.*；模型走会话级模型端点；PRIVILEGED_ENDPOINTS 将 llm.discoverModels 固定只读档并由 m5-discipline.test.js 校验；settings.set 经 settings/mutate 白名单与确认；真实上游模型探测/真机子页交互豁免至 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "settings"
+      }
+    },
+    {
+      "caseId": "X23-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X23"
+      ],
+      "evidence": [
+        "AlertsInstrumentedTest 在 zcode_test Android 15 模拟器经真实 NotificationManager 验证双通道投递、去重、前台取消、pending 抑制；AlertsTest 单测；startup_test.dart 权限一次请求/拒绝不改 phase；push-health 测试；真机归 M5/M6"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "X24-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "X24"
+      ],
+      "evidence": [
+        "local-host.test.js/LocalEngineSupportTest/local-engine-closure.test.js：releaseId 门、rootfs 36 文件哈希、伴生件签名与篡改/缺失硬失败；release-train.test.js engineAssets 三方比对"
+      ],
+      "waiverReason": "当前本地精简 Host 闭包不存在手机端可热更插件集；宿主侧 releaseId/闭包/rootfs/伴生件绑定已测，完整手机端插件集热更与 ①′ 比对豁免至后续插件生态/发布列车引入时复验"
+    },
+    {
+      "caseId": "X25-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X25"
+      ],
+      "evidence": [
+        "privileged-bff.test.js 固定端点唯一映射/无自建同义 method/只读客户端与余额端点；m5-discipline.test.js 映射唯一且 tier 与白名单一致；trust-fence.test.js/route-trust-fence.test.js/official-cookie.test.js 覆盖 trustedHosts 精确匹配/不采信转发头/Origin/cookie Path/0.0.0.0 拒绝；交互与 credentials.set 真实宿主 wire 未冻结保持 absent，真实上游逐方法抓包豁免至 M6/后续"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "privilege": "tiers"
+      }
+    },
+    {
+      "caseId": "X26-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X26"
+      ],
+      "evidence": [
+        "privileged-bff.test.js/privileged.test.js/m5-discipline.test.js 覆盖 viewer 写拒、admin 缺 6 步/确认/requestId/审计拒绝、SCOPE_DENIED 为 locked、requestId 重放一次、激活窗口 503 复用同 id 与 phase!=connected 不触发；真实宿主写链路豁免至 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "privilege": "tiers"
+      }
+    },
+    {
+      "caseId": "X27-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "X27"
+      ],
+      "evidence": [
+        "security-field-scan.test.js/log-policy.test.js/diagnostics.test.js/privileged-bff.test.js 覆盖字段/日志/诊断包/审计原文/authenticatedUrl 零命中、截图脱敏与 settings.set 白名单校验；credentials.set 真实宿主 wire 未冻结，BFF 仅映射端点、处理器 absent 不猜测"
+      ],
+      "waiverReason": "凭据写入真实宿主 credentials.set wire 未冻结，未猜测实现；零泄漏扫描/Keystore 设备凭据封装已有证据，特权凭据写全链路豁免至 M6/后续"
+    },
+    {
+      "caseId": "X28-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X28"
+      ],
+      "evidence": [
+        "BFF GET /privileged/balance 返回 {ok,supported,snapshot}，未配置 supported:false；llm.balance 不复活且不在固定端点/三档白名单（privileged-bff.test.js/m5-discipline.test.js）；Android DshApi.privilegedBalance/Repository/Bridge 与 Flutter 只读页显式读取并显示 supported:false 弱化占位（ProviderCatalogTest/BridgeStateTest/m5_surface_gating_test.dart）；真实上游模型探测抓包与 Key 边界实机扫描豁免至 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "privilege": "balance"
+      }
+    },
+    {
+      "caseId": "X29-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X29"
+      ],
+      "evidence": [
+        "m5-discipline.test.js/diagnostics.test.js 校验三档×方法键只读、缺宿主支持全部 absent、locked 按 scope、不进 features/CONTRACT；privileged-bff.test.js capabilities 派生与客户端只读页展示；真实上游 Host 取遍豁免至 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "privilege": "privilegedStates"
+      }
+    },
+    {
+      "caseId": "X30-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X30"
+      ],
+      "evidence": [
+        "privileged-bff.test.js/privileged.test.js/m5-discipline.test.js 注入缺失 6 步/scope/确认/审计/requestId 均拦截且 SCOPE_DENIED 不带 details；激活窗口/重放复用同 requestId；整列回滚端到端演练归 M6 并登记豁免，不记为已通过"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "privilege": "auth-gate"
+      }
+    },
+    {
+      "caseId": "X31-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X31"
+      ],
+      "evidence": [
+        "providers.test.js 五态/六通道/linesRevision/配额与 accessLayer/HTTPS/凭据零外泄；provider-runtime.test.js 发现采用/解绑不回灌/Funnel 不发布；ExternalChannelTest 验证 APK 六值通道与只读元数据；真实账号扫描归 M6"
+      ],
+      "dimensions": {
+        "channel": "zeronews",
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "X32-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X32"
+      ],
+      "evidence": [
+        "ingress.test.js 外部通道经 ingress Host 改写进入真实 v1 信任栅栏（仅白名单路径、转发头不放宽、直连外部 Host 403、100.x 不默认可信）；official-cookie basePath/Secure/Path 绑定；真实公网外部通道端到端归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "channel": "ingress+external"
+      }
+    },
+    {
+      "caseId": "X33-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X33"
+      ],
+      "evidence": [
+        "providers.test.js 配额耗尽/区域拒绝/冲突分层；lines.test.js locked+reason；pairing-contract/security-field-scan rotates 不进码；ExternalChannelTest locked 只读行与 summary 不变；Flutter locked 解释行不改 phase；真实线路创建 skipped 归 M6"
+      ],
+      "dimensions": {
+        "channel": "zeronews",
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "X34-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X34"
+      ],
+      "evidence": [
+        "providers.test.js iepose-mesh 仅 100.x/未装不发布；transport-safety/route-trust-fence/ingress 100.x 不放宽；ExternalChannelTest 拒绝非 100.x 与非 http mesh 且不改连接派生；Flutter 未装客户端入口说明；真机归 M6"
+      ],
+      "dimensions": {
+        "channel": "iepose-mesh",
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "X35-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X35"
+      ],
+      "evidence": [
+        "ConnectionSummary/ConnectionLine 派生测试、MultiplexStreamTest/sessions-resume 单 SSE 去重、provider-runtime 推送健康无定时器探测、ExternalChannelTest 外部行不加派生；真实通道切换注入归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote"
+      }
+    },
+    {
+      "caseId": "X36-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "waived",
+      "assertionIds": [
+        "X36"
+      ],
+      "evidence": [
+        "release-manifest.test.js/release-train.test.js 校验客户端与隧道不进 runtimeClosureHash、配置变更与契约变更区分、engineAssets 三方比对；local-lifecycle.test.js/local-host.test.js 验证本地双键/可选外出线路/linesRevision"
+      ],
+      "waiverReason": "正式发布列车实体与本地 edition 真机外出线路交叉未执行；manifest/闭包不变量、engineAssets 三方比对、本地双键/回环+可选外出/linesRevision 已由库级测试覆盖，豁免至 M6 发布列车与真机矩阵"
+    },
+    {
+      "caseId": "X37-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X37"
+      ],
+      "evidence": [
+        "providers.test.js/provider-runtime.test.js 覆盖四 provider 五通道发布/五态/绑定降级恢复解绑/linesRevision +1/凭据零外泄/发现采用/幂等/解绑不回灌；真实账号经面板登录绑定解绑端到端归 M6，iepose 线路创建按用户决定 skipped"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "channel": "providers"
+      }
+    },
+    {
+      "caseId": "X38-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X38"
+      ],
+      "evidence": [
+        "providers.test.js 覆盖 localOnly 非本机 403、匿名/缺 Cookie 401、viewer/缺 admin 403、缺二次确认 400、缺 requestId 400、缺审计 403、签名 Cookie 管理员写、审计仅 provider/action/operation；official-cookie.test.js 覆盖签名 Cookie 验签与篡改/错 authority/过期负例"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "panel": "provider-panel",
+        "privilege": "admin-write"
+      }
+    },
+    {
+      "caseId": "X39-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X39"
+      ],
+      "evidence": [
+        "providers.test.js 验证 ACTIVATING 503 后同 requestId 重试成功且不重复递增 revision；provider-runtime.test.js 面板 unbind/降级不被发现覆盖；enabled true→false 完整卸载链与 runtimeClosureHash 交叉回归按范围限定归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "panel": "provider-panel",
+        "privilege": "admin-write"
+      }
+    },
+    {
+      "caseId": "X40-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X40"
+      ],
+      "evidence": [
+        "providers.test.js 五态/linesRevision、provider-runtime.test.js mountMobileV1 仅线路区刷新、diagnostics.test.js/lines.test.js 状态派生与能力位不随 provider 状态变化；配置变更无需新 releaseId 的发布列车交叉按范围限定归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "channel": "providers",
+        "panel": "provider-panel"
+      }
+    },
+    {
+      "caseId": "X41-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X41"
+      ],
+      "evidence": [
+        "security-field-scan.test.js 二维码/诊断日志/摘要/authenticatedUrl §9.3 全字段 0 泄漏；providers.test.js 凭据字段/URL userinfo 不进状态/线路/审计/错误文本；panel.test.js 并发页面无 token；APK/真机截图与复制文本扫描归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "redaction-scan"
+      }
+    },
+    {
+      "caseId": "X42-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X42"
+      ],
+      "evidence": [
+        "providers.test.js 五类错误分层且不进入客户端错误表、lines.test.js locked/absent+reason；客户端解释行投影与真机联动按范围限定归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "channel": "error-layering"
+      }
+    },
+    {
+      "caseId": "X43-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X43"
+      ],
+      "evidence": [
+        "g2-flow.test.js 真实文件自举部署→ready、本机稳定 loopback 线路、dshpair:// QR 解码/密封 claim 单次消费、/connect API Cookie→/api/ host.describe ready、续期成功、无外部账号/客户端；security-field-scan.test.js QR 零凭据；模拟器 LocalHostServiceTest 真实 Node 24 引擎 /connect 通过；首次安装真机 UI 演练归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "bootstrap": "g2-flow"
+      }
+    },
+    {
+      "caseId": "X44-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X44"
+      ],
+      "evidence": [
+        "bootstrap-assets.test.js 七字段/平台/摘要校验不执行；bootstrap-runtime-cli.test.js 0700/0600/0500 部署与状态 0600；g2-flow.test.js 篡改摘要失败、修复 retry；local-engine-closure.test.js 相对导入闭包守卫；共装身份先于自举/真机覆盖归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "bootstrap": "assets"
+      }
+    },
+    {
+      "caseId": "X45-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X45"
+      ],
+      "evidence": [
+        "pairing-contract.test.js 双键/120s 单调钟/首扫/重新生成/撤销/不受信任分类；security-field-scan.test.js 全字段 QR 白名单/零凭据/rotates:true 排除；g2-flow.test.js QR 解码+单次 claim；短标识 edition、截图/复制文本真机链路归 M4/M5/M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "bootstrap": "pairing"
+      }
+    },
+    {
+      "caseId": "X46-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X46"
+      ],
+      "evidence": [
+        "bootstrap-runtime-cli.test.js ready 幂等/503/端口冲突 retry/快照恢复；identity 持久化一次与 providers.test.js 同 requestId 503 重试；local-lifecycle.test.js 会话归档保留；真机覆盖安装/卸载重装与资产变更列车交叉归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "bootstrap": "bootstrap-runtime"
+      }
+    },
+    {
+      "caseId": "X47-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X47"
+      ],
+      "evidence": [
+        "g2-flow.test.js 篡改资产 CHECKSUM_MISMATCH 可操作文案+retry；bootstrap-runtime-cli.test.js 五分类失败/无 supervisor SUPERVISOR_FAILED/先校验后启动；provider-runtime.test.js 无定时器低频探测、登录失败不阻断扫码路径；真实账号 provider 登录失败注入归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "bootstrap": "recovery"
+      }
+    },
+    {
+      "caseId": "X48-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X48"
+      ],
+      "evidence": [
+        "bootstrap.test.js 四态/幂等/关闭分类、bootstrap-runtime-cli.test.js 状态 0600 持久化不新增能力位；provider-runtime.test.js 仅线路区刷新；local-edition.test.js/local-host.test.js 双键；发布列车交叉与真机归 M4/M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "bootstrap": "state"
+      }
+    },
+    {
+      "caseId": "X49-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X49"
+      ],
+      "evidence": [
+        "bootstrap.test.js 并发重入共享单次尝试/已安装跳过/失败重试、bootstrap-runtime-cli.test.js ready 幂等/快照篡改失败关闭、g2-flow.test.js ready 持久化；identity 只生成一次测试；完整八类重入/卸载/真实升级归 M4/M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "bootstrap": "reentry"
+      }
+    },
+    {
+      "caseId": "X50-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X50"
+      ],
+      "evidence": [
+        "bootstrap-assets.test.js 七字段/重复/摘要/平台错配拒绝且不执行；bootstrap-runtime-cli.test.js 目录权限与不执行未校验二进制；release-manifest.test.js/release-train.test.js peer 范围/倾斜窗口/废弃字段/回滚不新 releaseId；三平台真实安装约束归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "bootstrap": "assets-pinning"
+      }
+    },
+    {
+      "caseId": "X51-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X51"
+      ],
+      "evidence": [
+        "pairing-store-hardening.test.js/pairing.js 面板与 CLI 复用当前有效票据同源、cli.test.js pair-new 输出 URI、panel.test.js 页面二维码无秘密、security-field-scan.test.js QR 零凭据/rotates:true 排除；蜂窝提示与复制文本真机归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "panel": "pairing-panel",
+        "bootstrap": "pairing"
+      }
+    },
+    {
+      "caseId": "X52-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X52"
+      ],
+      "evidence": [
+        "store.js/device-crypto.js 双键分区、AES-256-GCM 加密 deviceKey/引用、0600/0700、上限 16、损坏/缺钥/互换 fail-closed 不覆盖、重命名不改密钥；pairing-store-hardening.test.js/routes.js 撤销清票；模拟器 CredentialStoreTest 多宿主切换/删除不合并；首屏真机与跨宿主 pending 真机归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "device-store",
+        "bootstrap": "pairing"
+      }
+    },
+    {
+      "caseId": "X53-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X53"
+      ],
+      "evidence": [
+        "pairing-store-hardening.test.js 墙钟回拨、log-policy.test.js UTC+8/轮转/7 天、security-field-scan.test.js 全字段 0 泄漏；diagnostics.test.js buildDiagnosticPackage 64 KiB 限额/封闭字段/无审计原文；真机导出扫描归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "diagnostics"
+      }
+    },
+    {
+      "caseId": "X54-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X54"
+      ],
+      "evidence": [
+        "bootstrap-runtime-cli.test.js PORT_CONFLICT 硬失败+解除后 retry；local-host.test.js/local-engine.test.js 分 authority/cookie Path 与显式环境失败关闭；local-edition.test.js/provider-runtime.test.js 双键隔离/linesRevision；端口变更重发码与旧码作废真机归 M4/M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "bootstrap": "port-conflict"
+      }
+    },
+    {
+      "caseId": "X55-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X55"
+      ],
+      "evidence": [
+        "panel.test.js/cli-runner.js 同源一次性配对输出与只读诊断；Android 引导/权限一次性时序已落地；完整首次运行 UI/三类权限拒绝真机流程归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "panel": "pairing-panel",
+        "bootstrap": "first-run"
+      }
+    },
+    {
+      "caseId": "X56-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X56"
+      ],
+      "evidence": [
+        "bootstrap-runtime-cli.test.js 六命令/只读 viewer/写需 admin+6 步+确认+requestId+审计/重放/可执行子进程脱敏输出；cli.test.js pair CLI 同源票据；official.test.js 服务端 details 必填；503 只读可跑/写挂起与错误表隔离矩阵归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "bootstrap": "cli"
+      }
+    },
+    {
+      "caseId": "X57-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X57"
+      ],
+      "evidence": [
+        "bootstrap-runtime-cli.test.js snapshot/restore 整目录+0700/0600/0500 权限+篡改快照失败关闭；release-manifest.test.js/release-train.test.js 三方一致/回滚不新列车不新 CONTRACT；自动回滚触发器与真机升级归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "bootstrap": "snapshot-restore"
+      }
+    },
+    {
+      "caseId": "X58-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X58"
+      ],
+      "evidence": [
+        "pairing-contract.test.js 首扫单一 winner/重新生成作废旧票/撤销优先/失败分类；pairing-store-hardening.test.js 单调过期/撤销；g2-flow.test.js claim 单次消费二次 pairing-retired；providers.test.js 同 requestId 503 重试；并发扫码/撤销/503 真机并发压测归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "bootstrap": "pairing"
+      }
+    },
+    {
+      "caseId": "X59-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X59"
+      ],
+      "evidence": [
+        "log-policy.test.js、bootstrap-runtime-cli.test.js doctor/status 短标识/脱敏/审计条数、provider-runtime.test.js 无定时器探测；diagnostics.test.js 结构化诊断包限额/脱敏与 Flutter 诊断快照保存验证；真机完整诊断包导出归 M6"
+      ],
+      "dimensions": {
+        "edition": "remote",
+        "surface": "diagnostics"
+      }
+    },
+    {
+      "caseId": "X60-rel-0123456789abcdef-baseline",
+      "releaseId": "rel-0123456789abcdef",
+      "status": "pass",
+      "assertionIds": [
+        "X60"
+      ],
+      "evidence": [
+        "g2-flow.test.js 无外部账号/无 provider 登录完成自举扫码 /connect；release-train.test.js 资产变更需新 releaseId、配置变更不新列车；bootstrap-runtime-cli.test.js 只读状态不新增能力；local-edition.test.js/provider-runtime.test.js 本地 edition 双键与 linesRevision；完整列车/edition 真机交叉归 M4/M6"
+      ],
+      "dimensions": {
+        "surface": "g2-flow+local-edition",
+        "bootstrap": "release-train"
+      }
+    }
+  ]
+}

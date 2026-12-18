@@ -127,14 +127,17 @@ void main() {
     await tester.pump();
 
     expect(find.text('输入第一条消息，开始一段对话。'), findsOneWidget);
+    await tester.tap(find.text('请选择工作区'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Project'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'hello v4');
     await tester.tap(find.byTooltip('发送'));
     await tester.pump();
 
-    expect(
-      calls.where((call) => call.method == 'createSession').length,
-      1,
-    );
+    final create = calls.where((call) => call.method == 'createSession').toList();
+    expect(create.length, 1);
+    expect(create.single.arguments['workspaceId'], 'w1');
 
     await tester.pumpWidget(
       _phone(
@@ -150,6 +153,38 @@ void main() {
     final sends = calls.where((call) => call.method == 'send').toList();
     expect(sends.length, 1);
     expect(sends.single.arguments['text'], 'hello v4');
+  });
+
+  testWidgets('blank home without a workspace prompts for one and does not create', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return {'ok': true};
+    });
+    final map = _map();
+    map['workspaces'] = <Object>[];
+    await tester.pumpWidget(
+      _phone(
+        ConversationScreen(
+          bridge: DshBridge(),
+          state: DshAppState.fromMap(map),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField), 'need workspace');
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('请先选择已登记工作区'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('还没有已登记工作区'), findsOneWidget);
+    expect(calls.where((call) => call.method == 'createSession'), isEmpty);
   });
 
   testWidgets('blank home restores the draft when session creation fails', (
@@ -172,6 +207,10 @@ void main() {
     );
     await tester.pump();
 
+    await tester.tap(find.text('请选择工作区'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Project'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'keep me');
     await tester.tap(find.byTooltip('发送'));
     await tester.pump();

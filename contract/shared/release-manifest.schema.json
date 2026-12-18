@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dsh-mobile.invalid/contract/shared/release-manifest.schema.json",
+  "title": "Release manifest",
+  "type": "object",
+  "required": [
+    "schema",
+    "releaseId",
+    "appVersion",
+    "contract",
+    "minApp",
+    "features",
+    "peerRange",
+    "cookieMaxAgeDays",
+    "runtimeClosureHash",
+    "cliAssetsHash"
+  ],
+  "properties": {
+    "schema": { "const": 1 },
+    "releaseId": { "type": "string", "minLength": 1 },
+    "appVersion": { "type": "string", "minLength": 1 },
+    "contract": { "type": "integer", "minimum": 2 },
+    "minApp": { "type": "integer", "minimum": 0 },
+    "features": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "peerRange": { "type": "string", "minLength": 1 },
+    "exactPeers": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "cookieMaxAgeDays": { "type": "integer", "minimum": 1, "default": 30 },
+    "runtimeClosureHash": { "type": "string", "pattern": "^[0-9a-fA-F]{16,128}$" },
+    "cliAssetsHash": { "type": "string", "pattern": "^[0-9a-fA-F]{16,64}$" },
+    "pluginSetHash": { "type": "string", "minLength": 1 },
+    "edition": { "enum": ["remote", "local"] },
+    "components": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "engineAssets": {
+      "type": "object",
+      "required": ["engineAar", "rootfsBundle", "companions", "abis"],
+      "properties": {
+        "engineAar": { "type": "string", "minLength": 1 },
+        "rootfsBundle": { "type": "string", "minLength": 1 },
+        "companions": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "abis": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["arm64-v8a", "x86_64", "armeabi-v7a"] }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": true
+}

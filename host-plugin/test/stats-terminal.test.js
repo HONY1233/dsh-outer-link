@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -14,7 +14,7 @@ process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-mobile-gateway-stats-'))
 const { apply } = await import('../src/index.js')
 const { DeviceStore } = await import('../src/store.js')
 
-const BASE = '/api/mobile/v2'
+const BASE = '/api/mobile/v1'
 const INSTANCE = 'st1'
 
 function mockResponse() {
@@ -269,6 +269,20 @@ test('creates, writes to, reads and closes one session terminal', async () => {
   const close = signed(device, { method: 'DELETE', path: `${BASE}/sessions/s1/terminals/${terminalId}` })
   assert.equal((await dispatch(controllerDouble(cwd), close, { subprocess })).status, 200)
   assert.equal(fake.terminated, true)
+
+  const auditPath = join(process.env.DSH_HOME, 'storages', 'dsh-mobile-gateway', 'audit.jsonl')
+  const auditText = readFileSync(auditPath, 'utf8')
+  const auditRows = auditText.trim().split('\n').map((line) => JSON.parse(line))
+  for (const action of ['terminal-open', 'terminal-input', 'terminal-close']) {
+    const row = auditRows.findLast((item) => item.action === action)
+    assert.ok(row, `missing ${action} audit`)
+    assert.equal(row.targetId, `s1/${terminalId}`)
+    assert.equal(row.result, 'ok')
+    assert.equal('enabled' in row, false)
+  }
+  assert.equal(auditText.includes('echo hi'), false)
+  assert.equal(auditText.includes(device.token), false)
+  assert.equal(auditText.includes(device.deviceKey), false)
 })
 
 test('terminal creation rejects a session without a working directory', async () => {

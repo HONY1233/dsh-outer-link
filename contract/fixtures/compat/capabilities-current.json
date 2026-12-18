@@ -1,0 +1,53 @@
+{
+  "proto": 2,
+  "contract": "2026-12-12",
+  "minApp": 1,
+  "features": [
+    "sessions",
+    "prompt",
+    "cancel",
+    "approvals",
+    "questions",
+    "tools",
+    "stream",
+    "queue",
+    "attachments",
+    "workspaces",
+    "files",
+    "models",
+    "search",
+    "terminal",
+    "push",
+    "create",
+    "rename",
+    "stats",
+    "git",
+    "plugins",
+    "pluginContent",
+    "sessionLifecycle",
+    "agentPresets",
+    "pluginGroups",
+    "connectionSummary",
+    "sessionRepair",
+    "rehandshake",
+    "p2p"
+  ],
+  "limits": {
+    "messagePage": 50,
+    "attachmentBytes": 26214400,
+    "eventBatch": 200
+  },
+  "host": {
+    "instanceId": "a1b2c3d4",
+    "name": "DSH Host"
+  },
+  "lines": [
+    {
+      "url": "https://dsh.example.com",
+      "name": "Cloudflare",
+      "transport": "http",
+      "source": "host",
+      "stable": true
+    }
+  ]
+}

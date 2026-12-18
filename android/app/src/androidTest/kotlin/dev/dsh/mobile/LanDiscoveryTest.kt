@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Registers a v2-shaped service with Android's own NSD stack and verifies the
+ * Registers a v1-shaped service with Android's own NSD stack and verifies the
  * app's browser resolves it. This exercises TXT filtering and URL assembly
  * without needing a second machine on the LAN.
  */
@@ -28,10 +28,10 @@ class LanDiscoveryTest {
     }
 
     @Test
-    fun discoversV2Host() {
+    fun discoversV1Host() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
-        val serviceType = "_dsh-v2-test._tcp"
+        val serviceType = "_dsh-v1-test._tcp"
         val serviceName = "DSH Test ${System.currentTimeMillis()}"
         val registered = CountDownLatch(1)
         val registeredName = AtomicReference<String>()
@@ -52,10 +52,10 @@ class LanDiscoveryTest {
             this.serviceName = serviceName
             this.serviceType = serviceType
             port = 39090
-            setAttribute("proto", "2")
+            setAttribute("proto", "1")
             setAttribute("instance", "test1")
             setAttribute("name", "Test Host")
-            setAttribute("path", "/api/mobile/v2")
+            setAttribute("path", "/api/mobile/v1")
         }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
@@ -90,7 +90,7 @@ class LanDiscoveryTest {
                 assertEquals("test1", resolved.instanceId)
                 assertEquals("Test Host", resolved.name)
                 assertEquals(39090, resolved.port)
-                assertEquals("/api/mobile/v2", resolved.path)
+                assertEquals("/api/mobile/v1", resolved.path)
                 assertTrue(resolved.host.isNotBlank())
                 assertTrue(resolved.baseUrl.startsWith("http://"))
                 assertTrue(resolved.baseUrl.endsWith(":39090"))

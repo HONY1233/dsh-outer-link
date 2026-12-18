@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bridge.dart';
 import '../glass.dart';
+import '../local_export_dialog.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -94,6 +95,26 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
         ),
+      );
+    } catch (error) {
+      if (mounted) showBridgeError(context, error);
+    }
+  }
+
+  Future<void> _exportLocalSessions() async {
+    final root = await showLocalSessionExportDialog(context);
+    if (root == null || !mounted) return;
+    if (root.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('请输入显式的 DSH_SESSION_ROOT 绝对路径')),
+      );
+      return;
+    }
+    try {
+      final saved = await widget.bridge.exportLocalSessions(root);
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(saved == null ? '已取消导出' : '已导出本地会话到 $saved')),
       );
     } catch (error) {
       if (mounted) showBridgeError(context, error);
@@ -263,6 +284,13 @@ class _SettingsPageState extends State<SettingsPage> {
                     trailing: const Icon(Icons.chevron_right, size: 18),
                     onTap: () =>
                         _showLegal('第三方声明', 'THIRD_PARTY_NOTICES.md'),
+                  ),
+                  ListTile(
+                    dense: true,
+                    title: const Text('导出本地会话'),
+                    subtitle: const Text('显式路径 · 脱敏 · 不含凭据与 jobs'),
+                    trailing: const Icon(Icons.chevron_right, size: 18),
+                    onTap: _exportLocalSessions,
                   ),
                 ],
               ),

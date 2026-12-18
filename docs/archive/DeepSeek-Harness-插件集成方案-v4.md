@@ -1,20 +1,20 @@
 # DeepSeek Harness 插件集成方案 v4
 
-> **⚠️ 历史参考（2026-12-16 拍板）**：本方案描述的“薄 fork 上游 + `lib/mobile-v2/` + v1/v2 共存 + adopt 四门”路线**不再采用**。当前宿主形态为独立 `host-plugin/`（`dsh-mobile-gateway`），v2-only；现行架构以 [`DeepSeek-Harness-插件与APK总体规格书.md`](../../DeepSeek-Harness-插件与APK总体规格书.md) 为准。本文仅保留为上游事实核对与 fork 路线参考。
+> **⚠️ 历史参考 → 已重启采用（2026-12-16 改判）**：用户决定“转向上游，引入，立项”，废止原独立插件路线作为目标并立项 **P-04 上游架构迁移**。本方案的“薄 fork 上游 + `lib/mobile-v1/` + v1/v2 共存 + adopt 四门”路线**重新作为上游结构参考**；但具体基线版本（本文参考 0.5.177）与实现细节须在 P-04 M0 按《[`DeepSeek-Harness-规格增补条文.md`](../spec/DeepSeek-Harness-规格增补条文.md)》重新核对锁定，目标与阶段以 [`DeepSeek-Harness-上游架构迁移立项书.md`](../plan/DeepSeek-Harness-上游架构迁移立项书.md) 和总纲 v2.0 为准。
 >
-> 基线：WNLUO/dsh-mobile-plugin（npm `dsh-outer-link`）**0.5.177**，MIT。
+> 基线（仅旧参考）：WNLUO/dsh-mobile-plugin（npm `dsh-outer-link`）**0.5.177**，MIT。
 > 本文取代 `DeepSeek-Harness-插件开发文档.md` 里与 v4 冲突的结论（尤其是"P2P 留在 Go 网关"），
 > 被取代处见 §14。移动端 v4 传输设计见 `DeepSeek-Harness-移动端开发方案.md` v4.x。
 >
 > 一句话：**不另造外壳，把我们的 v2 网关作为上游插件的"一代实现"里的子模块
-> `lib/mobile-v2/` 装进去；v1 原样保留，v2 的路由、存储、二维码、SSE、mDNS 全部独立；
+> `lib/mobile-v1/` 装进去；v1 原样保留，v2 的路由、存储、二维码、SSE、mDNS 全部独立；
 > 长活传输通过上游通用的 `dshMobileTransportExtraLines` 登记表交给外壳托管。**
 
 ---
 
 ## 0. 结论摘要
 
-1. **形态**：fork 上游包做宿主侧底座（薄分支），v2 以 `lib/mobile-v2/` 子目录随代发布。
+1. **形态**：fork 上游包做宿主侧底座（薄分支），v2 以 `lib/mobile-v1/` 子目录随代发布。
    不改 `lib/shell/*`，只改 `lib/impl.js` 的装配点和 `lib/relay/lan-proxy.js` 的一个旁路。
 2. **v1 不动**：官方 App、旧配对二维码、旧 device store、旧 SSE、旧审批钩子全部保持；
    两套协议只在"会话投影"和"宿主服务"上有交集。
@@ -56,7 +56,7 @@
 | 选项 | 做法 | 优点 | 代价 | 结论 |
 |---|---|---|---|---|
 | A 独立共装 | 保留现在的 `dsh-mobile-gateway`，与 `dsh-outer-link` 并列安装 | 版本完全独立，现有 57 个测试不动 | v2 路由/SSE 在插件热更时直接断；常驻 ingress/CF 无外壳托管；两套 mDNS/二维码/端口需要人工避让；蓝绿不覆盖 v2 | 备选（回退通道） |
-| B 薄分支（推荐） | fork 上游 → 加 `lib/mobile-v2/` → `impl.js` 一行装配 | 路由蓝绿、常驻资源托管、v1 零改动、单包分发 | 需要跟上游版本同步；fork 的发布名要定 | **采用** |
+| B 薄分支（推荐） | fork 上游 → 加 `lib/mobile-v1/` → `impl.js` 一行装配 | 路由蓝绿、常驻资源托管、v1 零改动、单包分发 | 需要跟上游版本同步；fork 的发布名要定 | **采用** |
 | C 只依赖公开服务 | 独立插件，只 `adopt` 线路，路由自己挂 | 不改上游 | 只能拿到线路托管，拿不到路由蓝绿；v2 更新仍会断 SSE/RTC | 不采用 |
 
 选 B 的理由：我们真正要的"稳"有两件事——**换代不掐断手机连接**、**不重复实现外壳**。
@@ -66,7 +66,7 @@
 **薄分支纪律**（写进 fork 的 CONTRIBUTING）：
 
 - 只允许改：`lib/impl.js`（装配点）、`lib/relay/lan-proxy.js`（v2 旁路）、
-  `package.json`（名称/版本/engines）、新增 `lib/mobile-v2/**` 与 `test/mobile-v2/**`、
+  `package.json`（名称/版本/engines）、新增 `lib/mobile-v1/**` 与 `test/mobile-v1/**`、
   文档。**不改 `lib/shell/*`。**
 - 上游同步：`git remote add upstream`，按 tag rebase；冲突面就是上面三个文件。
 - 上游的 `test/assembly-layer.test.cjs`、`test/shell-boundary.test.cjs` 必须继续通过
@@ -89,10 +89,10 @@ dsh-mobile-plugin/                  # fork；发布名待定
     impl.js                         # 上游装配层；只加 v2 装配（约 6 行）
     relay/…                         # 上游 v1 线路实现
     relay/lan-proxy.js              # + v2 旁路（约 25 行）
-    mobile-v2/                      # ★ 我们的整棵子树（从 host-plugin/src 平移）
-      index.js                      #   mountMobileV2(ctx, options) 唯一入口
+    mobile-v1/                      # ★ 我们的整棵子树（从 host-plugin/src 平移）
+      index.js                      #   mountMobileV1(ctx, options) 唯一入口
       config.js                     #   DEFAULT_CONFIG + normalizeConfig（现有校验保留）
-      config-store.js               #   ~/.dsh/mobile-v2.json（0600，原子写）
+      config-store.js               #   ~/.dsh/mobile-v1.json（0600，原子写）
       routes.js                     #   health/capabilities/pair/claim/devices
       sessions.js project.js        #   会话投影、SSE、输入/取消
       interactions.js               #   审批/提问应答
@@ -106,18 +106,18 @@ dsh-mobile-plugin/                  # fork；发布名待定
       lines.js                      #   宿主线路计算（只读）
       panel.js                      #   localOnly 配对页 / 状态页
   test/
-    mobile-v2/                      # 现有 v2 单测整体平移
+    mobile-v1/                      # 现有 v2 单测整体平移
 ```
 
 边界规则：
 
-- `lib/mobile-v2/` 只依赖 Node 标准库 + `ws` + `werift` + 宿主服务
+- `lib/mobile-v1/` 只依赖 Node 标准库 + `ws` + `werift` + 宿主服务
   （`sessionController`、`webServer`、`dshMobileTransportExtraLines`），
   **不 require 上游 v1 的业务模块**（`relay/*`、`mobile/*`），避免两边一起坏。
-- 反向也不允许：上游 v1 不 require `mobile-v2`。
-- `impl.js` 里只有装配：读配置 → `mountMobileV2(ctx, { hostLines, instanceId })`。
+- 反向也不允许：上游 v1 不 require `mobile-v1`。
+- `impl.js` 里只有装配：读配置 → `mountMobileV1(ctx, { hostLines, instanceId })`。
 - 现有 `host-plugin` 包保留为"独立回退实现"和 v2 代码的唯一上游；fork 用
-  `git mv src lib/mobile-v2` 平移，测试一起搬，避免两份实现漂移。回退包与 fork 共用
+  `git mv src lib/mobile-v1` 平移，测试一起搬，避免两份实现漂移。回退包与 fork 共用
   契约版本号 `CONTRACT`，由 CI 比对。
 
 ---
@@ -128,21 +128,21 @@ dsh-mobile-plugin/                  # fork；发布名待定
 
 ```js
 // lib/impl.js（diff 约 6 行）
-const { mountMobileV2 } = require('./mobile-v2')
+const { mountMobileV1 } = require('./mobile-v1')
 
 // 在 v1 路由注册完之后
-mountMobileV2(ctx, {
+mountMobileV1(ctx, {
   // 宿主侧只提供"谁在跑"的事实，不把 v1 的线路模型塞给 v2
   instanceId: core.state?.instanceId ?? '',
   webPort: () => ctx.webServer.port,
 })
 ```
 
-`mountMobileV2` 内部：
+`mountMobileV1` 内部：
 
 ```js
-export function mountMobileV2(ctx, host) {
-  const config = loadConfig()                    // mobile-v2.json + 默认值 + 校验
+export function mountMobileV1(ctx, host) {
+  const config = loadConfig()                    // mobile-v1.json + 默认值 + 校验
   if (!config.enabled) return                    // 默认关闭：不装就不会凭空多监听
   const lines = mountV2Lines(ctx, config)        // §5，adopt 进外壳
   registerV2Routes(ctx, config, lines)           // §4.2
@@ -157,12 +157,12 @@ export function mountMobileV2(ctx, host) {
 
 | 路径 | kind | auth | 说明 |
 |---|---|---|---|
-| `/api/mobile/v2/health` | exact | anonymous | 探活，回 contract/bffVersion |
-| `/api/mobile/v2/capabilities` | exact | anonymous | 含 `lines`（宿主只读线路） |
-| `/api/mobile/v2/pair/claim` | exact | anonymous | 密封配对请求，票据一次性 |
-| `/api/mobile/v2/devices` | prefix | anonymous | handler 内验签 + 作用域 |
-| `/api/mobile/v2/sessions` | prefix | anonymous | 列表/历史/发送/停止 |
-| `/api/mobile/v2/approvals`、`/questions` | prefix | anonymous | 应答 |
+| `/api/mobile/v1/health` | exact | anonymous | 探活，回 contract/bffVersion |
+| `/api/mobile/v1/capabilities` | exact | anonymous | 含 `lines`（宿主只读线路） |
+| `/api/mobile/v1/pair/claim` | exact | anonymous | 密封配对请求，票据一次性 |
+| `/api/mobile/v1/devices` | prefix | anonymous | handler 内验签 + 作用域 |
+| `/api/mobile/v1/sessions` | prefix | anonymous | 列表/历史/发送/停止 |
+| `/api/mobile/v1/approvals`、`/questions` | prefix | anonymous | 应答 |
 | `/rtc/ws` | upgrade | anonymous | handler 先验设备凭据 |
 
 要点：
@@ -176,13 +176,13 @@ export function mountMobileV2(ctx, host) {
 ### 4.3 会话与 SSE
 
 - 会话投影仍走 `ctx.get('sessionController')`，只读；不改 v1 的投影。
-- SSE 路径 `/api/mobile/v2/sessions/stream`，帧格式、心跳、序号与 v4 契约一致；
+- SSE 路径 `/api/mobile/v1/sessions/stream`，帧格式、心跳、序号与 v4 契约一致；
   `Last-Event-ID`/`since` 重放由代内 `streamRegistry` 负责。**换代时这一条会续传一次**，
   与上游 v1 的已知限制同级（`docs/update-continuity.md` "SSE 事件流"）。
 - 审批/提问：v2 只应答 `approvals`/`questions` 前缀；待办列表以 controller 的当前
   待办为准，不维护第二份"已回答"缓存，避免 v1 回答后 v2 卡片不消失。重复应答按
   `requestId` 幂等，controller 已处理时回 `409 conflict`（v1 同样）。
-- 设备事件流 `/api/mobile/v2/events/stream` 与 v1 的 `/events/stream` 分开挂。
+- 设备事件流 `/api/mobile/v1/events/stream` 与 v1 的 `/events/stream` 分开挂。
 
 ---
 
@@ -192,7 +192,7 @@ export function mountMobileV2(ctx, host) {
 统一走 `ctx.get('dshMobileTransportExtraLines')`。
 
 ```js
-// lib/mobile-v2/lines.js
+// lib/mobile-v1/lines.js
 export function mountV2Lines(ctx, config, host) {
   const registry = ctx.get?.('dshMobileTransportExtraLines')
   if (!registry) {
@@ -202,7 +202,7 @@ export function mountV2Lines(ctx, config, host) {
   }
 
   const ingress = registry.adopt({
-    name: 'mobile-v2-ingress',
+    name: 'mobile-v1-ingress',
     fingerprint: hash({ host: config.ingress.host, port: config.ingress.port, base: config.basePath }),
     providers: {
       upstreamPort: () => host.webPort(),
@@ -212,7 +212,7 @@ export function mountV2Lines(ctx, config, host) {
   })
 
   const cloudflare = registry.adopt({
-    name: 'mobile-v2-cloudflare',
+    name: 'mobile-v1-cloudflare',
     // token/hostname 进指纹：换隧道必须重建；同配置沿用，quick URL 不轮换
     fingerprint: hash({ mode: config.cloudflare.mode, token: config.cloudflare.token,
                         hostname: config.cloudflare.hostname, ingress: ingressUrl(config) }),
@@ -221,7 +221,7 @@ export function mountV2Lines(ctx, config, host) {
   })
 
   const mdns = registry.adopt({
-    name: 'mobile-v2-mdns',
+    name: 'mobile-v1-mdns',
     fingerprint: hash({ type: config.discovery.serviceType, address: config.discovery.address,
                         port: config.discovery.port, ttl: config.discovery.ttl }),
     providers: { port: () => host.webPort() },
@@ -230,7 +230,7 @@ export function mountV2Lines(ctx, config, host) {
 
   // werift 主机实例：信令路由在代里，Peer/DataChannel 在门面里，换代不断已建连接
   const rtc = registry.adopt({
-    name: 'mobile-v2-rtc',
+    name: 'mobile-v1-rtc',
     fingerprint: hash({ iceServers: config.rtc.iceServers, relayOnly: config.rtc.relayOnly }),
     providers: { upstream: () => `http://127.0.0.1:${host.webPort()}` },
     mount: bag => createRtcDoor(bag),
@@ -314,7 +314,7 @@ if (v2.startsWith(v2BasePath) || v2 === '/rtc/ws') {
 - quick：`cloudflared tunnel --url http://127.0.0.1:51887`，正则只认
   `https://[a-z0-9][a-z0-9-]*\.trycloudflare\.com`；解析不到就退避重试（1s→30s）。
 - named：`cloudflared tunnel run --token <token>`，发布配置里的 hostname；
-  token 只存 `mobile-v2.json`（0600），不进 status、不进二维码、不进日志。
+  token 只存 `mobile-v1.json`（0600），不进 status、不进二维码、不进日志。
 - 默认关闭；两种模式都会把宿主暴露到公网，开启必须是一次显式配置动作。
 - `cloudflared` 不存在时只告警，不阻塞 v2 其他线路。
 
@@ -328,7 +328,7 @@ if (v2.startsWith(v2BasePath) || v2 === '/rtc/ws') {
 
 - werift 主机在插件进程内，`/rtc/ws` 只做信令；DataChannel 里跑 v2 的 HTTP/SSE 帧。
 - **不再需要 Go 网关**；旧文档 §4.5 的"P2P 留在 Go 网关"作废。
-- RTC 实例进 adopt（`mobile-v2-rtc`），换代沿用，已建 Peer 不断；信令连接断则由手机
+- RTC 实例进 adopt（`mobile-v1-rtc`），换代沿用，已建 Peer 不断；信令连接断则由手机
   按 5s 心跳/10s 重试重建。
 
 ---
@@ -337,12 +337,12 @@ if (v2.startsWith(v2BasePath) || v2 === '/rtc/ws') {
 
 - **两套票据、两套二维码、两套设备库**：
   - v1：`/api/mobile/v1/pair`，`_dsh-mobile._tcp`，v1 store；
-  - v2：`/api/mobile/v2/pair/claim`，`_dsh-v2._tcp`，`~/.dsh/storages/dsh-mobile-v2/`。
+  - v2：`/api/mobile/v1/pair/claim`，`_dsh-v2._tcp`，`~/.dsh/storages/dsh-mobile-v1/`。
 - v2 目录：`devices.json`（凭据哈希、作用域、过期）、`pairing.json`（一次性票据，
   120s）、`identity.json`（实例号，若配置未指定）。原子写（tmp + rename），0600。
-- 二维码载荷：`dshpair://` + base64url(JSON{ticket, urls, instanceId, proto:2})；
-  CLI `tools/pair-v2.mjs` 与 localOnly 面板页 `/__mobile_v2/pair` 共用同一个拼装函数。
-- 实例号：优先 `mobile-v2.json`，其次宿主 `core.state.instanceId`，最后随机 8 位；
+- 二维码载荷：`dshpair://` + base64url(JSON{ticket, urls, instanceId, proto:1})；
+  CLI `tools/pair-v1.mjs` 与 localOnly 面板页 `/__mobile_v1/pair` 共用同一个拼装函数。
+- 实例号：优先 `mobile-v1.json`，其次宿主 `core.state.instanceId`，最后随机 8 位；
   只读使用，不写回 v1。
 - 作用域：viewer/operator/admin 语义沿用 v2 契约；v2 不读取也不修改 v1 的作用域。
 - 解配：`DELETE /devices/{deviceId}` 撤销当前设备凭据（离线时本地解配仍完成，撤销为尽力而为并带短超时）；设备库按 `deviceId` 删行，不整表清空。
@@ -375,12 +375,12 @@ if (v2.startsWith(v2BasePath) || v2 === '/rtc/ws') {
 
 ## 10. 配置面
 
-存放：`~/.dsh/mobile-v2.json`（0600，原子写）。默认 `enabled:false`，安装后不凭空多监听。
+存放：`~/.dsh/mobile-v1.json`（0600，原子写）。默认 `enabled:false`，安装后不凭空多监听。
 
 ```json
 {
   "enabled": true,
-  "basePath": "/api/mobile/v2",
+  "basePath": "/api/mobile/v1",
   "instanceId": "",
   "features": ["sessions", "stream", "prompt", "cancel", "approvals", "questions", "tools"],
   "limits": { "messagePage": 50, "attachmentBytes": 26214400, "eventBatch": 200 },
@@ -395,11 +395,11 @@ if (v2.startsWith(v2BasePath) || v2 === '/rtc/ws') {
 ```
 
 - 校验沿用现在的 `normalizeConfig`（basePath 无尾斜杠、limits 正整数、named 必须有
-  token+hostname、`instanceId` 字符集等），错误信息带前缀 `dsh-mobile-v2:`。
+  token+hostname、`instanceId` 字符集等），错误信息带前缀 `dsh-mobile-v1:`。
 - 配置读取失败或校验不过：记一条 error，**v2 整体不启动**，v1 不受影响。
 - 面板（localOnly）显示：实例号、线路（含 CF 轮换标记）、配对二维码、设备数、
   ingress/CF/RTC 状态；不显示凭据与 token。
-- 环境变量只保留调试用（`DSH_MOBILE_V2_CONFIG` 指另一份配置文件），不作为常规配置面。
+- 环境变量只保留调试用（`DSH_MOBILE_V1_CONFIG` 指另一份配置文件），不作为常规配置面。
 
 ---
 
@@ -422,7 +422,7 @@ if (v2.startsWith(v2BasePath) || v2 === '/rtc/ws') {
 
 ### M1 骨架与配对（1–2 天）
 
-- fork 落地，`lib/mobile-v2/` 平移，`impl.js` 装配，`mobile-v2.json` 配置与校验。
+- fork 落地，`lib/mobile-v1/` 平移，`impl.js` 装配，`mobile-v1.json` 配置与校验。
 - v2 health/capabilities/pair/claim/devices 通过；LAN proxy 旁路生效。
 - 验收：v1 `npm test` 全绿；v2 单测平移后全绿；手机经 LAN 直连完成配对、
   列会话、收发一条消息；宿主重启后设备免配对。
@@ -462,8 +462,8 @@ if (v2.startsWith(v2BasePath) || v2 === '/rtc/ws') {
 cd dsh-mobile-plugin && npm test
 
 # v2 契约与网关（平移后仍在）
-node --test test/mobile-v2/*.test.js
-node tools/pair-v2.mjs new --instance dev4001 --url http://127.0.0.1:51887
+node --test test/mobile-v1/*.test.js
+node tools/pair-v1.mjs new --instance dev4001 --url http://127.0.0.1:51887
 
 # 跨端向量
 cd android && ./gradlew :core:net:testDebugUnitTest -PskipDependencyChecks=true
@@ -503,21 +503,21 @@ cd flutter_ui && flutter test
 
 | 旧文档 | 旧结论 | v4 结论 |
 |---|---|---|
-| §2.1 | v2 作为 `lib/mobile-v2/` 子模块 | 保留，目录与装配点按本文 §3/§4 |
+| §2.1 | v2 作为 `lib/mobile-v1/` 子模块 | 保留，目录与装配点按本文 §3/§4 |
 | §4.5 | P2P 保留在 Go 网关，不并入插件 | **作废**：werift 进插件，`/rtc/ws` + RTC door |
 | §4.4 | 两套 mDNS | 保留；v2 广播也进 adopt，换代不断 |
 | §4.2 | LAN proxy 旁路 `{snapshot:false}` | 保留；明确位置在 `authOutcome` 之前，HTTP 与 upgrade 都要 |
 | §2.5 | 不碰 v1 边界 | 保留；补充"不 require v1 业务模块" |
-| §8.1 | 测试命令 | 按本文 §12；v2 测试移到 `test/mobile-v2/` |
+| §8.1 | 测试命令 | 按本文 §12；v2 测试移到 `test/mobile-v1/` |
 | 全文 | 常驻资源在 `apply` 里建 | **作废**：一律走 `dshMobileTransportExtraLines.adopt` |
 
 ---
 
 ## 15. 一页纸
 
-- **装在哪**：fork 上游 0.5.177，v2 住 `lib/mobile-v2/`，`impl.js` 一行装配。
+- **装在哪**：fork 上游 0.5.177，v2 住 `lib/mobile-v1/`，`impl.js` 一行装配。
 - **怎么活**：路由走蓝绿分发表；ingress/CF/mDNS/RTC 走 adopt；SSE 断点重放。
 - **怎么连**：APK 直连 ingress / CF / tailnet / P2P；LAN proxy 在 v1 鉴权前旁路 v2。
-- **怎么配**：`~/.dsh/mobile-v2.json`，默认关闭；CF 默认关闭，token 不出宿主。
+- **怎么配**：`~/.dsh/mobile-v1.json`，默认关闭；CF 默认关闭，token 不出宿主。
 - **怎么稳**：v1 零改动、两套存储/二维码/mDNS、换代不断监听、回滚旧代立即可用。
 - **怎么验**：上游 `npm test` + v2 单测 + 跨端向量 + 真机六条链路 + 换代演练。

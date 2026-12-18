@@ -14,6 +14,17 @@ sealed interface SseEvent {
     val time: Long
 }
 
+/** One decrypted frame from the multiplexed SSE stream (`GET /api/mobile/v1/stream`). */
+data class MultiplexSseFrame(
+    /** Connection-wide `seq`; increments on durable session frames only. */
+    val connectionSeq: Long?,
+    /** Session that owns a live frame; null for connection-level baseline/heartbeat/error. */
+    val sessionId: String?,
+    /** Owning session's own watermark/cursor. */
+    val sessionSeq: Long?,
+    val event: SseEvent,
+)
+
 @Serializable
 @SerialName("baseline")
 data class BaselineEvent(
@@ -23,6 +34,14 @@ data class BaselineEvent(
 ) : SseEvent
 
 @Serializable
+data class MultiplexSessionBaseline(
+    val sessionId: String = "",
+    val lastSeq: Long = 0,
+    val running: Boolean = false,
+    val pendingInteractions: List<PendingInteraction> = emptyList(),
+)
+
+@Serializable
 data class BaselineData(
     val lastSeq: Long = 0,
     val running: Boolean = false,
@@ -30,8 +49,14 @@ data class BaselineData(
     val pendingInteractions: List<PendingInteraction> = emptyList(),
     /** Echo of the client's `?after=` / `Last-Event-ID`, when it resumed. */
     val resumeFrom: Long? = null,
+    /** ok|stale cursor health for a resumed stream. */
+    val cursorState: String? = null,
+    /** Cross-session pending approval count (questions excluded). */
+    val pendingApprovals: Int = 0,
     /** Optional stream generation; absent on older hosts. */
     val generation: String? = null,
+    /** Per-session watermarks on a multiplex stream baseline; empty for single-session streams. */
+    val sessions: List<MultiplexSessionBaseline> = emptyList(),
 )
 
 @Serializable
@@ -135,6 +160,7 @@ data class ToolResultData(
     val summary: String? = null,
     val output: String? = null,
     val meta: ToolMeta? = null,
+    val attachments: List<MessageAttachment> = emptyList(),
 )
 
 @Serializable
@@ -155,6 +181,38 @@ data class ApprovalResolvedEvent(
 
 @Serializable
 data class ApprovalResolvedData(val approvalId: String, val outcome: String)
+
+/** Approval expired or its session was archived; the card is no longer pending. */
+@Serializable
+@SerialName("approval/expired")
+data class ApprovalExpiredEvent(
+    override val seq: Long? = null,
+    override val time: Long = 0,
+    val data: ApprovalExpiredData,
+) : SseEvent
+
+@Serializable
+data class ApprovalExpiredData(
+    val approvalId: String? = null,
+    val rpcId: String? = null,
+    val sessionId: String? = null,
+)
+
+/** The resume cursor was stale while HTTP stayed 200; repair before trusting the gap. */
+@Serializable
+@SerialName("stale-cursor")
+data class StaleCursorEvent(
+    override val seq: Long? = null,
+    override val time: Long = 0,
+    val data: StaleCursorData = StaleCursorData(),
+) : SseEvent
+
+@Serializable
+data class StaleCursorData(
+    val code: String = "STALE_CURSOR",
+    val resumeFrom: Long? = null,
+    val lastSeq: Long? = null,
+)
 
 @Serializable
 @SerialName("question/requested")

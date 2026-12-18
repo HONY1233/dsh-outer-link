@@ -24,10 +24,15 @@ class PluginContentPanel extends StatefulWidget {
     required this.expandedJobId,
     required this.onToggleJob,
     required this.onOpenSubagent,
+    this.state,
   });
 
   final DshBridge bridge;
   final DshConversation conversation;
+
+  /// Current app state when hosted in the interactive drawer; null keeps the
+  /// panel read-only (plugin float and tests).
+  final DshAppState? state;
 
   /// Job whose output is open; the drawer polls it at 1s while set.
   final String? expandedJobId;
@@ -98,11 +103,14 @@ class _PluginContentPanelState extends State<PluginContentPanel> {
       );
     }
 
+    _addGoal(children, content.goal);
     _addPlan(children, content.plan);
     _addDeliverables(children, content.deliverables);
     _addSubagents(children, content.subagents);
     _addTasks(children, content.tasks);
     _addJobs(children, content.jobs);
+    _addWorkflows(children, content.workflows);
+    _addSkills(children, content.skills);
     _addOthers(children, content);
 
     if (children.isEmpty) {
@@ -167,6 +175,359 @@ class _PluginContentPanelState extends State<PluginContentPanel> {
       style: const TextStyle(color: DshColors.warning, fontSize: 11),
     ),
   );
+
+  void _addGoal(List<Widget> children, DshPluginGoal? goal) {
+    if (goal == null) return;
+    final state = widget.state;
+    final busy = state?.goalActionKey != null;
+    final admin = state?.isAdmin == true && !widget.conversation.readOnlySubagent;
+    children.add(
+      DshDrawerSectionLabel(
+        '目标',
+        trailing: Text(
+          _goalPhaseLabel(goal.phase),
+          style: const TextStyle(color: DshColors.primary, fontSize: 10),
+        ),
+      ),
+    );
+    if (state?.goalNotice != null || state?.goalActionError != null) {
+      final failed = state?.goalActionError != null;
+      children.add(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 2, 4, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _oneLine((failed ? state!.goalActionError : state!.goalNotice)!),
+                  style: TextStyle(
+                    color: failed ? DshColors.warning : DshColors.textMuted,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: () => widget.bridge.clearGoalNotice(),
+                tooltip: '关闭',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close, size: 14),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    children.add(
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+        child: DshGlass(
+          level: DshGlassLevel.g2,
+          radius: 12,
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText(
+                goal.objective.isEmpty ? '（无目标说明）' : goal.objective,
+                style: const TextStyle(fontSize: 12, height: 1.4),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                [
+                  '第 ${goal.roundsStarted}/${goal.maxGoalRounds} 轮',
+                  if (goal.blockedMessage.isNotEmpty)
+                    '受阻：${goal.blockedMessage}'
+                  else if (goal.blockedCode.isNotEmpty)
+                    '受阻：${goal.blockedCode}',
+                ].join(' · '),
+                style: const TextStyle(color: DshColors.textMuted, fontSize: 10),
+              ),
+              if (admin) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    if (goal.phase == 'active')
+                      _goalActionButton('暂停', 'pause', goal, busy),
+                    if (goal.phase != 'active')
+                      _goalActionButton('恢复', 'resume', goal, busy),
+                    if (goal.phase != 'complete')
+                      _goalActionButton('完成', 'complete', goal, busy),
+                    _goalActionButton('编辑', 'edit', goal, busy),
+                    _goalActionButton('清除', 'clear', goal, busy),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _goalActionButton(
+    String label,
+    String action,
+    DshPluginGoal goal,
+    bool busy,
+  ) => TextButton(
+    onPressed: busy
+        ? null
+        : () {
+            if (action == 'edit') {
+              _editGoal(goal);
+            } else {
+              widget.bridge.goalAction(
+                sessionId: widget.conversation.sessionId,
+                action: action,
+                refId: goal.id,
+                refRevision: goal.revision,
+              );
+            }
+          },
+    style: TextButton.styleFrom(
+      minimumSize: const Size(0, 28),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    child: Text(label, style: const TextStyle(fontSize: 11)),
+  );
+
+  Future<void> _editGoal(DshPluginGoal goal) async {
+    final objective = TextEditingController(text: goal.objective);
+    final rounds = TextEditingController(
+      text: goal.maxGoalRounds > 0 ? '${goal.maxGoalRounds}' : '',
+    );
+    final result = await showDshDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              '编辑目标',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: objective,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(labelText: '目标说明'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: rounds,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: '轮次上限（可选）'),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('取消'),
+                ),
+                TextButton(
+                  onPressed: () {
+                    final text = objective.text.trim();
+                    final parsedRounds = int.tryParse(rounds.text.trim());
+                    if (text.isEmpty && parsedRounds == null) return;
+                    Navigator.of(dialogContext).pop({
+                      if (text.isNotEmpty) 'objective': text,
+                      if (parsedRounds != null && parsedRounds > 0)
+                        'maxGoalRounds': parsedRounds,
+                    });
+                  },
+                  child: const Text('保存'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    objective.dispose();
+    rounds.dispose();
+    if (result == null) return;
+    widget.bridge.goalAction(
+      sessionId: widget.conversation.sessionId,
+      action: 'edit',
+      refId: goal.id,
+      refRevision: goal.revision,
+      objective: result['objective'] as String?,
+      maxGoalRounds: result['maxGoalRounds'] as int?,
+    );
+  }
+
+  void _addWorkflows(
+    List<Widget> children,
+    DshPluginSection<DshPluginWorkflow> section,
+  ) {
+    if (section.isEmpty) return;
+    children.add(_sectionHeader('工作流', section.count, section));
+    if (section.error != null) {
+      children.add(_sectionError(section));
+      return;
+    }
+    final count = section.items.length;
+    final items = _folded('workflows', count)
+        ? section.items.take(5)
+        : section.items;
+    for (final item in items) {
+      final title = item.name.isNotEmpty ? item.name : item.id;
+      final detail = [
+        _workflowStatusLabel(item.status),
+        '${item.phases.length} 阶段',
+        '${item.memberCount} 成员',
+      ].join(' · ');
+      children.add(
+        DshDrawerItem(
+          icon: Icons.account_tree_outlined,
+          label: _oneLine(title),
+          subtitle: _oneLine(detail),
+          trailing: _statusDot(
+            item.status == 'running'
+                ? 'running'
+                : item.status == 'completed'
+                ? 'completed'
+                : item.status == 'failed'
+                ? 'failed'
+                : 'idle',
+          ),
+          onTap: () => _showWorkflow(item),
+        ),
+      );
+    }
+    if (count > 5) children.add(_foldButton('workflows', count));
+  }
+
+  Future<void> _showWorkflow(DshPluginWorkflow workflow) {
+    return showDshDialog<void>(
+      context: context,
+      builder: (dialogContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              _oneLine(workflow.name.isNotEmpty ? workflow.name : workflow.id),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _workflowStatusLabel(workflow.status),
+              style: const TextStyle(color: DshColors.textMuted, fontSize: 11),
+            ),
+            const SizedBox(height: 8),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final phase in workflow.phases) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6, bottom: 2),
+                        child: Text(
+                          phase.phase == null
+                              ? '未分阶段'
+                              : phase.phase!.isEmpty
+                              ? '（空阶段）'
+                              : phase.phase!,
+                          style: const TextStyle(
+                            color: DshColors.textMuted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      for (final member in phase.members)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Row(
+                            children: [
+                              Icon(
+                                member.running
+                                    ? Icons.motion_photos_on_outlined
+                                    : Icons.check_circle_outline,
+                                size: 14,
+                                color: member.running
+                                    ? DshColors.success
+                                    : DshColors.textMuted,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  member.label.isNotEmpty
+                                      ? member.label
+                                      : '#${member.seq}',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              Text(
+                                _workflowStatusLabel(member.status),
+                                style: const TextStyle(
+                                  color: DshColors.textMuted,
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('关闭'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _addSkills(
+    List<Widget> children,
+    DshPluginSection<DshSkill> section,
+  ) {
+    if (section.isEmpty) return;
+    children.add(_sectionHeader('技能', section.count, section));
+    if (section.error != null) {
+      children.add(_sectionError(section));
+      return;
+    }
+    final count = section.items.length;
+    final items = _folded('skills', count)
+        ? section.items.take(5)
+        : section.items;
+    for (final skill in items) {
+      children.add(
+        DshDrawerItem(
+          icon: Icons.auto_awesome_outlined,
+          label: _oneLine('/${skill.name}'),
+          subtitle: _oneLine(
+            [
+              if (skill.description.isNotEmpty) skill.description,
+              if (!skill.modelInvocable) '仅用户',
+            ].join(' · '),
+          ),
+        ),
+      );
+    }
+    if (count > 5) children.add(_foldButton('skills', count));
+  }
 
   void _addPlan(List<Widget> children, DshPluginPlan plan) {
     if (plan.isEmpty) return;
@@ -979,6 +1340,23 @@ String _jobStatus(String status) => switch (status) {
   'completed' => '已完成',
   'failed' => '失败',
   'killed' => '已停止',
+  _ => status,
+};
+
+String _goalPhaseLabel(String phase) => switch (phase) {
+  'active' => '进行中',
+  'paused' => '已暂停',
+  'blocked' => '受阻',
+  'complete' => '已完成',
+  _ => phase,
+};
+
+String _workflowStatusLabel(String status) => switch (status) {
+  'running' => '运行中',
+  'completed' => '已完成',
+  'failed' => '失败',
+  'cancelled' => '已取消',
+  'interrupted' => '已中断',
   _ => status,
 };
 

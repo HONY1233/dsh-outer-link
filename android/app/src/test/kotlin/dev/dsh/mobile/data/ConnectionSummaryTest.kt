@@ -285,6 +285,29 @@ class ConnectionSummaryTest {
         assertEquals(2, summary.rehandshakeCount)
         assertEquals("2026-12-12", summary.contract)
         assertTrue(summary.pendingReplayed)
+        assertEquals("remote", summary.activeEdition)
+        assertEquals("dev4001", summary.instanceId)
+    }
+
+    @Test
+    fun `missing edition or instance marks state incomplete offline`() {
+        val missingEdition = connectionSummary(
+            state().copy(edition = ""),
+        )
+        assertEquals("offline", missingEdition.phase)
+        assertFalse(missingEdition.connected)
+        assertEquals("state-incomplete", missingEdition.reason)
+        assertEquals(0, missingEdition.signal)
+        assertEquals("unknown", missingEdition.activeEdition)
+
+        val missingInstance = connectionSummary(
+            state().copy(
+                credentials = credentials("http://127.0.0.1:3090").copy(instanceId = ""),
+            ),
+        )
+        assertEquals("offline", missingInstance.phase)
+        assertEquals("state-incomplete", missingInstance.reason)
+        assertEquals("", missingInstance.instanceId)
     }
 
     @Test

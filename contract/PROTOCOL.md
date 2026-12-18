@@ -1,14 +1,14 @@
-# DeepSeek Harness Mobile Protocol v2
+# DeepSeek Harness Mobile Protocol v1
 
 状态：**Draft（M0 冻结中）** · 契约日期：2026-12-12 · 适用范围：Android App ↔ Host 内移动网关
 
-本文件与 `openapi.yaml`、`events.schema.json` 共同构成 v2 契约。三者冲突时，以本文件为准；`openapi.yaml` 描述解密后的逻辑 JSON，本文件描述线上的加密信封。
+本文件与 `openapi.yaml`、`events.schema.json` 共同构成统一 v1 契约。三者冲突时，以本文件为准；`openapi.yaml` 描述解密后的逻辑 JSON，本文件描述线上的加密信封。
 
 ---
 
 ## 1. 传输
 
-- 基址：`https://<host>:<port>/api/mobile/v2`（明文 HTTP 仅在局域网调试时允许）。
+- 基址：`https://<host>:<port>/api/mobile/v1`（明文 HTTP 仅在局域网调试时允许）。
 - 所有请求带 `X-Dsh-Proto: 2`。
 - 请求体、响应体、SSE 帧均为**应用层信封**，与 TLS 相互独立：即使经由用户自建隧道，隧道方也看不到明文。
 - 字符集 UTF-8；JSON 不保证字段顺序；客户端必须忽略未知字段。
@@ -36,13 +36,13 @@
 ```
 
 - AEAD：AES-256-GCM，tag 16 字节，nonce 12 字节随机。
-- AAD：`v2|up|<METHOD>|<path>`（path 为 `/api/mobile/v2/...`，不含 query）。
+- AAD：`v2|up|<METHOD>|<path>`（path 为 `/api/mobile/v1/...`，不含 query）。
 - GET 无请求体时，线上 body 为空字节，不构造信封；签名对空字节计算。
 - base64 一律**标准 base64**（含 `+/=`），与 `X-Dsh-Nonce` 的 base64url 不同。
 
 ### 1.3 签名
 
-规范串（UTF-8，`\n` 分隔，末尾无换行）：
+规范串（UTF-8，`\n` 分隔，末尾无换行；首行 `v2` 是既有签名格式版本标识，保留以兼容签名向量，不代表协议族名）：
 
 ```
 v2
@@ -123,14 +123,36 @@ data: {"type":"assistant/chunk","seq":8412,"time":1733900000000,"data":{"text":"
   话，客户端应折叠展示；历史页 `items` 中的 `kind:"context"` 节点同义。
 - 重连：优先 `Last-Event-ID`，其次 `?after=<watermark>`；网关把该值回显在 `baseline.data.resumeFrom`。
   网关没有事件日志，**不重放持久帧**：重连后仍从当前尾部开始，由客户端补缺口。
+- `baseline.data.pendingApprovals` 是跨会话审批总数（提问独立通道，不计入）；
+  若 `resumeFrom` 落后当前水位，`baseline.data.cursorState="stale"` 并在 baseline 后紧接一帧
+  `stale-cursor`（`data.code="STALE_CURSOR"`，HTTP 仍 200），客户端重拉 `messages?after=` 后补缝。
 - 服务端必须在 baseline 之后按 `seq` 单调递增发送；客户端丢弃 `seq <= watermark` 的帧。
   例外一：`assistant/chunk` 是过程内草稿增量，`seq` 重复当前水位且**不参与去重**；它只用于渲染草稿，落定后由 `assistant/message` 覆盖。
-  例外二：`approval/requested`、`approval/resolved`、`question/requested`、`question/resolved` 是**实时交互帧**，同样复用当前水位且不参与去重；它们没有持久 `seq`，重连后以 `baseline.data.pendingInteractions` 为准（或直接消失，如果宿主侧已结算）。
+  例外二：`approval/requested`、`approval/resolved`、`approval/expired`、`question/requested`、`question/resolved` 是**实时交互帧**，同样复用当前水位且不参与去重；它们没有持久 `seq`，重连后以 `baseline.data.pendingInteractions` 为准（或直接消失，如果宿主侧已结算）。
 - 缺口补齐：`GET /messages?after=<watermark>&limit=200` 由服务端从尾部向前翻页，直到某页出现原始事件 `seq <= watermark` 为止（最多 10 页），返回水位之后的全部投影项；无法证明连续时返回 `resyncRequired: true`，客户端丢弃本地窗口并按新的 `baseline` 重建。
 - 心跳：服务端每 15s 发一次 `session/heartbeat`；客户端记录最后帧时间，连续 2 次缺失（≥35s）即主动断开重连。
 - 服务端在以下情况关闭流：会话结束且无订阅、设备撤销、实例重启。客户端按 4.3 的退避重连；撤销设备会立即中止该设备的所有活动 SSE。
 
-### 2.1 会话生命周期
+### 2.1 单 SSE 多路复用
+
+`GET /stream?sessionIds=<sessionId>,<sessionId>,...&after=<seq>`（权限 viewer）
+
+- `sessionIds` 为 1–16 个不重复的非空会话 id；为空、重复或超过上限返回 `400 invalid-argument`。
+- 与单会话流共用同一套逐帧独立信封与 AAD 规则，AAD 的 `<path>` 为 `/api/mobile/v1/stream`；`frameSeq` 每帧递增（含心跳）。
+- 首个逻辑帧为 `baseline`，`data` 含：`lastSeq`（连接级序号，连接建立时为 0）、
+  `sessions`（按订阅顺序逐项给 `sessionId`/`lastSeq`/`running`/`pendingInteractions`）、
+  `pendingInteractions`（跨会话聚合，每项带 `sessionId`）与 `pendingApprovals`（跨会话审批总数）。
+- 顶层 `seq` 是**全连接序号**，仅在折叠为持久会话事件的帧上递增；`assistant/chunk` 与
+  `approval/*`/`question/*` 实时交互帧复用当前连接序号。实时帧额外带顶层 `sessionId` 与
+  `sessionSeq`（该会话自己的水位/游标），客户端按 `sessionId` 分发、按 `sessionSeq` 折叠。
+- 重连仍优先 `Last-Event-ID`、其次 `?after=<连接序号>`；`resumeFrom` 与当前连接水位不一致时
+  `baseline.data.cursorState="stale"` 并紧接一帧 `stale-cursor`（`data.lastSeq` 为当前连接水位）。
+  网关不重放持久帧，客户端按 `sessions[].lastSeq` 对各会话分别拉取
+  `/sessions/{sessionId}/messages?after=` 补缝后以新 baseline 重建。
+- 撤销设备会立即中止该设备的所有活动流（包括多路复用流）；每条会话流保持原有的退出与心跳语义。
+- 单会话端点 `GET /sessions/{sessionId}/stream` 保持兼容，客户端可按需二选一。
+
+### 2.2 会话生命周期
 
 - `GET /sessions` 默认只返回未归档会话；`?archived=true` 返回归档集合。每行带 `pinned` / `archived`。
 - `POST /sessions/{id}/pin` `{pinned}` 与 `POST /sessions/{id}/archive` `{archived}` 需要 operator 及以上；置顶与归档互斥（归档会清掉置顶），运行中的会话归档返回 `409 session-active`。
@@ -142,7 +164,7 @@ data: {"type":"assistant/chunk","seq":8412,"time":1733900000000,"data":{"text":"
 
 ### 3.1 扫码配对
 
-1. 宿主设置页展示二维码：`dshpair://v1?data=<base64url(JSON)>`，JSON 含 `instanceId`、`ticket`（32 字节 base64url）、`urls`、`proto:2`。
+1. 宿主设置页展示二维码：`dshpair://v1?data=<base64url(JSON)>`，JSON 含 `instanceId`、`ticket`（32 字节 base64url）、`urls`、`proto:1`。
 2. App 解码票据，生成 `deviceKey`（32B）与 `keyId`（16 位小写十六进制），派生 `pairKey`。
 3. `POST /pair/claim`：
 
@@ -155,7 +177,7 @@ data: {"type":"assistant/chunk","seq":8412,"time":1733900000000,"data":{"text":"
 4. 回包：
 
 ```json
-{"ok":true,"proto":2,"sealed":"<base64>"}
+{"ok":true,"proto":1,"sealed":"<base64>"}
 ```
 
 明文：`token`、`deviceId`、`credentialExpiresAt`、`serverTime`、`lanUrls?`、`hostPlatform?`。`token` 即 `X-Dsh-Device-Credential`。
@@ -170,10 +192,10 @@ data: {"type":"assistant/chunk","seq":8412,"time":1733900000000,"data":{"text":"
 |---|---|
 | PTR | `_dsh-v2._tcp.local` → `<name> (<instanceId>)._dsh-v2._tcp.local` |
 | SRV | 实例名 → `port`，target 为 `<host>-<instanceId>.local` |
-| TXT | `proto=2`、`instance=<instanceId>`、`path=<basePath>`、`name=<显示名>` |
+| TXT | `proto=1`、`instance=<instanceId>`、`path=<basePath>`、`name=<显示名>` |
 | A/AAAA | target → 宿主绑定的地址 |
 
-App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍必须通过 3.1 的扫码/粘贴获得。广播不包含设备凭据或票据。
+App 只把 `proto=1` 的发现结果用于**预填 base URL**；配对票据仍必须通过 3.1 的扫码/粘贴获得。广播不包含设备凭据或票据。
 
 零接触配对（`POST /pair/request` 等待宿主确认）尚未实现；实现前不得在广播里放任何可用于配对的秘密。
 
@@ -213,6 +235,16 @@ App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍�
 - `code` 稳定、可枚举；`message` 可本地化，客户端**不得**按 message 分支。
 - 所有错误必须让 UI 能给出一句人话 + 下一步动作；禁止只弹 HTTP 状态码。
 
+### 4.1 作用域矩阵（0.5.5 复核）
+
+| 作用域 | 允许的能力 |
+|---|---|
+| `viewer` | 读取会话列表/详情/消息/流、搜索、模型与统计、工作区文件与 Git、会话模式清单、连接探测/重握手、附件读回 |
+| `operator` | `viewer` + 发送/停止/改名/置顶/归档会话、选模型、上传/暂存附件、读取插件内容与后台任务、回答审批/提问、读取插件清单、设备列表与本设备改名/撤销 |
+| `admin` | `operator` + 新建会话、首回合前切换会话模式、终端全部操作、插件与插件包开关、修改/撤销其它设备、修改任何设备作用域（不能修改自己的作用域） |
+
+宿主对每个请求做最终校验；未启用能力位与作用域不足分别返回 `409 capability-disabled` 与 `403 scope-denied`。
+
 ---
 
 ## 5. 能力协商
@@ -221,10 +253,10 @@ App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍�
 
 ```json
 {
-  "proto": 2,
+  "proto": 1,
   "contract": "2026-12-12",
   "minApp": 1,
-  "features": ["sessions","prompt","cancel","approvals","questions","tools","stream","create","rename","search","models","workspaces","files","attachments","stats","git","terminal","plugins","pluginContent","agentPresets"],
+  "features": ["sessions","stream","prompt","cancel","approvals","questions","tools","create","rename","search","models","workspaces","files","attachments","stats","git","terminal","plugins","pluginContent","sessionLifecycle","agentPresets","connectionSummary","rehandshake","p2p"],
   "limits": {"messagePage": 50, "attachmentBytes": 26214400, "eventBatch": 200},
   "host": {"instanceId":"a1b2c3d4","name":"书房主机","version":"0.2.3-alpha.4"},
   "bff": {"version":"2.0.0"}
@@ -235,12 +267,13 @@ App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍�
 - `features` 取交集决定 UI 显隐；**不按版本号猜能力**。
 - `contract` 低于 App 的 `minContract` → 进入只读页并提示升级宿主。
 - `minApp` 高于 App 版本 → 宿主提示升级 App。
-- 新增能力只加 `features` 项，不改变既有语义。
+- 能力位词表冻结为现行契约已发布的 28 项封闭名称（机读见 `contract/v1/features.json`）：默认 23 项，RTC 开启时动态追加 `p2p`，`sessionRepair` 映射到 `stream`，`queue`/`push`/`pluginGroups` 分阶段且不默认宣告；静态配置不能伪造 `p2p`。配置包含词表外名称时拒绝加载。
+- 新增能力只加 `features` 项，不改变既有语义；关闭任一能力时服务端在鉴权/handler 前返回 `409 capability-disabled` 并带 `error.details.missing`。
 - 可选 `lines`：宿主运行时线路数组 `{url, name, transport:"http", source:"host", stable?}`；手机只读展示。`stable === false`（如 Cloudflare quick tunnel，`*.trycloudflare.com`）不得进入配对二维码。
 
 ### 5.1 已认证连接探测
 
-`GET /connection`（需 **viewer** 及以上，走 v2 签名 + E2EE）返回逻辑 JSON：
+`GET /connection`（需 **viewer** 及以上，走 v1 签名 + E2EE）返回逻辑 JSON：
 
 ```json
 {"ok":true,"serverTime":1765502400000,"scope":"viewer","contract":"2026-12-12"}
@@ -254,7 +287,7 @@ App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍�
 
 ### 5.2 重新握手
 
-`POST /connection/rehandshake`（需 **viewer** 及以上，走 v2 签名 + E2EE，无业务副作用）返回：
+`POST /connection/rehandshake`（需 **viewer** 及以上，走 v1 签名 + E2EE，无业务副作用）返回：
 
 ```json
 {"ok":true,"serverTime":1765502400000,"scope":"viewer","contract":"2026-12-12"}
@@ -267,6 +300,7 @@ App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍�
 
 ### 5.3 0.5.0 增量能力与数据
 
+- 审批作答结果目前仅定义 `allowed-once` / `rejected`；`always` 需要宿主先提供可持久授权结果及对应能力位，在确认前不加入契约。
 - `capabilities.features` 新增 `pluginGroups`、`connectionSummary`、`sessionRepair`、`rehandshake`；RTC 开启时追加 `p2p`。
   未启用对应能力位时宿主返回 `409 capability-disabled`（`pluginGroups` 关闭时插件清单退回旧扁平结构，不含 `groups`/`revision`）。
 - `baseline` 事件新增可选 `generation`（16 位十六进制短串）；旧宿主缺失时为 `null`。
@@ -286,10 +320,43 @@ App 只把 `proto=2` 的发现结果用于**预填 base URL**；配对票据仍�
 
 ## 6. 版本演进
 
-- 路径版本（`/v2`）只在**破坏性**变更时升级；新增可选字段、新增事件类型不升版本。
+- 路径版本（`/v1`）只在**破坏性**变更时升级；新增可选字段、新增事件类型不升版本。
 - 未知事件类型：客户端渲染为 `unknown` 卡并保留 `type`，不得崩溃或丢弃整条流。
 - 删除字段前至少保留一个发布周期，并在 `capabilities.features` 里给出替代能力名。
-- 契约文件变更必须同时更新：`openapi.yaml`、`events.schema.json`、`fixtures/`、`CHANGELOG`。
+- 契约文件变更必须同时更新：`openapi.yaml`、`events.schema.json`、`fixtures/`、`CHANGELOG.md`。
+
+### 6.1 废弃字段生命周期（P-03）
+
+唯一登记表：`contract/deprecations.json`。
+
+- `contractReleases` 按时间列出已发布契约日期（最新项 `status: current`），并必须与
+  `openapi.yaml` 的 `x-contract-date` 一致。
+- 每个废弃字段登记 `field`、`deprecatedIn`、`replacementFeature`；需要移除时另填
+  `removedIn`。`retentionCycles` 默认为 1，表示废弃后至少保留 1 个完整契约发布周期：
+  `removedIn` 与 `deprecatedIn` 在 `contractReleases` 中的下标差必须 ≥ `retentionCycles + 1`
+  （即后续至少还有一个完整发布的契约日期不删除该字段）。
+- 移除前检查表：
+  1. 在 `deprecations.json` 补齐 `removedIn`，并确认 `replacementFeature` 已在
+     `capabilities.features` 与开放 API 枚举中声明；客户端按能力位回退，不按版本猜测。
+  2. 更新 `openapi.yaml` / `events.schema.json` 并删除或改写对应夹具。
+  3. 更新 `CHANGELOG.md` 说明废弃/移除与替代方案；若为破坏性变更，升级路径版本而非继续 `/v1`。
+  4. 运行 `python3 contract/validate.py`；删除门禁失败时不得合入。
+- 当前 v1 无立即移除字段；机制先建立，不做破坏性删除。
+
+### 6.2 双向兼容矩阵（P-03）
+
+夹具与场景登记在 `contract/compat_matrix.json`，由 `contract/validate.py`
+（也可单独运行 `python3 contract/check_compat.py`）校验：
+
+- **新客户端对旧宿主**：`fixtures/compat/capabilities-old-host.json` 缺少
+  `pluginGroups`/`connectionSummary`/`sessionRepair`/`rehandshake`/`p2p`；对应夹具
+  `plugins-flat-old-host.json` 只有扁平 `items`、无 `groups`/`revision`，
+  `baseline-old-host.json` 无 `generation`/`resumeFrom`。客户端必须按能力位/字段缺失回退，
+  隐藏未启用入口，不得伪造在线或能力。
+- **旧客户端对新宿主**：`fixtures/compat/capabilities-current.json` 声明新增能力位，
+  响应新增字段仍为可选增量；旧客户端忽略未知字段后保持原有 required 字段可用。
+- 每条场景登记能力位缺失/存在断言、夹具必需/禁止字段与失败回退；矩阵覆盖每条已发布能力位，
+  新增能力必须同时补场景与夹具并过校验。矩阵是夹具级静态校验，真机/旧 APK 实机兼容仍需手动验收。
 
 ---
 
@@ -340,6 +407,15 @@ shell/工作目录/环境由宿主决定，客户端只能给行列与行输入�
 入口，用原生 WebView 打开完整 Web UI（同源导航、无 JS bridge、退出清会话）。未配置时
 手机必须隐藏入口；宿主不得自动推导回环地址或放宽 ingress。
 
+已落地（P1，运行态只读）：`cordis/inspect`（需 **viewer**，`GET`/`HEAD` 读取
+`ctx.get('cordisInspect').list()` 的 Host/Client provider 与方法目录；`POST` 要求会话 live
+Agent 后经 `inspect.query` 查询，输入/结果有界，缺服务 503 `cordis-unavailable`、Client
+不可用 503 `cordis-client-unavailable`、会话无 live Agent 409 `cordis-agent-not-live`、
+provider/method/target 缺失 404、输入非法 400、超时 504、坏输出/失败 502；只读，不提供
+插件变更/热更）。工具结果（历史 `ToolNode` 与实时 `tool/result`）可携带 `attachments`；
+`read_image` 等宿主工具的图片块投影为 `ImageAttachmentRef`/`FileAttachmentRef` 列表，图片
+经 `sessions/{id}/attachment` 读回并在工具卡内展示。
+
 已落地（P2，插件）：`plugins`（需 **operator**，只返回带展示元数据的条目，脱敏并缓存 30 秒，
 `?refresh=1` 绕过缓存；响应保留扁平 `items`，并新增可选 `groups`：网关置顶 `kind: gateway`、
 官方基础条目汇总 `g_core`、官方可选/实验性 bundle 与 profile 安装的自装插件各一组，
@@ -359,4 +435,4 @@ shell/工作目录/环境由宿主决定，客户端只能给行列与行输入�
 
 仍保留：`queue`、`push`。
 
-未实现的路径在 v2 下保留命名空间；实现前不得由 App 调用，宿主应返回 `not-found` 而不是 501。
+未实现的路径在 v1 下保留命名空间；实现前不得由 App 调用，宿主应返回 `not-found` 而不是 501。

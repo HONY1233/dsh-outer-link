@@ -2,8 +2,11 @@ package dev.dsh.mobile.bridge
 
 import dev.dsh.mobile.AppContainer
 import dev.dsh.mobile.core.model.QuestionAnswerItem
+import dev.dsh.mobile.data.AppState
 import dev.dsh.mobile.data.LanDiscovery
 import dev.dsh.mobile.data.friendly
+import dev.dsh.mobile.local.LocalEditionResult
+import dev.dsh.mobile.local.buildLocalExportBytes
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -13,7 +16,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+
+/** Full-state pushes are coalesced to at most 10 Hz; the first and latest state always win. */
+private const val STATE_PUSH_INTERVAL_MS = 100L
 
 /**
  * The Flutter boundary.
@@ -29,6 +37,10 @@ class DshBridge(
     private val requestScan: (((String?) -> Unit) -> Unit)? = null,
     /** Launches a document picker for `accept` (`image` or `any`). */
     private val requestPick: (((String, (PickedAttachment?) -> Unit) -> Unit))? = null,
+    /** Opens a system save picker and writes bytes to the chosen document. */
+    private val requestSave: (((String, String, ByteArray, (String?) -> Unit) -> Unit))? = null,
+    /** Asks once for notification permission after Flutter is ready. */
+    private val requestNotificationPermission: (((String) -> Unit) -> Unit)? = null,
 ) : MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
     private val repository = container.repository
     private val methods = MethodChannel(messenger, METHOD_CHANNEL).also {
@@ -40,6 +52,7 @@ class DshBridge(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var sink: EventChannel.EventSink? = null
     private var job: Job? = null
+    private var flushJob: Job? = null
     private var revision = 0L
 
     /** True once Dart has installed its method handler. */
@@ -74,6 +87,8 @@ class DshBridge(
     fun dispose() {
         job?.cancel()
         job = null
+        flushJob?.cancel()
+        flushJob = null
         sink = null
         dartReady = false
         pendingDeepLink = null
@@ -90,68 +105,97 @@ class DshBridge(
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
         sink = events
         job?.cancel()
+        flushJob?.cancel()
+        flushJob = null
         job = scope.launch {
+            val throttle = StatePushThrottle<AppState>(STATE_PUSH_INTERVAL_MS)
             repository.state.collect { state ->
-                container.syncStreamService(state.session)
-                revision += 1
-                val payload = linkedMapOf<String, Any?>(
-                    "type" to "state",
-                    "revision" to revision,
-                    "state" to BridgeState.app(state, revision),
-                )
-                runCatching { sink?.success(payload) }
-                // Images are large and load on demand, so they never ride the
-                // full-state payload; each one is pushed once as its own call.
-                state.attachmentImages.forEach { (id, data) ->
-                    if (sentImages.add(id)) {
-                        runCatching {
-                            methods.invokeMethod(
-                                "attachmentImage",
-                                linkedMapOf("attachmentId" to id, "data" to data),
-                            )
-                        }
-                    }
+                val immediate = throttle.offer(state, monotonicMs())
+                if (immediate != null) {
+                    pushState(immediate)
+                    return@collect
                 }
-                // The terminal transcript can grow to hundreds of kilobytes;
-                // push increments instead of putting it in every state event.
-                val terminal = state.session?.terminal
-                if (terminal == null || !terminal.open || terminal.terminalId.isEmpty()) {
-                    terminalKey = null
-                    terminalChars = 0
-                } else if (terminal.terminalId != terminalKey || terminal.output.length < terminalChars) {
-                    terminalKey = terminal.terminalId
-                    terminalChars = terminal.output.length
-                    runCatching {
-                        methods.invokeMethod(
-                            "terminalOutput",
-                            linkedMapOf(
-                                "terminalId" to terminal.terminalId,
-                                "text" to terminal.output,
-                                "reset" to true,
-                            ),
-                        )
-                    }
-                } else if (terminal.output.length > terminalChars) {
-                    val delta = terminal.output.substring(terminalChars)
-                    terminalChars = terminal.output.length
-                    runCatching {
-                        methods.invokeMethod(
-                            "terminalOutput",
-                            linkedMapOf(
-                                "terminalId" to terminal.terminalId,
-                                "text" to delta,
-                                "reset" to false,
-                            ),
-                        )
+                if (flushJob?.isActive == true) return@collect
+                flushJob = scope.launch {
+                    while (true) {
+                        val waitMs = throttle.delayUntilNextMs(monotonicMs())
+                        if (waitMs > 0) delay(waitMs)
+                        val pending = throttle.flush(monotonicMs())
+                        if (pending != null) {
+                            pushState(pending)
+                            break
+                        }
+                        if (!throttle.hasPending) break
                     }
                 }
             }
         }
     }
 
+    /** Push one full state snapshot plus incremental image/terminal payloads. */
+    private fun pushState(state: AppState) {
+        container.syncStreamService(state.session)
+        revision += 1
+        val payload = linkedMapOf<String, Any?>(
+            "type" to "state",
+            "revision" to revision,
+            "state" to BridgeState.app(state, revision),
+        )
+        runCatching { sink?.success(payload) }
+        // Images are large and load on demand, so they never ride the
+        // full-state payload; each one is pushed once as its own call.
+        state.attachmentImages.forEach { (id, data) ->
+            if (sentImages.add(id)) {
+                runCatching {
+                    methods.invokeMethod(
+                        "attachmentImage",
+                        linkedMapOf("attachmentId" to id, "data" to data),
+                    )
+                }
+            }
+        }
+        // The terminal transcript can grow to hundreds of kilobytes;
+        // push increments instead of putting it in every state event.
+        val terminal = state.session?.terminal
+        if (terminal == null || !terminal.open || terminal.terminalId.isEmpty()) {
+            terminalKey = null
+            terminalChars = 0
+        } else if (terminal.terminalId != terminalKey || terminal.output.length < terminalChars) {
+            terminalKey = terminal.terminalId
+            terminalChars = terminal.output.length
+            runCatching {
+                methods.invokeMethod(
+                    "terminalOutput",
+                    linkedMapOf(
+                        "terminalId" to terminal.terminalId,
+                        "text" to terminal.output,
+                        "reset" to true,
+                    ),
+                )
+            }
+        } else if (terminal.output.length > terminalChars) {
+            val delta = terminal.output.substring(terminalChars)
+            terminalChars = terminal.output.length
+            runCatching {
+                methods.invokeMethod(
+                    "terminalOutput",
+                    linkedMapOf(
+                        "terminalId" to terminal.terminalId,
+                        "text" to delta,
+                        "reset" to false,
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun monotonicMs(): Long = System.nanoTime() / 1_000_000
+
     override fun onCancel(arguments: Any?) {
         job?.cancel()
         job = null
+        flushJob?.cancel()
+        flushJob = null
         sink = null
     }
 
@@ -171,6 +215,14 @@ class DshBridge(
                             "versionCode" to container.versionCode,
                         ),
                     )
+                }
+
+                "requestNotificationPermission" -> {
+                    val launch = requestNotificationPermission
+                        ?: return result.error("requestNotificationPermission", "当前界面不支持通知权限申请", null)
+                    launch { status ->
+                        result.success(linkedMapOf("ok" to true, "status" to status))
+                    }
                 }
 
                 "snapshot" -> {
@@ -244,8 +296,16 @@ class DshBridge(
                 }
 
                 "createSession" -> {
+                    val workspaceId = call.argument<String>("workspaceId").orEmpty()
+                    if (workspaceId.isBlank()) {
+                        return result.error(
+                            "createSession",
+                            "请先选择已登记工作区；无工作区时请在电脑端 DSH 添加",
+                            null,
+                        )
+                    }
                     repository.createSession(
-                        call.argument<String>("workspaceId"),
+                        workspaceId,
                         call.argument<String>("agentPreset"),
                     )
                     result.success(ok())
@@ -287,7 +347,10 @@ class DshBridge(
                 }
 
                 "browseWorkspace" -> {
-                    repository.browseWorkspace(call.argument<String>("path").orEmpty())
+                    repository.browseWorkspace(
+                        call.argument<String>("path").orEmpty(),
+                        call.argument<String>("targetKey"),
+                    )
                     result.success(ok())
                 }
 
@@ -299,7 +362,7 @@ class DshBridge(
                 "openWorkspaceFile" -> {
                     val path = call.argument<String>("path").orEmpty()
                     if (path.isBlank()) return result.error("openWorkspaceFile", "path 为空", null)
-                    repository.openWorkspaceFile(path)
+                    repository.openWorkspaceFile(path, call.argument<String>("targetKey"))
                     result.success(ok())
                 }
 
@@ -396,6 +459,295 @@ class DshBridge(
                     result.success(ok())
                 }
 
+                "loadCommands" -> {
+                    repository.loadCommands()
+                    result.success(ok())
+                }
+
+                "loadSkills" -> {
+                    repository.loadSkills()
+                    result.success(ok())
+                }
+
+                "goalAction" -> {
+                    val sessionId = call.argument<String>("sessionId").orEmpty()
+                    val action = call.argument<String>("action").orEmpty()
+                    val refId = call.argument<String>("refId").orEmpty()
+                    val refRevision = call.argument<Int>("refRevision") ?: 0
+                    if (sessionId.isBlank() || action.isBlank() || refId.isBlank() || refRevision < 1) {
+                        return result.error("goalAction", "目标引用为空", null)
+                    }
+                    repository.goalAction(
+                        sessionId = sessionId,
+                        action = action,
+                        refId = refId,
+                        refRevision = refRevision,
+                        objective = call.argument<String>("objective"),
+                        maxGoalRounds = call.argument<Int>("maxGoalRounds"),
+                    )
+                    result.success(ok())
+                }
+
+                "clearGoalNotice" -> {
+                    repository.clearGoalNotice()
+                    result.success(ok())
+                }
+
+                "lspQuery" -> {
+                    val operation = call.argument<String>("operation").orEmpty()
+                    val filePath = call.argument<String>("filePath").orEmpty()
+                    val workspaceRoot = call.argument<String>("workspaceRoot").orEmpty()
+                    val line = call.argument<Int>("line") ?: 0
+                    val character = call.argument<Int>("character") ?: 0
+                    repository.lspQuery(operation, filePath, workspaceRoot, line, character)
+                    result.success(ok())
+                }
+
+                "clearLspResult" -> {
+                    repository.clearLspResult()
+                    result.success(ok())
+                }
+
+                "loadCordisDirectory" -> {
+                    repository.loadCordisDirectory()
+                    result.success(ok())
+                }
+
+                "cordisQuery" -> {
+                    val sessionId = call.argument<String>("sessionId").orEmpty()
+                    val platform = call.argument<String>("platform").orEmpty()
+                    val provider = call.argument<String>("provider").orEmpty()
+                    val method = call.argument<String>("method").orEmpty()
+                    if (sessionId.isBlank() || platform.isBlank() || provider.isBlank() || method.isBlank()) {
+                        return result.error("cordisQuery", "会话、平台、提供方和查询方法不能为空", null)
+                    }
+                    repository.cordisQuery(
+                        sessionId = sessionId,
+                        platform = platform,
+                        provider = provider,
+                        method = method,
+                        inputJson = call.argument<String>("inputJson"),
+                    )
+                    result.success(ok())
+                }
+
+                "clearCordisResult" -> {
+                    repository.clearCordisResult()
+                    result.success(ok())
+                }
+
+                "loadFileReferences" -> {
+                    repository.loadFileReferences(call.argument<String>("query").orEmpty())
+                    result.success(ok())
+                }
+
+                "loadPermissionPresets" -> {
+                    repository.loadPermissionPresets()
+                    result.success(ok())
+                }
+
+                "setPermissionPreset" -> {
+                    val value = call.argument<String>("value").orEmpty()
+                    if (value.isBlank()) return result.error("setPermissionPreset", "value 为空", null)
+                    repository.setPermissionPreset(value)
+                    result.success(ok())
+                }
+
+                "clearPermissionPresetError" -> {
+                    repository.clearPermissionPresetError()
+                    result.success(ok())
+                }
+
+                "loadPrivilegedProviders" -> {
+                    repository.loadPrivilegedProviders()
+                    result.success(ok())
+                }
+
+                "loadPrivilegedSettingsRead" -> {
+                    repository.loadPrivilegedSettingsRead()
+                    result.success(ok())
+                }
+
+                "loadPrivilegedAgentPresetRead" -> {
+                    val preset = call.argument<String>("agentPreset").orEmpty()
+                    if (preset.isBlank()) return result.error("loadPrivilegedAgentPresetRead", "agentPreset 为空", null)
+                    repository.loadPrivilegedAgentPresetRead(preset)
+                    result.success(ok())
+                }
+
+                "loadPrivilegedBalance" -> {
+                    repository.loadPrivilegedBalance()
+                    result.success(ok())
+                }
+
+                "downloadTransferFile" -> {
+                    val fileId = call.argument<String>("fileId").orEmpty()
+                    if (fileId.isBlank()) return result.error("downloadTransferFile", "fileId 为空", null)
+                    repository.downloadTransferFile(fileId)
+                    result.success(ok())
+                }
+
+                "cancelTransferDownload" -> {
+                    repository.cancelTransferDownload()
+                    result.success(ok())
+                }
+
+                "loadAutomationTasks" -> {
+                    repository.loadAutomationTasks()
+                    result.success(ok())
+                }
+
+                "loadAutomationHistory" -> {
+                    val id = call.argument<String>("id").orEmpty()
+                    if (id.isBlank()) return result.error("loadAutomationHistory", "id 为空", null)
+                    repository.loadAutomationHistory(id, call.argument<String>("before"))
+                    result.success(ok())
+                }
+
+                "clearAutomationHistory" -> {
+                    repository.clearAutomationHistory()
+                    result.success(ok())
+                }
+
+                "createAutomationTask" -> {
+                    val title = call.argument<String>("title").orEmpty()
+                    val prompt = call.argument<String>("prompt").orEmpty()
+                    val timingJson = call.argument<String>("timingJson").orEmpty()
+                    if (title.isBlank() || prompt.isBlank()) {
+                        return result.error("createAutomationTask", "标题或指令为空", null)
+                    }
+                    val timing = runCatching { Json.parseToJsonElement(timingJson) }.getOrNull()
+                        ?: return result.error("createAutomationTask", "timingJson 无效", null)
+                    val targetJson = call.argument<String>("targetJson")
+                    val target = targetJson?.takeIf { it.isNotBlank() }?.let {
+                        runCatching { Json.parseToJsonElement(it) }.getOrNull()
+                    }
+                    repository.createAutomationTask(
+                        title,
+                        prompt,
+                        timing,
+                        call.argument<String>("sessionId"),
+                        target,
+                    )
+                    result.success(ok())
+                }
+
+                "updateAutomationTask" -> {
+                    val id = call.argument<String>("id").orEmpty()
+                    val patchJson = call.argument<String>("patchJson").orEmpty()
+                    if (id.isBlank()) return result.error("updateAutomationTask", "id 为空", null)
+                    val patch = runCatching { Json.parseToJsonElement(patchJson) }.getOrNull()
+                        ?: return result.error("updateAutomationTask", "patchJson 无效", null)
+                    repository.updateAutomationTask(id, patch, call.argument<String>("expectedUpdatedAt"))
+                    result.success(ok())
+                }
+
+                "pauseAutomationTask" -> {
+                    val id = call.argument<String>("id").orEmpty()
+                    if (id.isBlank()) return result.error("pauseAutomationTask", "id 为空", null)
+                    repository.pauseAutomationTask(id, call.argument<String>("expectedUpdatedAt"))
+                    result.success(ok())
+                }
+
+                "resumeAutomationTask" -> {
+                    val id = call.argument<String>("id").orEmpty()
+                    if (id.isBlank()) return result.error("resumeAutomationTask", "id 为空", null)
+                    repository.resumeAutomationTask(id, call.argument<String>("expectedUpdatedAt"))
+                    result.success(ok())
+                }
+
+                "runAutomationTask" -> {
+                    val id = call.argument<String>("id").orEmpty()
+                    if (id.isBlank()) return result.error("runAutomationTask", "id 为空", null)
+                    repository.runAutomationTask(id)
+                    result.success(ok())
+                }
+
+                "deleteAutomationTask" -> {
+                    val id = call.argument<String>("id").orEmpty()
+                    if (id.isBlank()) return result.error("deleteAutomationTask", "id 为空", null)
+                    repository.deleteAutomationTask(
+                        id,
+                        call.argument<String>("sessionId"),
+                        call.argument<String>("expectedUpdatedAt"),
+                    )
+                    result.success(ok())
+                }
+
+                "clearAutomationNotice" -> {
+                    repository.clearAutomationNotice()
+                    result.success(ok())
+                }
+
+                "loadMessageFeedback" -> {
+                    val sessionId = call.argument<String>("sessionId").orEmpty()
+                    if (sessionId.isBlank()) return result.error("loadMessageFeedback", "sessionId 为空", null)
+                    repository.loadMessageFeedback(sessionId)
+                    result.success(ok())
+                }
+
+                "clearMessageFeedback" -> {
+                    repository.clearMessageFeedback()
+                    result.success(ok())
+                }
+
+                "putMessageFeedback" -> {
+                    val sessionId = call.argument<String>("sessionId").orEmpty()
+                    val messageId = call.argument<String>("messageId").orEmpty()
+                    val rating = call.argument<String>("rating").orEmpty()
+                    if (sessionId.isBlank() || messageId.isBlank()) {
+                        return result.error("putMessageFeedback", "sessionId 或 messageId 为空", null)
+                    }
+                    if (rating != "positive" && rating != "negative") {
+                        return result.error("putMessageFeedback", "rating 无效", null)
+                    }
+                    repository.putMessageFeedback(
+                        sessionId,
+                        messageId,
+                        rating,
+                        call.argument<String>("note"),
+                        call.argument<String>("ifVersion"),
+                    )
+                    result.success(ok())
+                }
+
+                "deleteMessageFeedback" -> {
+                    val sessionId = call.argument<String>("sessionId").orEmpty()
+                    val messageId = call.argument<String>("messageId").orEmpty()
+                    val version = call.argument<String>("ifVersion").orEmpty()
+                    if (sessionId.isBlank() || messageId.isBlank() || version.isBlank()) {
+                        return result.error("deleteMessageFeedback", "缺少会话、消息或版本", null)
+                    }
+                    repository.deleteMessageFeedback(sessionId, messageId, version)
+                    result.success(ok())
+                }
+
+                "recordSessionFeedback" -> {
+                    val sessionId = call.argument<String>("sessionId").orEmpty()
+                    if (sessionId.isBlank()) return result.error("recordSessionFeedback", "sessionId 为空", null)
+                    repository.recordSessionFeedback(
+                        sessionId,
+                        call.argument<String>("text"),
+                        call.argument<String>("category"),
+                    )
+                    result.success(ok())
+                }
+
+                "clearFeedbackNotice" -> {
+                    repository.clearFeedbackNotice()
+                    result.success(ok())
+                }
+
+                "resumeUpload" -> {
+                    repository.resumeUpload()
+                    result.success(ok())
+                }
+
+                "cancelUpload" -> {
+                    repository.cancelUpload()
+                    result.success(ok())
+                }
+
                 "loadAttachment" -> {
                     val id = call.argument<String>("attachmentId").orEmpty()
                     if (id.isBlank()) return result.error("loadAttachment", "attachmentId 为空", null)
@@ -415,7 +767,11 @@ class DshBridge(
                 "openSession" -> {
                     val id = call.argument<String>("sessionId").orEmpty()
                     if (id.isBlank()) return result.error("openSession", "sessionId 为空", null)
-                    repository.openSessionById(id)
+                    repository.openSessionById(
+                        id,
+                        edition = call.argument<String>("edition"),
+                        instanceId = call.argument<String>("instanceId"),
+                    )
                     result.success(ok())
                 }
 
@@ -426,6 +782,13 @@ class DshBridge(
 
                 "loadOlder" -> {
                     repository.loadOlder()
+                    result.success(ok())
+                }
+
+                "loadThrough" -> {
+                    val seq = call.argument<Number>("seq")?.toLong()
+                    if (seq == null || seq <= 0) return result.error("loadThrough", "seq 必须为正整数", null)
+                    repository.loadThrough(seq)
                     result.success(ok())
                 }
 
@@ -682,6 +1045,56 @@ class DshBridge(
                     val text = container.readLegalDoc(name)
                         ?: return result.error("legalDoc", "未找到声明文件", null)
                     result.success(text)
+                }
+
+                "exportLocalSessions" -> {
+                    val launch = requestSave
+                        ?: return result.error("exportLocalSessions", "当前界面不支持保存文件", null)
+                    val root = call.argument<String>("sessionRoot").orEmpty()
+                    val edition = call.argument<String>("edition")?.takeIf { it.isNotBlank() } ?: "local"
+                    val explicitInstance = call.argument<String>("instanceId").orEmpty()
+                    val instanceId = explicitInstance.ifBlank { container.localInstanceId().orEmpty() }
+                    if (instanceId.isEmpty()) {
+                        return result.error(
+                            "exportLocalSessions",
+                            "未找到本地实例标识，请先启动本地引擎",
+                            null,
+                        )
+                    }
+                    when (val built = buildLocalExportBytes(root, edition, instanceId)) {
+                        is LocalEditionResult.Failed -> result.error(
+                            "exportLocalSessions",
+                            "无法导出本地会话：${built.code}",
+                            null,
+                        )
+                        is LocalEditionResult.Ok -> {
+                            val (bytes, count) = built.value
+                            launch("dsh-local-sessions.json", "application/json", bytes) { saved ->
+                                result.success(
+                                    linkedMapOf(
+                                        "ok" to true,
+                                        "saved" to saved,
+                                        "sessions" to count,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                "saveDiagnosticPackage" -> {
+                    val launch = requestSave
+                        ?: return result.error("saveDiagnosticPackage", "当前界面不支持保存文件", null)
+                    val content = call.argument<String>("content").orEmpty()
+                    val bytes = content.toByteArray(Charsets.UTF_8)
+                    if (content.isBlank() || bytes.size > 256 * 1024 ||
+                        runCatching { Json.parseToJsonElement(content) }.isFailure
+                    ) {
+                        return result.error("saveDiagnosticPackage", "诊断内容无效", null)
+                    }
+                    launch("dsh-diagnostics.json", "application/json", bytes) { saved ->
+                        result.success(linkedMapOf("ok" to true, "saved" to saved))
+                    }
                 }
 
                 "openUrl" -> {

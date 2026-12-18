@@ -11,12 +11,15 @@
 #   --expect-sha256 HEX   Expected APK SHA-256
 #   --source-url URL      Source URL expected inside libapp.so (required; or DSH_SOURCE_URL env)
 #   --package ID          Expected applicationId (default dev.dsh.mobile)
+#   --manifest FILE       Verify release manifest via scripts/release-manifest.mjs
+#                         and require manifest appVersion == APK versionName
 #   --json                Print a machine-readable summary
 #   -h, --help            Show this help
 #
 # Checks: package/version/label/ABI via aapt2; APK Signature Scheme v2+v3;
-# zipalign -c -P 16 4; SHA-256/length; and the injected source URL string in
-# the arm64 libapp.so. Never disables TLS and never prints signing secrets.
+# zipalign -c -P 16 4; SHA-256/length; the injected source URL string in
+# the arm64 libapp.so; optional release manifest validation. Never disables
+# TLS and never prints signing secrets.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,10 +30,11 @@ EXPECT_ABI="arm64-v8a"
 EXPECT_SHA=""
 SOURCE_URL="${DSH_SOURCE_URL:-}"
 EXPECT_PACKAGE="dev.dsh.mobile"
+MANIFEST=""
 JSON=false
 
 usage() {
-  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -45,6 +49,7 @@ while [ $# -gt 0 ]; do
     --expect-sha256) EXPECT_SHA="${2:-}"; shift 2 ;;
     --source-url) SOURCE_URL="${2:-}"; shift 2 ;;
     --package) EXPECT_PACKAGE="${2:-}"; shift 2 ;;
+    --manifest) MANIFEST="${2:-}"; shift 2 ;;
     --json) JSON=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -97,6 +102,18 @@ if [ -n "$EXPECT_CODE" ] && [ "$VERSION_CODE" != "$EXPECT_CODE" ]; then
   fail "versionCode mismatch: expected $EXPECT_CODE, got $VERSION_CODE"
 fi
 
+MANIFEST_RELEASE_ID=""
+if [ -n "$MANIFEST" ]; then
+  [ -f "$MANIFEST" ] || fail "manifest not found: $MANIFEST"
+  command -v node >/dev/null 2>&1 || fail "node is required for --manifest"
+  node "$ROOT/scripts/release-manifest.mjs" verify-manifest --file "$MANIFEST" --apk-version "$VERSION_NAME" >"$TMP/manifest.json" || {
+    cat "$TMP/manifest.json" >&2
+    fail "release manifest verification failed"
+  }
+  MANIFEST_RELEASE_ID="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("releaseId", ""))' "$TMP/manifest.json")" || fail "could not read manifest verification result"
+  [ -n "$MANIFEST_RELEASE_ID" ] || fail "manifest verification result missing releaseId"
+fi
+
 LABEL="$(grep -m1 '^application-label:' "$TMP/badging.txt" | sed -n "s/^application-label:'\(.*\)'$/\1/p" || true)"
 ABI_LINE="$(grep -m1 '^native-code:' "$TMP/badging.txt" || true)"
 ABI="$(printf '%s\n' "$ABI_LINE" | sed -n "s/.*'\([^']*\)'.*/\1/p")"
@@ -119,9 +136,9 @@ strings "$LIBAPP" >"$TMP/libapp.strings"
 grep -Fq -- "$SOURCE_URL" "$TMP/libapp.strings" || fail "injected source URL not found in lib/$ABI/libapp.so"
 
 if [ "$JSON" = true ]; then
-  python3 -I - "$PACKAGE_NAME" "$VERSION_NAME" "$VERSION_CODE" "$LABEL" "$ABI" "$SIZE_BYTES" "$SHA256" "$SIGNER_CERT" "$EXPECT_PACKAGE" <<'PY'
+  python3 -I - "$PACKAGE_NAME" "$VERSION_NAME" "$VERSION_CODE" "$LABEL" "$ABI" "$SIZE_BYTES" "$SHA256" "$SIGNER_CERT" "$EXPECT_PACKAGE" "$MANIFEST_RELEASE_ID" <<'PY'
 import json, sys
-package, version, code, label, abi, size, sha, cert, expect_package = sys.argv[1:]
+package, version, code, label, abi, size, sha, cert, expect_package, manifest_release_id = sys.argv[1:]
 print(json.dumps({
     "ok": True,
     "package": package,
@@ -134,6 +151,7 @@ print(json.dumps({
     "signature": {"v2": True, "v3": True, "certSha256": cert},
     "zipalign": True,
     "sourceUrlPresent": True,
+    "manifest": ({"verified": True, "releaseId": manifest_release_id} if manifest_release_id else None),
 }, ensure_ascii=False, indent=2))
 PY
 else
@@ -147,4 +165,7 @@ else
   echo "  signature: v2+v3, cert sha256 $SIGNER_CERT"
   echo "  zipalign: ok"
   echo "  source url: present in lib/$ABI/libapp.so"
+  if [ -n "$MANIFEST_RELEASE_ID" ]; then
+    echo "  manifest: verified (releaseId $MANIFEST_RELEASE_ID)"
+  fi
 fi

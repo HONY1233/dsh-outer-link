@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "contract": "2026-12-12",
+  "contractReleases": [
+    {
+      "contract": "2026-12-12",
+      "status": "current"
+    }
+  ],
+  "retentionCycles": 1,
+  "deprecated": []
+}

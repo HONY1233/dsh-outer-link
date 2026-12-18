@@ -12,6 +12,8 @@ import sys
 
 from jsonschema import Draft202012Validator
 
+import check_compat
+
 ROOT = pathlib.Path(__file__).parent
 FIXTURES = ROOT / "fixtures"
 
@@ -61,10 +63,16 @@ def main() -> int:
             print(f"{name}: missing members: {sorted(missing)}")
             errors += 1
 
+    compat_errors, compat_summary = check_compat.collect_errors()
+    for message in compat_errors:
+        print(message)
+    errors += len(compat_errors)
+
     if errors:
         print(f"{errors} contract error(s)")
         return 1
     print("contract fixtures OK")
+    print(compat_summary)
     return 0
 
 

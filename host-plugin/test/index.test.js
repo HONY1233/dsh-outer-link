@@ -14,7 +14,7 @@ const { apply, normalizeConfig } = await import('../src/index.js')
 const { issuePairing } = await import('../src/pairing.js')
 const { registerRoutes } = await import('../src/routes.js')
 
-const BASE = '/api/mobile/v2'
+const BASE = '/api/mobile/v1'
 const INSTANCE = 'test1'
 
 /** Fake Cordis context that records effects and route registrations. */
@@ -113,7 +113,7 @@ function openResponse(keys, method, path, ts, nonce, wire) {
   return JSON.parse(e2ee.open(keys.down, sealed, e2ee.downAad(method, path, ts, nonce)).toString('utf8'))
 }
 
-/** Build a signed v2 request for an authenticated route. */
+/** Build a signed v1 request for an authenticated route. */
 function signedRequest({ deviceKey, keyId, token, method, path, body }) {
   const keys = e2ee.deriveSessionKeys(Buffer.from(deviceKey, 'base64url'))
   const ts = Date.now()
@@ -256,7 +256,7 @@ test('idempotency cache replays once and rejects body mismatch', async () => {
 test('capabilities match the frozen contract shape', async () => {
   const { status, body } = await call(route('/capabilities'))
   assert.equal(status, 200)
-  assert.equal(body.proto, 2)
+  assert.equal(body.proto, 1)
   assert.deepEqual(body.features, ['sessions', 'stream', 'prompt', 'cancel', 'approvals', 'questions', 'tools', 'create', 'rename', 'search', 'models', 'workspaces', 'files', 'attachments', 'stats', 'git', 'terminal', 'plugins', 'pluginContent', 'sessionLifecycle', 'agentPresets', 'pluginGroups', 'connectionSummary', 'sessionRepair', 'rehandshake', 'p2p'])
   assert.deepEqual(body.host, { instanceId: INSTANCE, name: 'WSL Dev' })
   assert.deepEqual(body.limits, { messagePage: 50, attachmentBytes: 26_214_400, eventBatch: 200 })
@@ -401,7 +401,7 @@ test('pairs a device, lists it, and revokes it', async () => {
   })
   assert.equal(claim.status, 200)
   assert.equal(claim.body.ok, true)
-  assert.equal(claim.body.proto, 2)
+  assert.equal(claim.body.proto, 1)
 
   const payload = JSON.parse(e2ee.open(
     pairKey,
@@ -409,7 +409,17 @@ test('pairs a device, lists it, and revokes it', async () => {
     e2ee.pairAad(INSTANCE),
   ).toString('utf8'))
   assert.equal(typeof payload.token, 'string')
-  assert.equal(payload.proto, 2)
+  assert.equal(payload.proto, 1)
+
+  const auditPath = join(process.env.DSH_HOME, 'storages', 'dsh-mobile-gateway', 'audit.jsonl')
+  const auditRows = () => readFileSync(auditPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  const claimAudit = auditRows().findLast((row) => row.action === 'pair-claim')
+  assert.ok(claimAudit)
+  assert.equal(claimAudit.targetId, payload.deviceId)
+  assert.equal(claimAudit.deviceId, '')
+  assert.equal(claimAudit.result, 'ok')
+  assert.equal('enabled' in claimAudit, false)
+  assert.ok(!readFileSync(auditPath, 'utf8').includes(payload.token))
 
   // The ticket is single-use.
   const again = await call(route('/pair/claim'), {
@@ -437,6 +447,11 @@ test('pairs a device, lists it, and revokes it', async () => {
   assert.equal(renamed.status, 200)
   const renamedBody = openResponse(patchName.keys, 'PATCH', `${BASE}/devices/${payload.deviceId}`, patchName.ts, patchName.nonce, JSON.stringify(renamed.body))
   assert.equal(renamedBody.device.name, 'Renamed')
+  const renameAudit = auditRows().findLast((row) => row.action === 'device-rename')
+  assert.ok(renameAudit)
+  assert.equal(renameAudit.deviceId, payload.deviceId)
+  assert.equal(renameAudit.targetId, payload.deviceId)
+  assert.ok(!readFileSync(auditPath, 'utf8').includes('Renamed'))
 
   const patchScope = signedRequest({
     deviceKey, keyId, token: payload.token, method: 'PATCH', path: `${BASE}/devices/${payload.deviceId}`, body: { scope: 'admin' },
@@ -452,6 +467,10 @@ test('pairs a device, lists it, and revokes it', async () => {
   assert.equal(del.status, 200)
   const delBody = openResponse(delReq.keys, 'DELETE', `${BASE}/devices/${payload.deviceId}`, delReq.ts, delReq.nonce, JSON.stringify(del.body))
   assert.equal(delBody.ok, true)
+  const revokeAudit = auditRows().findLast((row) => row.action === 'device-revoke')
+  assert.ok(revokeAudit)
+  assert.equal(revokeAudit.deviceId, payload.deviceId)
+  assert.equal(revokeAudit.targetId, payload.deviceId)
 
   const afterReq = signedRequest({
     deviceKey, keyId, token: payload.token, method: 'GET', path: `${BASE}/devices`,
@@ -459,6 +478,33 @@ test('pairs a device, lists it, and revokes it', async () => {
   const after = await call(route('/devices'), afterReq.request)
   assert.equal(after.status, 401)
   assert.equal(after.body.error.code, 'unpaired')
+})
+
+test('viewer devices cannot rename or revoke even themselves', async () => {
+  const { DeviceStore } = await import('../src/store.js')
+  const deviceKey = randomBytes(32).toString('base64url')
+  const keyId = randomBytes(8).toString('hex')
+  const token = randomBytes(32).toString('base64url')
+  const store = new DeviceStore()
+  const created = store.create({ name: 'ReadOnly', keyId, deviceKey, credential: token, scope: 'viewer' })
+  try {
+    const rename = signedRequest({
+      deviceKey, keyId, token, method: 'PATCH', path: `${BASE}/devices/${created.deviceId}`, body: { name: 'Nope' },
+    })
+    const renamed = await call(route('/devices'), rename.request)
+    assert.equal(renamed.status, 403)
+    assert.equal(renamed.body.error.code, 'scope-denied')
+
+    const del = signedRequest({
+      deviceKey, keyId, token, method: 'DELETE', path: `${BASE}/devices/${created.deviceId}`,
+    })
+    const removed = await call(route('/devices'), del.request)
+    assert.equal(removed.status, 403)
+    assert.equal(removed.body.error.code, 'scope-denied')
+    assert.equal(store.list().some((item) => item.deviceId === created.deviceId), true)
+  } finally {
+    store.remove(created.deviceId)
+  }
 })
 
 test('registers the RTC signaling upgrade route at /rtc/ws', () => {

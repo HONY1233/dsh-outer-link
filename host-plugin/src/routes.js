@@ -1,5 +1,5 @@
 /**
- * HTTP routes for the v2 contract.
+ * HTTP routes for the v1 contract.
  *
  * Public: health, capabilities, pair/claim. Device routes authenticate the
  * caller inside the handler because the gateway owns device credentials, not
@@ -9,6 +9,7 @@
  */
 import request from './vendor/e2ee-request.cjs'
 
+import { appendAudit } from './audit.js'
 import { authenticate, reply } from './auth.js'
 import { sendError, sendJson } from './http.js'
 import { registerInteractionRoutes } from './interactions.js'
@@ -109,7 +110,7 @@ function guard(answer, allow = 'GET, HEAD') {
 }
 
 /**
- * Register every v2 route.
+ * Register every v1 route.
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context owning the registrations.
  * @param {ReturnType<import('./index.js').normalizeConfig>} config - normalized config.
  * @returns {void}
@@ -124,7 +125,7 @@ export function registerRoutes(ctx, config, options = {}) {
 
   const capabilities = guard((_req, res) => {
     sendJson(res, 200, {
-      proto: 2,
+      proto: 1,
       contract: config.contract,
       minApp: 0,
       features: [...config.features, ...(config.rtc?.enabled === true ? ['p2p'] : [])],
@@ -210,6 +211,11 @@ export function registerRoutes(ctx, config, options = {}) {
       sendError(res, result.status, result.code, result.message)
       return
     }
+    appendAudit({
+      action: 'pair-claim',
+      targetId: result.device?.deviceId,
+      result: 'ok',
+    })
     sendJson(res, 200, result.body)
   }, 'POST')
 
@@ -256,8 +262,12 @@ export function registerRoutes(ctx, config, options = {}) {
     if (req.method === 'PATCH') {
       const isSelf = deviceId === auth.device.deviceId
       const changesScope = auth.body.scope !== undefined
-      // Renaming your own device is self-service; anything else, including any
-      // scope change, needs an admin device.
+      // Every scope is read-only until operator; renaming your own device is
+      // self-service from operator up, anything else needs admin.
+      if (!scopeAllows(auth.device, 'operator')) {
+        sendError(res, 403, 'scope-denied', '这台设备只能查看，不能管理设备')
+        return
+      }
       if (!scopeAllows(auth.device, 'admin') && (changesScope || !isSelf)) {
         sendError(res, 403, 'scope-denied', '需要管理员设备才能修改其它设备或权限')
         return
@@ -286,12 +296,32 @@ export function registerRoutes(ctx, config, options = {}) {
         sendError(res, 404, 'not-found', '设备不存在')
         return
       }
+      if (patch.name !== undefined) {
+        appendAudit({
+          deviceId: auth.device.deviceId,
+          action: 'device-rename',
+          targetId: deviceId,
+          result: 'ok',
+        })
+      }
+      if (patch.scope !== undefined) {
+        appendAudit({
+          deviceId: auth.device.deviceId,
+          action: 'device-scope',
+          targetId: deviceId,
+          result: 'ok',
+        })
+      }
       const row = store.list(auth.device.deviceId).find((item) => item.deviceId === deviceId)
       reply(req, res, auth, { ok: true, device: row }, sendJson)
       return
     }
 
     if (req.method === 'DELETE') {
+      if (!scopeAllows(auth.device, 'operator')) {
+        sendError(res, 403, 'scope-denied', '这台设备只能查看，不能管理设备')
+        return
+      }
       if (!scopeAllows(auth.device, 'admin') && deviceId !== auth.device.deviceId) {
         sendError(res, 403, 'scope-denied', '需要管理员设备才能撤销其它设备')
         return
@@ -303,6 +333,12 @@ export function registerRoutes(ctx, config, options = {}) {
       // A revoked device must lose its live SSE immediately, not on the next
       // request it happens to make.
       dropDeviceStreams(deviceId)
+      appendAudit({
+        deviceId: auth.device.deviceId,
+        action: 'device-revoke',
+        targetId: deviceId,
+        result: 'ok',
+      })
       reply(req, res, auth, { ok: true }, sendJson)
       return
     }

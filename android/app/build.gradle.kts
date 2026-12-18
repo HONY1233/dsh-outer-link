@@ -39,8 +39,8 @@ android {
         applicationId = "dev.dsh.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.5.4"
+        versionCode = 12
+        versionName = "0.5.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -130,6 +130,10 @@ listOf("debug", "release").forEach { variant ->
 val syncLegalAssets = tasks.register<Sync>("syncLegalAssets") {
     from(rootProject.file("LICENSE")) { into("legal") }
     from(rootProject.projectDir.resolve("../THIRD_PARTY_NOTICES.md")) { into("legal") }
+    from(rootProject.projectDir.resolve("engine/LICENSE.node.txt")) {
+        into("legal")
+        rename { "LICENSE.node.txt" }
+    }
     into(layout.buildDirectory.dir("generated/legalAssets"))
 }
 android.sourceSets.getByName("main").assets.srcDir(
@@ -145,6 +149,7 @@ dependencies {
     implementation(project(":core:net"))
     implementation(project(":core:tailnet"))
     implementation(project(":core:design"))
+    implementation(project(":engine"))
     implementation(project(":flutter"))
 
     implementation(libs.androidx.core.ktx)

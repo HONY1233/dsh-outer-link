@@ -13,11 +13,11 @@ import 'theme.dart';
 /// and on the startup splash.
 ///
 /// Port of the official web decoration (`home-whale`): a 137-frame atlas of
-/// 192×108 dot fields, played once per trigger over 5.7s at 24fps. The host
-/// page shows it grayscale at 18% below the conversation content; on mobile
-/// the blank home is the only conversation state it appears in, and the splash
-/// runs it bolder and twice as fast while connecting. Tapping blank space on
-/// the conversation replays it, matching the desktop's blank-click trigger.
+/// 192×108 dot fields, played once over 5.7s at 24fps. The host page shows it
+/// grayscale at 18% below the conversation content; on mobile the splash runs
+/// it bolder and twice as fast for one complete pass before the app moves on.
+/// Tapping blank space on the conversation replays it, matching the desktop's
+/// blank-click trigger.
 ///
 /// The web decoration alternates a dot fill and code-lettering fill. Mobile
 /// keeps the dot fill: 7px code lettering is not readable on a phone and adds
@@ -40,31 +40,35 @@ class PixelWhale extends StatefulWidget {
   const PixelWhale({
     super.key,
     this.autoplay = true,
-    this.repeat = false,
     this.intensity = 1,
     this.speed = 1,
     this.color = DshColors.textMuted,
     this.controller,
+    this.onCompleted,
   });
 
-  /// Play once when the atlas finishes loading, before any tap.
+  /// Play once when the atlas finishes loading, before any tap. The splash
+  /// keeps this false until the platform splash is gone so the full pass is
+  /// visible rather than running behind the system splash.
   final bool autoplay;
-
-  /// Restart after the 5.7s breach; used by the startup splash.
-  final bool repeat;
 
   /// Multiplies the authored ink level. The splash is bolder than the
   /// conversation background, which stays at 1.
   final double intensity;
 
-  /// Playback rate. The splash runs at 2× so the breach is legible during
-  /// its short gated duration; the conversation keeps the desktop timing.
+  /// Playback rate. The splash runs at 2× so one full pass takes 2.85s; the
+  /// conversation keeps the desktop timing.
   final double speed;
 
   final Color color;
 
   /// Optional external trigger for blank-space taps.
   final PixelWhaleController? controller;
+
+  /// Called once after a complete pass, or as soon as playback is skipped
+  /// (atlas load failure or reduced motion). The startup splash uses this to
+  /// hold the screen for the whole animation before entering the app.
+  final VoidCallback? onCompleted;
 
   @override
   State<PixelWhale> createState() => _PixelWhaleState();
@@ -95,6 +99,7 @@ class _PixelWhaleState extends State<PixelWhale>
   bool _loading = false;
   bool _failed = false;
   bool _autoplayPending = false;
+  bool _completedNotified = false;
 
   @override
   void initState() {
@@ -103,7 +108,7 @@ class _PixelWhaleState extends State<PixelWhale>
     _autoplayPending = widget.autoplay;
     if (widget.autoplay) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _load();
+        if (mounted) _play();
       });
     }
   }
@@ -114,6 +119,12 @@ class _PixelWhaleState extends State<PixelWhale>
     if (old.controller != widget.controller) {
       if (old.controller?._state == this) old.controller?._state = null;
       widget.controller?._state = this;
+    }
+    if (!old.autoplay && widget.autoplay) {
+      _autoplayPending = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _play();
+      });
     }
   }
 
@@ -133,9 +144,7 @@ class _PixelWhaleState extends State<PixelWhale>
       final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
       final frame = await codec.getNextFrame();
       final image = frame.image;
-      final bytes = await image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      );
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
       if (!mounted || bytes == null) {
         image.dispose();
         return;
@@ -154,13 +163,12 @@ class _PixelWhaleState extends State<PixelWhale>
         bytes.lengthInBytes,
       );
       setState(() {});
-      if (_autoplayPending) {
-        _autoplayPending = false;
-        _play();
-      }
+      if (_autoplayPending) _play();
     } catch (_) {
-      // Decoration only: a missing or undecodable atlas leaves the page alone.
+      // Decoration only: a missing or undecodable atlas leaves the page alone,
+      // but the splash must still be released rather than hang on it.
       _failed = true;
+      if (_autoplayPending) _notifyCompleted();
     } finally {
       _loading = false;
     }
@@ -169,13 +177,24 @@ class _PixelWhaleState extends State<PixelWhale>
   bool get _reducedMotion => MediaQuery.disableAnimationsOf(context);
 
   void _play() {
-    if (!mounted || _failed) return;
+    if (!mounted) return;
+    if (_failed) {
+      _autoplayPending = false;
+      _notifyCompleted();
+      return;
+    }
     if (_rgba == null) {
       _autoplayPending = true;
       _load();
       return;
     }
-    if (_reducedMotion || _ticker.isActive) return;
+    _autoplayPending = false;
+    if (_reducedMotion) {
+      _notifyCompleted();
+      return;
+    }
+    if (_ticker.isActive) return;
+    _completedNotified = false;
     setState(() {
       _index = 0;
       _fade = 0;
@@ -183,12 +202,17 @@ class _PixelWhaleState extends State<PixelWhale>
     _ticker.start();
   }
 
+  void _notifyCompleted() {
+    if (_completedNotified || widget.onCompleted == null) return;
+    _completedNotified = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onCompleted?.call();
+    });
+  }
+
   void _tick(Duration elapsed) {
-    var progress =
+    final progress =
         elapsed.inMicroseconds * widget.speed / _duration.inMicroseconds;
-    // The splash loops while it is up; keeping the ticker alive and wrapping
-    // the clock is smoother than stop/start (the fades meet at zero anyway).
-    if (widget.repeat) progress %= 1;
     if (progress >= 1) {
       _ticker.stop();
       if (mounted) {
@@ -197,6 +221,7 @@ class _PixelWhaleState extends State<PixelWhale>
           _fade = 0;
         });
       }
+      _notifyCompleted();
       return;
     }
     final next = math.min(_frames - 1, (progress * _frames).floor());
@@ -313,12 +338,13 @@ class _WhalePainter extends CustomPainter {
     // Mobile keeps the whole whale: the desktop formula grows the scene past
     // the phone width, which would cut the head and tail off.
     final sceneWidth = math.min(size.width * 0.96, 900.0);
-    final sceneHeight = sceneWidth * _PixelWhaleState._cellHeight /
-        _PixelWhaleState._cellWidth;
+    final sceneHeight =
+        sceneWidth * _PixelWhaleState._cellHeight / _PixelWhaleState._cellWidth;
     final left = (size.width - sceneWidth) / 2;
     final top = size.height * 0.43 - sceneHeight / 2;
     final cell = sceneWidth / _PixelWhaleState._cellWidth;
-    final ink = _PixelWhaleState._layerOpacity *
+    final ink =
+        _PixelWhaleState._layerOpacity *
         _PixelWhaleState._activeOpacity *
         0.8 *
         fade *

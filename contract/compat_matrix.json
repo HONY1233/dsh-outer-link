@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "contract": "2026-12-12",
+  "scenarios": [
+    {
+      "id": "new-client-old-host",
+      "description": "Current client against an older host that lacks the 0.5.0 capability bits and additive fields.",
+      "capabilities": "fixtures/compat/capabilities-old-host.json",
+      "absentFeatures": [
+        "pluginGroups",
+        "connectionSummary",
+        "sessionRepair",
+        "rehandshake",
+        "p2p"
+      ],
+      "fallbacks": {
+        "connectionSummary": "GET /connection returns 404; client falls back to authenticated GET /sessions",
+        "rehandshake": "POST /connection/rehandshake returns 404; client hides the action and keeps normal reconnect",
+        "pluginGroups": "GET /plugins has no groups/revision; client flattens items into the legacy list",
+        "sessionRepair": "GET /messages has no resyncRequired; client keeps the existing gap-fill path",
+        "p2p": "capabilities has no p2p bit; client hides P2P controls and stays on direct lines"
+      },
+      "checks": [
+        {
+          "fixture": "fixtures/compat/plugins-flat-old-host.json",
+          "requiredKeys": [
+            "ok",
+            "unavailable",
+            "items"
+          ],
+          "forbiddenKeys": [
+            "groups",
+            "revision"
+          ]
+        },
+        {
+          "fixture": "fixtures/compat/baseline-old-host.json",
+          "eventDef": "Baseline",
+          "missingOptional": [
+            "data.generation",
+            "data.resumeFrom"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "old-client-new-host",
+      "description": "Older client against the current host; new fields remain additive and capability-gated.",
+      "capabilities": "fixtures/compat/capabilities-current.json",
+      "presentFeatures": [
+        "sessions",
+        "prompt",
+        "cancel",
+        "approvals",
+        "questions",
+        "tools",
+        "stream",
+        "queue",
+        "attachments",
+        "workspaces",
+        "files",
+        "models",
+        "search",
+        "terminal",
+        "push",
+        "create",
+        "rename",
+        "stats",
+        "git",
+        "plugins",
+        "pluginContent",
+        "sessionLifecycle",
+        "agentPresets",
+        "pluginGroups",
+        "connectionSummary",
+        "sessionRepair",
+        "rehandshake",
+        "p2p"
+      ],
+      "checks": [
+        {
+          "fixture": "fixtures/plugins-grouped.json",
+          "requiredKeys": [
+            "ok",
+            "unavailable",
+            "items",
+            "groups",
+            "revision"
+          ]
+        }
+      ]
+    }
+  ]
+}

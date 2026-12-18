@@ -63,14 +63,21 @@ Future<void> startNewSession(
                     ),
                   ),
                 ),
-                ListTile(
-                  leading: const Icon(
-                    Icons.folder_special_outlined,
-                    size: 20,
+                if (live.workspaces.isEmpty && !live.workspacesLoading)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 8, 20, 12),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '还没有已登记工作区。请先在电脑端 DSH 或“工作区与文件”页添加工作区，再新建会话。',
+                        style: TextStyle(
+                          color: DshColors.textMuted,
+                          fontSize: 12,
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
                   ),
-                  title: const Text('使用默认目录'),
-                  onTap: () => Navigator.pop(sheetContext, ''),
-                ),
                 for (final workspace in live.workspaces)
                   ListTile(
                     leading: const Icon(Icons.folder_outlined, size: 20),
@@ -110,10 +117,8 @@ Future<void> startNewSession(
         },
       ),
     );
-    if (choice == null || !context.mounted) return;
-    await bridge.createSession(
-      workspaceId: choice.isEmpty ? null : choice,
-    );
+    if (choice == null || choice.isEmpty || !context.mounted) return;
+    await bridge.createSession(workspaceId: choice);
   } catch (error) {
     if (context.mounted) showBridgeError(context, error);
   } finally {

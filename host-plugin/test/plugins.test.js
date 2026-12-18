@@ -13,7 +13,7 @@ process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-mobile-gateway-plugins-')
 const { apply } = await import('../src/index.js')
 const { DeviceStore } = await import('../src/store.js')
 
-const BASE = '/api/mobile/v2'
+const BASE = '/api/mobile/v1'
 const INSTANCE = 'plugins1'
 
 function mockResponse() {

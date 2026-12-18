@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'bridge.dart';
+import 'cordis_sheet.dart';
 import 'drawers.dart';
+import 'feedback_sheet.dart';
 import 'glass.dart';
+import 'lsp_sheet.dart';
 import 'models.dart';
 import 'plugin_content.dart';
 import 'theme.dart';
@@ -124,13 +127,18 @@ class _SessionToolsSheetState extends State<SessionToolsSheet> {
     final conversation = _conversation;
     if (conversation == null) {
       return const SafeArea(
-        child: SizedBox(
-          height: 180,
-          child: Center(child: Text('会话已关闭')),
-        ),
+        child: SizedBox(height: 180, child: Center(child: Text('会话已关闭'))),
       );
     }
     final state = _state;
+    final surfaces = state.surfaceStates;
+    // Missing/absent surface states degrade entries explicitly instead of
+    // presenting dead controls; legacy hosts without the closed map keep the
+    // existing entries.
+    bool surfaceAvailable(String key) =>
+        surfaces.isEmpty || surfaces[key] != 'absent';
+    final runtimePanelsAvailable = surfaceAvailable('runtimePanels');
+    final feedbackAvailable = surfaceAvailable('feedback');
     final connected = conversation.connected;
     final running = conversation.running;
     final hostLabel =
@@ -304,7 +312,10 @@ class _SessionToolsSheetState extends State<SessionToolsSheet> {
                           _closeShell();
                           widget.onOpenFloat();
                         },
-                        icon: const Icon(Icons.picture_in_picture_alt, size: 16),
+                        icon: const Icon(
+                          Icons.picture_in_picture_alt,
+                          size: 16,
+                        ),
                         label: const Text('在浮窗中查看插件内容'),
                         style: OutlinedButton.styleFrom(
                           visualDensity: VisualDensity.compact,
@@ -316,6 +327,7 @@ class _SessionToolsSheetState extends State<SessionToolsSheet> {
                   PluginContentPanel(
                     bridge: widget.bridge,
                     conversation: conversation,
+                    state: state,
                     expandedJobId: _expandedJobId,
                     onToggleJob: _toggleJob,
                     onOpenSubagent: _openSubagent,
@@ -353,6 +365,53 @@ class _SessionToolsSheetState extends State<SessionToolsSheet> {
                     subtitle: '上下文、token 与回合',
                     onTap: () => _runThenClose(widget.onStats),
                   ),
+                  if (runtimePanelsAvailable)
+                    DshDrawerItem(
+                      icon: Icons.travel_explore_outlined,
+                      label: 'LSP 查询',
+                      subtitle: '定义、引用、实现与悬停（只读）',
+                      onTap: () {
+                        showLspSheet(
+                          context,
+                          bridge: widget.bridge,
+                          state: _state,
+                          defaultWorkspaceRoot:
+                              cwd ?? workspace?.path ?? '',
+                        );
+                        _closeShell();
+                      },
+                    ),
+                  if (runtimePanelsAvailable)
+                    DshDrawerItem(
+                      icon: Icons.account_tree_outlined,
+                      label: 'Cordis 运行时',
+                      subtitle: '只读查询宿主与客户端契约',
+                      onTap: () {
+                        showCordisSheet(
+                          context,
+                          bridge: widget.bridge,
+                          state: _state,
+                        );
+                        _closeShell();
+                      },
+                    ),
+                  if (feedbackAvailable)
+                    DshDrawerItem(
+                      icon: Icons.rate_review_outlined,
+                      label: '反馈',
+                      subtitle: '消息与会话反馈 · 不进入模型上下文',
+                      onTap: () {
+                        final sessionId = _conversation?.sessionId ?? '';
+                        if (sessionId.isEmpty) return;
+                        showFeedbackSheet(
+                          context,
+                          bridge: widget.bridge,
+                          state: _state,
+                          sessionId: sessionId,
+                        );
+                        _closeShell();
+                      },
+                    ),
                   if (state.webUiUrl.isNotEmpty)
                     DshDrawerItem(
                       icon: Icons.public_outlined,

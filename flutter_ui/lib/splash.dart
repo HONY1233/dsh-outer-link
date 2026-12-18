@@ -5,18 +5,32 @@ import 'glass.dart';
 import 'pixel_whale.dart';
 import 'theme.dart';
 
-/// Startup surface shown until the platform splash is gone and the bridge has
-/// had one short beat to connect.
+/// Startup surface shown until the platform splash is gone and the pixel whale
+/// has completed one full pass.
 ///
-/// The desktop pixel whale fills the upper stage and loops at 2×, so the breach
-/// is legible during the roughly one-second gated window. The wordmark and
-/// connection state sit low enough not to cover the artwork. The whale stops on
-/// its own under reduced motion; the rest of the surface still renders.
+/// The desktop pixel whale fills the upper stage and plays once at 2× (about
+/// 2.85s). [animationActive] holds playback until the platform splash is gone,
+/// so the pass starts in full view; [onAnimationCompleted] fires at the end of
+/// that pass (or immediately if the atlas cannot load or motion is reduced).
+/// The wordmark and connection state sit low enough not to cover the artwork.
 class SplashScreen extends StatelessWidget {
-  const SplashScreen({super.key, this.error, required this.onRetry});
+  const SplashScreen({
+    super.key,
+    this.error,
+    required this.onRetry,
+    this.animationActive = true,
+    this.onAnimationCompleted,
+  });
 
   final Object? error;
   final Future<void> Function() onRetry;
+
+  /// Starts the whale's single pass once the platform splash is really gone.
+  final bool animationActive;
+
+  /// Reports that the whale pass has finished (or was skipped); the app should
+  /// not leave the splash before this fires.
+  final VoidCallback? onAnimationCompleted;
 
   @override
   Widget build(BuildContext context) {
@@ -29,12 +43,13 @@ class SplashScreen extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               // Startup animation: the same desktop pixel whale, bolder and
-              // faster, looping for as long as the bridge takes to connect.
+              // faster, played through once in full view before entering.
               Semantics(
                 image: true,
                 label: 'DeepSeek Harness 正在启动：像素鲸鱼',
-                child: const PixelWhale(
-                  repeat: true,
+                child: PixelWhale(
+                  autoplay: animationActive,
+                  onCompleted: onAnimationCompleted,
                   intensity: 3.2,
                   speed: 2,
                   color: DshColors.primary,

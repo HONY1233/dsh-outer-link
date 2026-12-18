@@ -6,6 +6,7 @@ import 'bridge.dart';
 import 'drawers.dart';
 import 'glass.dart';
 import 'models.dart';
+import 'new_session.dart';
 import 'theme.dart';
 import 'vector_motion.dart';
 import 'widgets.dart';
@@ -141,7 +142,13 @@ class _SessionListPanelState extends State<SessionListPanel> {
     }
   }
 
+  bool _surfaceAvailable(String key) {
+    final surfaces = widget.state.surfaceStates;
+    return surfaces.isEmpty || surfaces[key] != 'absent';
+  }
+
   Future<void> _actions(DshSession session) async {
+    final canRename = _surfaceAvailable('sessionTitle');
     final action = await showDshSheet<String>(
       context: context,
       showDragHandle: true,
@@ -149,10 +156,11 @@ class _SessionListPanelState extends State<SessionListPanel> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _ActionRow(
-              label: '重命名',
-              onTap: () => Navigator.of(sheetContext).pop('rename'),
-            ),
+            if (canRename)
+              _ActionRow(
+                label: '重命名',
+                onTap: () => Navigator.of(sheetContext).pop('rename'),
+              ),
             _ActionRow(
               label: session.pinned ? '取消置顶' : '置顶',
               onTap: () => Navigator.of(sheetContext).pop('pin'),
@@ -216,20 +224,24 @@ class _SessionListPanelState extends State<SessionListPanel> {
 
     final header = <Widget>[];
     final children = <Widget>[];
+    final searchAvailable = _surfaceAvailable('sessionTitle');
 
     // Search + tab controls stay at the top of the session panel.
     Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
       child: Row(
         children: [
-          Expanded(
-            child: _SearchToggleField(
-              searching: _searching,
-              controller: _searchController,
-              onToggle: _toggleSearch,
-              onChanged: _onQueryChanged,
-            ),
-          ),
+          if (searchAvailable)
+            Expanded(
+              child: _SearchToggleField(
+                searching: _searching,
+                controller: _searchController,
+                onToggle: _toggleSearch,
+                onChanged: _onQueryChanged,
+              ),
+            )
+          else
+            const Spacer(),
           IconButton(
             onPressed: state.sessionsLoading
                 ? null
@@ -297,7 +309,7 @@ class _SessionListPanelState extends State<SessionListPanel> {
         padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
         child: ErrorBanner(
           state.createSessionError,
-          onRetry: widget.bridge.createSession,
+          onRetry: () => startNewSession(context, widget.bridge, widget.state),
         ),
       ).let(header.add);
     }

@@ -85,7 +85,7 @@ func parseFrame(data []byte) (typ byte, id uint32, payload []byte, ok bool) {
 
 // tunnel carries framed HTTP requests from the phone to the upstream host and
 // streams responses back. The gateway stays outside the security boundary: the
-// v2 signature/E2EE headers pass through untouched.
+// v1 signature/E2EE headers pass through untouched.
 type tunnel struct {
 	upstream *url.URL
 	client   *http.Client

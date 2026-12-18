@@ -24,6 +24,9 @@ Map<String, dynamic> _content({
   List<Map<String, dynamic>> jobs = const [],
   List<Map<String, dynamic>> others = const [],
   Map<String, dynamic>? plan,
+  Map<String, dynamic>? goal,
+  List<Map<String, dynamic>> skills = const [],
+  List<Map<String, dynamic>> workflows = const [],
   String? deliverableError,
   List<Map<String, dynamic>> sources = const [],
 }) => {
@@ -37,6 +40,9 @@ Map<String, dynamic> _content({
     'tasks': _section(tasks),
     'jobs': _section(jobs),
     'plan': plan ?? {'count': 0, 'items': [], 'active': false},
+    'goal': ?goal,
+    'skills': _section(skills),
+    'workflows': _section(workflows),
     'others': _section(others),
   },
 };
@@ -65,6 +71,7 @@ Map<String, dynamic> _conversation({
 Widget _panel(
   Map<String, dynamic> conversation, {
   DshBridge? bridge,
+  DshAppState? state,
   String? expandedJobId,
   ValueChanged<String?>? onToggleJob,
   ValueChanged<DshSubagent>? onOpenSubagent,
@@ -75,6 +82,7 @@ Widget _panel(
       child: PluginContentPanel(
         bridge: bridge ?? DshBridge(),
         conversation: DshConversation.fromMap(conversation),
+        state: state,
         expandedJobId: expandedJobId,
         onToggleJob: onToggleJob ?? (_) {},
         onOpenSubagent: onOpenSubagent ?? (_) {},
@@ -553,5 +561,99 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pump(const Duration(milliseconds: 400));
     expect(calls, contains('clearDeliverable'));
+  });
+
+  testWidgets('runtime panels render goal, workflow and skills with admin actions', (
+    tester,
+  ) async {
+    final methods = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      methods.add(call);
+      return {'ok': true};
+    });
+    final state = DshAppState.fromMap({
+      'revision': 1,
+      'credentials': {
+        'baseUrl': 'http://127.0.0.1:3090',
+        'instanceId': 'dev4001',
+        'deviceId': 'd1',
+      },
+      'myScope': 'admin',
+      'goalNotice': '已更新目标',
+    });
+    await tester.pumpWidget(
+      _panel(
+        _conversation(
+          content: _content(
+            goal: {
+              'id': 'goal-1',
+              'revision': 2,
+              'objective': 'Ship runtime panel',
+              'phase': 'active',
+              'maxGoalRounds': 6,
+              'roundsStarted': 1,
+              'blockedReason': {'code': 'x', 'message': '等待审批'},
+            },
+            workflows: [
+              {
+                'id': 'workflow-run-1',
+                'name': 'survey',
+                'status': 'running',
+                'seq': 2,
+                'phases': [
+                  {
+                    'phase': 'scan',
+                    'members': [
+                      {
+                        'seq': 0,
+                        'label': 'worker',
+                        'status': 'running',
+                        'childId': 'c1',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+            skills: [
+              {
+                'name': 'release',
+                'description': 'Release helper',
+                'modelInvocable': true,
+              },
+              {'name': 'only-user', 'description': '', 'modelInvocable': false},
+            ],
+          ),
+        ),
+        state: state,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('目标'), findsOneWidget);
+    expect(find.text('Ship runtime panel'), findsOneWidget);
+    expect(find.text('进行中'), findsOneWidget);
+    expect(find.textContaining('第 1/6 轮'), findsOneWidget);
+    expect(find.textContaining('等待审批'), findsOneWidget);
+    expect(find.text('已更新目标'), findsOneWidget);
+    expect(find.text('工作流 · 1'), findsOneWidget);
+    expect(find.text('survey'), findsOneWidget);
+    expect(find.textContaining('1 阶段 · 1 成员'), findsOneWidget);
+    expect(find.text('技能 · 2'), findsOneWidget);
+    expect(find.text('/release'), findsOneWidget);
+    expect(find.textContaining('仅用户'), findsOneWidget);
+
+    await tester.tap(find.text('暂停'));
+    await tester.pump();
+    final pause = methods.firstWhere((call) => call.method == 'goalAction');
+    expect(pause.arguments['sessionId'], 's1');
+    expect(pause.arguments['action'], 'pause');
+    expect(pause.arguments['refId'], 'goal-1');
+    expect(pause.arguments['refRevision'], 2);
+
+    await tester.tap(find.text('survey'));
+    await tester.pumpAndSettle();
+    expect(find.text('scan'), findsOneWidget);
+    expect(find.text('worker'), findsOneWidget);
   });
 }

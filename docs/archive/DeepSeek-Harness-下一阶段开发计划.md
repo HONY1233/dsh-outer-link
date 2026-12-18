@@ -1,10 +1,10 @@
 # DeepSeek Harness 手机端下一阶段开发计划（0.3.0 候选）
 
-> **⚠️ 历史记录**：0.3.0 阶段计划，已实施并冻结；现行总纲见 [`DeepSeek-Harness-插件与APK总体规格书.md`](../../DeepSeek-Harness-插件与APK总体规格书.md)。
+> **⚠️ 历史记录**：0.3.0 阶段计划，已实施并冻结；现行总纲见 [`DeepSeek-Harness-插件与APK总体规格书.md`](../spec/DeepSeek-Harness-插件与APK总体规格书.md)。
 > **状态（2026-12-15）**：**0.3.0 已实施**。界面 v4、插件悬浮窗 MVP、矢量动效 Tier 0/Tier 1 与插件命名对齐 P0/P1 均已完成；Flutter 167 测试 / 12 golden 通过，analyze 0 issue，Android 构建与宿主/契约门禁见验收记录。P2 fork 发布名不在本轮。
-> **当时版本**：`0.3.1 (5)`（`0.3.0` 热点修复：P2P 隧道支持 HTTPS 线路并增加失败回退），见 [`DeepSeek-Harness-APK开发文档.md`](../../DeepSeek-Harness-APK开发文档.md)。
+> **当时版本**：`0.3.1 (5)`（`0.3.0` 热点修复：P2P 隧道支持 HTTPS 线路并增加失败回退），见 [`DeepSeek-Harness-APK开发文档.md`](../dev/DeepSeek-Harness-APK开发文档.md)。
 > **依据方案**：[`界面设计方案-v4`](DeepSeek-Harness-界面设计方案-v4.md)、[`插件命名与对齐方案`](DeepSeek-Harness-插件命名与对齐方案.md)、[`插件悬浮窗方案`](DeepSeek-Harness-插件悬浮窗方案.md)、[`矢量动效方案`](DeepSeek-Harness-矢量动效方案.md)。
-> **名称约定**：对外显示统一为 **DeepSeek Harness**；`dev.dsh.mobile`、`dshpair://`、`DSH_*`、`/api/mobile/v2`、Kotlin 包名等内部标识保持不变。
+> **名称约定**：对外显示统一为 **DeepSeek Harness**；`dev.dsh.mobile`、`dshpair://`、`DSH_*`、`/api/mobile/v1`、Kotlin 包名等内部标识保持不变。
 
 ---
 
@@ -156,7 +156,7 @@
 | 浮窗轮询与抽屉轮询重复/泄漏 | 流量与耗电异常 | 轮询归属集中到共享控制器；关闭事件统一释放；测试断言无残留定时器 |
 | `morphnext` 较新（0.8.0）、Skia 字体轮廓差异 | 形变异常或树摇问题 | 先半天 spike；只用 `contour`；缺字体/异常时回退普通 `Icon`；失败则只保留 Tier 0 |
 | 布局大改导致 golden 大量重写 | 工期膨胀 | 随 P0–P3 分阶段更新，不堆积到末尾；保留关键 Key 与语义标签 |
-| 命名清理误改内部标识 | 协议/安装路径断裂 | 按白名单 grep 验收；`dev.dsh.mobile`、`dshpair://`、`DSH_*`、`/api/mobile/v2`、模块名不改 |
+| 命名清理误改内部标识 | 协议/安装路径断裂 | 按白名单 grep 验收；`dev.dsh.mobile`、`dshpair://`、`DSH_*`、`/api/mobile/v1`、模块名不改 |
 | 其他会话并行修改工作区 | 提交混杂 | 本轮每项单独提交；不提交/回退与本轮无关的文档重命名与改动 |
 
 **已确认决策（2026-12-15）**：

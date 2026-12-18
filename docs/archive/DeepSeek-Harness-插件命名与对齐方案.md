@@ -1,7 +1,7 @@
 # DeepSeek Harness 插件命名与对齐方案
 
 > **状态（2026-12-15）**：**P0/P1 宿主与 Flutter 侧均已实施，桌面配对/设备管理面板已补**——`host-plugin/` 现可作为 DSH 桌面插件 bundle 安装（`dsh.bundle.patch`、`cordis.patch.yml`、`locale` meta、`icon.png`）；品牌显示名对齐、网关自身保护/展示、`plugin-content` 的 `sources`/`pluginTitle` 增量已落地；Flutter 侧解析 `protected` 并展示“连接依赖 · 不可关闭”，`others` 按插件来源分组与独立折叠已落地；桌面设置页新增“移动网关”面板（`dsh.client`、`client/client.js`、`settings.section`）并配套本地控制面路由 `/api/mobile-gateway/panel/*`（生成二维码、复制配对串、设备改名/作用域/撤销）。`host-plugin` 130/130、Flutter 152/152 测试通过，`plugins.png` golden 已更新。**待实施**：P2 fork 发布名（随 v4 fork 与发布决定）。
-> **关联**：[`DeepSeek-Harness-插件开发文档.md`](DeepSeek-Harness-插件开发文档.md)、[`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md)、[`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md)、[`DeepSeek-Harness-界面设计方案-v4.md`](DeepSeek-Harness-界面设计方案-v4.md)、[`DeepSeek-Harness-手机端美化开发文档.md`](../../DeepSeek-Harness-手机端美化开发文档.md)
+> **关联**：[`DeepSeek-Harness-插件开发文档.md`](DeepSeek-Harness-插件开发文档.md)、[`DeepSeek-Harness-插件集成方案-v4.md`](DeepSeek-Harness-插件集成方案-v4.md)、[`DeepSeek-Harness-插件悬浮窗方案.md`](DeepSeek-Harness-插件悬浮窗方案.md)、[`DeepSeek-Harness-界面设计方案-v4.md`](DeepSeek-Harness-界面设计方案-v4.md)、[`DeepSeek-Harness-手机端美化开发文档.md`](../dev/DeepSeek-Harness-手机端美化开发文档.md)
 > **命名约定来源**：[`README.md`](README.md) 的“命名约定”——**显示名统一 DeepSeek Harness；协议/构建/存储等内部标识保持 `dsh` / `DSH` 不变**。
 
 ---
@@ -40,15 +40,15 @@
 | `host-plugin/README.md` 标题与正文 | `# dsh-mobile-gateway` / DSH | **改**：标题 `# DeepSeek Harness 移动网关（dsh-mobile-gateway）`，正文显示名改 DeepSeek Harness；标识、路径、命令、环境变量保持原样 | 文档展示层；保留括号内包名便于检索 |
 | `src/**` 注释/JSDoc 里的 “DSH” | `DSH mobile gateway plugin.`、`DSH web origin` 等 | **改**为 DeepSeek Harness；“DSH_HOME”“DSH 0.2.3”等宿主名/环境变量保留 | 纯注释；避免下次全局替换误伤变量 |
 | `src/rtc/tunnel.js:231` 错误文本 | `'DSH host is unreachable'` | **改**为 `'DeepSeek Harness host is unreachable'`（或中文 `DeepSeek Harness 宿主不可达`，与现有错误语言一致即可） | P2P 数据面错误会透传到手机端 |
-| `src/discovery.js:81` mDNS 友好标签 | `DSH-${instanceId}` | **改**为 `DeepSeek Harness-${instanceId}` | 仅显示；`LanDiscovery.kt` 只依赖 TXT `proto=2`、`instance`、`path`、`name`，服务名只当 map key；`label()` 会截断到 DNS 标签上限 |
+| `src/discovery.js:81` mDNS 友好标签 | `DSH-${instanceId}` | **改**为 `DeepSeek Harness-${instanceId}` | 仅显示；`LanDiscovery.kt` 只依赖 TXT `proto=1`、`instance`、`path`、`name`，服务名只当 map key；`label()` 会截断到 DNS 标签上限 |
 | `src/discovery.js` `hostFqdn` | `dsh-host-<instanceId>.local` | **保留** | 内部 DNS 主机名，用户几乎看不到；改名没有收益 |
 | `src/discovery.js` `serviceType` | `_dsh-v2._tcp` | **保留** | 服务发现协议身份；Android `LanDiscovery.SERVICE_TYPE` 硬编码同值，改名会同时断旧 APK 发现 |
 | 存储目录 / 环境变量 | `$DSH_HOME/storages/dsh-mobile-gateway/`、`DSH_HOME`、`DSH_SOURCE_URL`、`DSH_DEV_HOST` | **保留** | 影响已有票据、设备库、构建脚本；属于 README 明示保留的内部标识 |
-| 路由 / 配对 / 传输 | `/api/mobile/v2`、`dshpair://`、AAD `pair\|v2\|<instanceId>`、DataChannel `dsh`、`isDSHRemoteError` | **保留** | 跨端协议与旧 APK 兼容红线 |
+| 路由 / 配对 / 传输 | `/api/mobile/v1`、`dshpair://`、AAD `pair\|v2\|<instanceId>`、DataChannel `dsh`、`isDSHRemoteError` | **保留** | 跨端协议与旧 APK 兼容红线 |
 | 测试夹具里的 `DSH` 工作区名 | `host-plugin/test/*.test.js` | **可选改** | 仅测试展示数据，不影响协议；建议顺手统一为 DeepSeek Harness 以减少 grep 噪音 |
 | mDNS TXT 字段键 | `proto` / `instance` / `path` / `name` | **保留** | Android 发现与配对依赖这些键 |
 
-> 验收时用 grep 过滤白名单：允许剩 `DSH_HOME`、`DSH_SOURCE_URL`、`DSH_DEV_HOST`、`dsh-mobile-gateway`、`dshpair://`、`/api/mobile/v2`、`_dsh-v2._tcp`、DataChannel `dsh`、`isDSHRemoteError` 等内部标识；其余用户可见英文/注释不再出现裸 `DSH`。
+> 验收时用 grep 过滤白名单：允许剩 `DSH_HOME`、`DSH_SOURCE_URL`、`DSH_DEV_HOST`、`dsh-mobile-gateway`、`dshpair://`、`/api/mobile/v1`、`_dsh-v2._tcp`、DataChannel `dsh`、`isDSHRemoteError` 等内部标识；其余用户可见英文/注释不再出现裸 `DSH`。
 
 ---
 
@@ -108,7 +108,7 @@
 
 ### 4.2 协议增量（保持旧字段不动）
 
-在 `GET /api/mobile/v2/sessions/:id/plugin-content` 响应中**新增可选字段**：
+在 `GET /api/mobile/v1/sessions/:id/plugin-content` 响应中**新增可选字段**：
 
 ```json
 {
@@ -155,7 +155,7 @@
 
 - **挂载位置**：`package.json` 声明 `exports["./client"]: "./client/client.js"` 与 `dsh.client`（`platform:"web"`、`immediately:true`、注入 `@deepseek-ai/dsh-client-locale` + `@deepseek-ai/dsh-client-ui-renderer`）。`client.js` 为无构建普通 JS，经 `window.__ModuleLoader__.load` 注册，`apply(ctx)` 用 `ctx.slots.inject('settings.section', ...)` 注册 `id:'mobile-gateway'`、`label:'移动网关'`，排在设置页常规项之后（order 25）。
 - **界面**：状态卡（宿主/版本/聚合配对地址/通道开关/宿主线路）、配对卡（生成/重新生成、120s 倒计时、SVG 二维码 img、可复制 `dshpair://` 串）、设备卡（列表、改名、作用域下拉、撤销二次确认）；加载/空态/错误/成功提示齐全，样式沿用宿主 `--dsw-*` token 与明暗主题，前缀 `dshmg_` 避免撞名。
-- **控制面 API**（固定前缀 `/api/mobile-gateway/panel`，**不放在 `/api/mobile/v2`**）：
+- **控制面 API**（固定前缀 `/api/mobile-gateway/panel`，**不放在 `/api/mobile/v1`**）：
   - `GET /status`：状态、`lines`、`pairingUrls` 聚合、`ticketTtlMs`、通道开关与 `scopes`；绝不返回 `cloudflare.token` 或任何设备密钥。
   - `POST /pairing`：调用 `issuePairing`，用 `qrcode` 在宿主本地生成 SVG，返回 `uri/qrSvg/expiresAt/ttlMs/urls`；票据只出现在 URI 负载中，不单独返回。
   - `GET /devices`、`PATCH /devices/{id}`（`name` 1–64 / `scope` 枚举）、`DELETE /devices/{id}`（`dropDeviceStreams` 立即断开 SSE）。
@@ -184,7 +184,7 @@
 5. **真到改包名时**（例如用户决定公开新包并废弃 `dsh-mobile-gateway`）：
    - 新包名 + `aliases`/保护集合同时含新旧名；`cordis.yml` 提供迁移脚本；
    - 存储从 `$DSH_HOME/storages/dsh-mobile-gateway/` 双读旧路径、首次启动原子迁移到新目录（保持 `0600`），或直接继续复用旧目录并在文档标明为兼容路径；
-   - mDNS 服务类型、TXT 字段、`/api/mobile/v2`、配对 AAD、DataChannel、`dshpair://` 全不改，手机端零改动；
+   - mDNS 服务类型、TXT 字段、`/api/mobile/v1`、配对 AAD、DataChannel、`dshpair://` 全不改，手机端零改动；
    - 旧包发最后版本说明并标 deprecated；测试覆盖旧配置加载、旧存储读取/迁移、保护匹配。
 
 ---

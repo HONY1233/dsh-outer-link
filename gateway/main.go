@@ -1,6 +1,6 @@
 // Command dsh-gateway is the host-side network layer for the DSH mobile app.
 //
-// It deliberately stays outside the v2 security boundary: the Node host plugin
+// It deliberately stays outside the v1 security boundary: the Node host plugin
 // still terminates credentials and E2EE. The gateway only rewrites transport so
 // a phone can reach the loopback-bound Host through one stable origin.
 package main
@@ -85,7 +85,7 @@ func run(cfg config, logger *slog.Logger) error {
 	return err
 }
 
-// newHandler wires the transport routes. Everything under /api/mobile/v2/ is a
+// newHandler wires the transport routes. Everything under /api/mobile/v1/ is a
 // transparent proxy; /ws is a small control channel reserved for P2P signaling
 // and future framed requests; /gateway/health reports the local view.
 func newHandler(upstream *url.URL, rtc rtcSettings, logger *slog.Logger) http.Handler {
@@ -101,8 +101,8 @@ func newHandler(upstream *url.URL, rtc rtcSettings, logger *slog.Logger) http.Ha
 	})
 
 	proxy := newProxy(upstream, logger)
-	mux.Handle("/api/mobile/v2/", proxy)
-	mux.Handle("/api/mobile/v2", proxy)
+	mux.Handle("/api/mobile/v1/", proxy)
+	mux.Handle("/api/mobile/v1", proxy)
 
 	mux.Handle("GET /ws", newControlChannel(logger))
 	mux.Handle("GET /rtc/ws", newRTCHandler(upstream, rtc, logger))

@@ -50,7 +50,7 @@ const advertisement = buildAdvertisement({
   port: 3090,
   instanceId: 'dev4001',
   instanceName: 'WSL Dev',
-  basePath: '/api/mobile/v2',
+  basePath: '/api/mobile/v1',
 })
 
 test('normalizes the DNS-SD service type', () => {
@@ -75,9 +75,9 @@ test('builds PTR, SRV, TXT and A records from the bind address', () => {
   assert.equal(advertisement.srv.data.port, 3090)
   assert.equal(advertisement.srv.data.target, advertisement.hostFqdn)
   assert.deepEqual(advertisement.txt.data, [
-    'proto=2',
+    'proto=1',
     'instance=dev4001',
-    'path=/api/mobile/v2',
+    'path=/api/mobile/v1',
     'name=WSL Dev',
   ])
   assert.deepEqual(advertisement.address, {
@@ -93,7 +93,7 @@ test('uses the DeepSeek Harness label when instanceName is empty', () => {
     address: '192.168.1.20',
     port: 3090,
     instanceId: 'dev4001',
-    basePath: '/api/mobile/v2',
+    basePath: '/api/mobile/v1',
   })
   assert.equal(unnamed.instanceFqdn, 'DeepSeek-Harness-dev4001 (dev4001)._dsh-v2._tcp.local')
   assert.equal(unnamed.txt.data.includes('name='), true)
@@ -104,7 +104,7 @@ test('uses AAAA for an IPv6 bind address and strips the zone', () => {
     address: 'fd00::20%eth0',
     port: 3090,
     instanceId: 'dev4001',
-    basePath: '/api/mobile/v2',
+    basePath: '/api/mobile/v1',
   })
   assert.equal(v6.address.type, 'AAAA')
   assert.equal(v6.address.data, 'fd00::20')
@@ -149,7 +149,7 @@ test('announces on start and answers matching queries', () => {
 test('skips advertisement on a loopback bind', () => {
   const ctx = context({ host: '127.0.0.1' })
   startDiscovery(ctx, {
-    basePath: '/api/mobile/v2',
+    basePath: '/api/mobile/v1',
     instanceId: 'dev4001',
     instanceName: 'WSL Dev',
     discovery: { enabled: true, serviceType: '_dsh-v2._tcp', address: '', ttl: 120 },
@@ -163,7 +163,7 @@ test('advertises the non-loopback bind address and tears down with the effect', 
   const ctx = context({ host: '192.168.1.20', port: 3090 })
   const fake = new FakeMdns()
   startDiscovery(ctx, {
-    basePath: '/api/mobile/v2',
+    basePath: '/api/mobile/v1',
     instanceId: 'dev4001',
     instanceName: 'WSL Dev',
     discovery: { enabled: true, serviceType: '_dsh-v2._tcp', address: '', ttl: 120 },
@@ -180,7 +180,7 @@ test('advertises the mobile ingress when the Web UI stays on loopback', () => {
   const ctx = context({ host: '127.0.0.1', port: 3080 })
   const fake = new FakeMdns()
   startDiscovery(ctx, {
-    basePath: '/api/mobile/v2',
+    basePath: '/api/mobile/v1',
     instanceId: 'dev4001',
     instanceName: 'WSL Dev',
     ingress: { enabled: true, host: '0.0.0.0', port: 51888 },
@@ -195,7 +195,7 @@ test('advertises the mobile ingress when the Web UI stays on loopback', () => {
 test('loopback ingress does not advertise on the LAN', () => {
   const ctx = context({ host: '192.168.1.20', port: 3090 })
   startDiscovery(ctx, {
-    basePath: '/api/mobile/v2',
+    basePath: '/api/mobile/v1',
     instanceId: 'dev4001',
     instanceName: 'WSL Dev',
     ingress: { enabled: true, host: '127.0.0.1', port: 51888 },

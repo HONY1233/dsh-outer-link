@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -222,7 +224,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               if (browser.path.isNotEmpty)
                 TextButton(
                   onPressed: () => _run(
-                    () => widget.bridge.browseWorkspace(_parent(browser.path)),
+                    () => widget.bridge.browseWorkspace(
+                      _parent(browser.path),
+                      targetKey: browser.parentTargetKey,
+                    ),
                   ),
                   child: const Text('上一级'),
                 ),
@@ -238,8 +243,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   padding: const EdgeInsets.all(20),
                   child: ErrorBanner(
                     browser.error,
-                    onRetry: () =>
-                        _run(() => widget.bridge.browseWorkspace(browser.path)),
+                    onRetry: () => _run(
+                      () => widget.bridge.browseWorkspace(
+                        browser.path,
+                        targetKey: browser.targetKey,
+                      ),
+                    ),
                   ),
                 )
               : browser.entries.isEmpty
@@ -255,7 +264,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       const Divider(height: 1, color: DshColors.outline),
                   itemBuilder: (context, index) {
                     final entry = browser.entries[index];
-                    final child = _join(browser.path, entry.name);
+                    final child = entry.displayPath.isNotEmpty
+                        ? entry.displayPath
+                        : _join(browser.path, entry.name);
                     return ListTile(
                       leading: Icon(
                         entry.isDirectory
@@ -279,10 +290,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                             ),
                       onTap: () => _run(
                         () => entry.isDirectory
-                            ? widget.bridge.browseWorkspace(child)
+                            ? widget.bridge.browseWorkspace(
+                                child,
+                                targetKey: entry.targetKey,
+                              )
                             : widget.pickFile
                             ? _attachWorkspaceFile(browser.workspaceId!, child)
-                            : widget.bridge.openWorkspaceFile(child),
+                            : widget.bridge.openWorkspaceFile(
+                                child,
+                                targetKey: entry.targetKey,
+                              ),
                       ),
                     );
                   },
@@ -333,6 +350,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     ),
                   ),
                 )
+              : file.isImage && file.base64.isNotEmpty
+              ? _imagePreview(file)
+              : file.isPdf
+              ? _pdfPreview(file)
               : SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child: SelectableText(
@@ -354,6 +375,57 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _imagePreview(DshWorkspaceFile file) {
+    try {
+      final bytes = base64Decode(file.base64);
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Center(
+          child: Image.memory(
+            Uint8List.fromList(bytes),
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => const Text(
+              '图片预览解码失败',
+              style: TextStyle(color: DshColors.danger, fontSize: 12),
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      return const Center(
+        child: Text(
+          '图片预览解码失败',
+          style: TextStyle(color: DshColors.danger, fontSize: 12),
+        ),
+      );
+    }
+  }
+
+  Widget _pdfPreview(DshWorkspaceFile file) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.picture_as_pdf_outlined, size: 40),
+            const SizedBox(height: 12),
+            Text(
+              file.path,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'PDF 预览（${file.mediaType.isEmpty ? 'application/pdf' : file.mediaType}，${(file.size / 1024).ceil()} KB）',
+              style: const TextStyle(color: DshColors.textMuted, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

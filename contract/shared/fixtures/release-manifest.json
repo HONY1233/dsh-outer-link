@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "releaseId": "rel-0123456789abcdef",
+  "appVersion": "0.5.183",
+  "contract": 2,
+  "minApp": 0,
+  "features": ["sessions", "stream"],
+  "peerRange": ">=0.2.0-0 || ^0.3.0-alpha.1",
+  "cookieMaxAgeDays": 30,
+  "runtimeClosureHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "cliAssetsHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "edition": "remote",
+  "components": {
+    "engine": "1.0.0"
+  }
+}

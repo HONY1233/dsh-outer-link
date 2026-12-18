@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * E2EE stability probe for the v2 mobile gateway.
+ * E2EE stability probe for the v1 mobile gateway.
  *
  *   tools/stability_probe.mjs check  [--base URL] [--creds FILE] [--timeout-ms 5000] [--json]
  *   tools/stability_probe.mjs watch  [--base URL] [--creds FILE] [--duration 30] [--interval 500] [--timeout-ms 5000] [--json]
@@ -8,17 +8,17 @@
  *
  * Uses the same device credentials file written by `tools/pair.mjs claim`
  * (default `/tmp/dsh-mobile-pair.json`). Credentials are never printed.
- * All probe requests are signed and sealed with the v2 E2EE envelope; TLS
+ * All probe requests are signed and sealed with the v1 E2EE envelope; TLS
  * verification is left to Node's default trust store (never disable it).
  */
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
 
-import e2ee from '../host-plugin/src/vendor/e2ee.cjs'
+import e2ee from '../lib/mobile-v1/vendor/e2ee.cjs'
 
 const DEFAULT_CREDS = '/tmp/dsh-mobile-pair.json'
-const BASE_PATH = '/api/mobile/v2'
+const BASE_PATH = '/api/mobile/v1'
 const BACKOFF_MS = [500, 1000, 2000, 4000, 8000, 10000]
 
 /** Parse `--key value` and `--flag` arguments. */

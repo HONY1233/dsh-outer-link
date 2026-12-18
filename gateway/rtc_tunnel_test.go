@@ -82,7 +82,7 @@ func tunnelRoundTrip(t *testing.T, channel *webrtc.DataChannel, id uint32, metho
 func TestRTCTunnelForwardsHTTPAndSSE(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/mobile/v2/health":
+		case "/api/mobile/v1/health":
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `{"ok":true,"service":"dsh-mobile"}`)
 		case "/stream":
@@ -105,7 +105,7 @@ func TestRTCTunnelForwardsHTTPAndSSE(t *testing.T) {
 
 	_, channel := dialRTC(t, upstream.URL)
 
-	health := tunnelRoundTrip(t, channel, 1, "GET", "/api/mobile/v2/health", nil)
+	health := tunnelRoundTrip(t, channel, 1, "GET", "/api/mobile/v1/health", nil)
 	if health.status != 200 || !strings.Contains(string(health.body), `"ok":true`) {
 		t.Fatalf("health over tunnel: %+v body=%s", health.status, health.body)
 	}

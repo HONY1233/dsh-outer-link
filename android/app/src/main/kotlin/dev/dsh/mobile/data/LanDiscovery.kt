@@ -8,7 +8,7 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * Browses for v2 gateways published over DNS-SD.
+ * Browses for v1 gateways published over DNS-SD.
  *
  * Discovery only fills in a base URL. It deliberately does not pair: the
  * pairing ticket still has to arrive over the trusted QR/paste channel. The
@@ -171,8 +171,8 @@ class LanDiscovery(
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
 
-        // A v2 host must say so; skip legacy or unrelated advertisements.
-        if (text("proto") != "2") return
+        // A v1 host must say so; skip legacy or unrelated advertisements.
+        if (text("proto") != "1") return
         val host = Host(
             serviceName = info.serviceName,
             name = text("name") ?: info.serviceName.substringBefore(" ("),

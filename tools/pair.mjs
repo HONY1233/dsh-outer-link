@@ -146,7 +146,7 @@ function commandNew(options) {
   const created = createTicket({ instanceId })
   const payload = {
     v: 1,
-    proto: 2,
+    proto: 1,
     instanceId,
     ticket: created.ticket,
     ...(urls.length === 0 ? {} : { urls }),
@@ -173,7 +173,7 @@ async function commandClaim(options) {
   })
   const sealed = e2ee.seal(pairKey, Buffer.from(plain, 'utf8'), e2ee.pairAad(payload.instanceId)).toString('base64')
 
-  const body = await postJson(`${base}/api/mobile/v2/pair/claim`, {
+  const body = await postJson(`${base}/api/mobile/v1/pair/claim`, {
     instanceId: payload.instanceId,
     sealed,
   })
@@ -212,7 +212,7 @@ function loadCreds(options) {
 /** List sessions. */
 async function commandSessions(options) {
   const creds = loadCreds(options)
-  print(await authed(creds.base, creds, 'GET', '/api/mobile/v2/sessions'), true)
+  print(await authed(creds.base, creds, 'GET', '/api/mobile/v1/sessions'), true)
 }
 
 /** Read one session's latest messages. */
@@ -220,7 +220,7 @@ async function commandMessages(options) {
   const creds = loadCreds(options)
   if (typeof options.session !== 'string') throw new Error('--session is required')
   const limit = Number(options.limit ?? 20)
-  print(await authed(creds.base, creds, 'GET', `/api/mobile/v2/sessions/${options.session}/messages?limit=${limit}`), true)
+  print(await authed(creds.base, creds, 'GET', `/api/mobile/v1/sessions/${options.session}/messages?limit=${limit}`), true)
 }
 
 /** Send one text prompt. */
@@ -233,14 +233,14 @@ async function commandPrompt(options) {
     mode: options.mode ?? 'auto',
     content: [{ type: 'text', text: options.text }],
   }
-  print(await authed(creds.base, creds, 'POST', `/api/mobile/v2/sessions/${options.session}/prompt`, body), true)
+  print(await authed(creds.base, creds, 'POST', `/api/mobile/v1/sessions/${options.session}/prompt`, body), true)
 }
 
 /** Stop the running turn. */
 async function commandCancel(options) {
   const creds = loadCreds(options)
   if (typeof options.session !== 'string') throw new Error('--session is required')
-  print(await authed(creds.base, creds, 'POST', `/api/mobile/v2/sessions/${options.session}/cancel`), true)
+  print(await authed(creds.base, creds, 'POST', `/api/mobile/v1/sessions/${options.session}/cancel`), true)
 }
 
 /** Create a session; the host requires an admin device. */
@@ -250,14 +250,14 @@ async function commandNewSession(options) {
   if (typeof options.cwd === 'string') body.cwd = options.cwd
   if (typeof options.workspace === 'string') body.workspaceId = options.workspace
   if (typeof options.preset === 'string') body.agentPreset = options.preset
-  print(await authed(creds.base, creds, 'POST', '/api/mobile/v2/sessions', body), true)
+  print(await authed(creds.base, creds, 'POST', '/api/mobile/v1/sessions', body), true)
 }
 
 /** Search message content. */
 async function commandSearch(options) {
   const creds = loadCreds(options)
   if (typeof options.query !== 'string' || options.query === '') throw new Error('--query is required')
-  const target = `/api/mobile/v2/sessions/search?q=${encodeURIComponent(options.query)}`
+  const target = `/api/mobile/v1/sessions/search?q=${encodeURIComponent(options.query)}`
   print(await authed(creds.base, creds, 'GET', target), true)
 }
 
@@ -266,7 +266,7 @@ async function commandRename(options) {
   const creds = loadCreds(options)
   if (typeof options.session !== 'string') throw new Error('--session is required')
   if (typeof options.title !== 'string' || options.title === '') throw new Error('--title is required')
-  print(await authed(creds.base, creds, 'POST', `/api/mobile/v2/sessions/${options.session}/rename`, {
+  print(await authed(creds.base, creds, 'POST', `/api/mobile/v1/sessions/${options.session}/rename`, {
     title: options.title,
   }), true)
 }
@@ -275,7 +275,7 @@ async function commandRename(options) {
 async function commandModels(options) {
   const creds = loadCreds(options)
   if (typeof options.session !== 'string') throw new Error('--session is required')
-  print(await authed(creds.base, creds, 'GET', `/api/mobile/v2/sessions/${options.session}/models`), true)
+  print(await authed(creds.base, creds, 'GET', `/api/mobile/v1/sessions/${options.session}/models`), true)
 }
 
 /** Select the model for one session. */
@@ -287,13 +287,13 @@ async function commandSelectModel(options) {
   }
   const body = { provider: options.provider, model: options.model }
   if (typeof options.effort === 'string' && options.effort !== '') body.reasoningEffort = options.effort
-  print(await authed(creds.base, creds, 'POST', `/api/mobile/v2/sessions/${options.session}/model`, body), true)
+  print(await authed(creds.base, creds, 'POST', `/api/mobile/v1/sessions/${options.session}/model`, body), true)
 }
 
 /** List registered workspaces. */
 async function commandWorkspaces(options) {
   const creds = loadCreds(options)
-  print(await authed(creds.base, creds, 'GET', '/api/mobile/v2/workspaces'), true)
+  print(await authed(creds.base, creds, 'GET', '/api/mobile/v1/workspaces'), true)
 }
 
 /** List one workspace directory. */
@@ -303,7 +303,7 @@ async function commandLs(options) {
   const path = typeof options.path === 'string' ? `?path=${encodeURIComponent(options.path)}` : ''
   print(await authed(
     creds.base, creds, 'GET',
-    `/api/mobile/v2/workspaces/${encodeURIComponent(options.workspace)}/files${path}`,
+    `/api/mobile/v1/workspaces/${encodeURIComponent(options.workspace)}/files${path}`,
   ), true)
 }
 
@@ -318,7 +318,7 @@ async function commandRead(options) {
   const query = `?path=${encodeURIComponent(options.path)}&offset=${offset}&limit=${limit}`
   print(await authed(
     creds.base, creds, 'GET',
-    `/api/mobile/v2/workspaces/${encodeURIComponent(options.workspace)}/file${query}`,
+    `/api/mobile/v1/workspaces/${encodeURIComponent(options.workspace)}/file${query}`,
   ), true)
 }
 
@@ -328,7 +328,7 @@ async function commandUpload(options) {
   if (typeof options.session !== 'string') throw new Error('--session is required')
   if (typeof options.file !== 'string') throw new Error('--file is required')
   const data = readFileSync(options.file).toString('base64')
-  print(await authed(creds.base, creds, 'POST', `/api/mobile/v2/sessions/${options.session}/upload`, {
+  print(await authed(creds.base, creds, 'POST', `/api/mobile/v1/sessions/${options.session}/upload`, {
     data,
     name: options.name ?? undefined,
   }), true)
@@ -339,7 +339,7 @@ async function commandStream(options) {
   const creds = loadCreds(options)
   if (typeof options.session !== 'string') throw new Error('--session is required')
   const frames = Number(options.frames ?? 1)
-  const target = `/api/mobile/v2/sessions/${options.session}/stream`
+  const target = `/api/mobile/v1/sessions/${options.session}/stream`
   const signed = sign(creds, 'GET', target)
   const response = await fetch(creds.base + target, { method: 'GET', headers: signed.headers })
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`)
@@ -380,14 +380,14 @@ async function commandStream(options) {
 /** List paired devices. */
 async function commandDevices(options) {
   const creds = loadCreds(options)
-  print(await authed(creds.base, creds, 'GET', '/api/mobile/v2/devices'), true)
+  print(await authed(creds.base, creds, 'GET', '/api/mobile/v1/devices'), true)
 }
 
 /** Revoke one device. */
 async function commandRevoke(options) {
   const creds = loadCreds(options)
   if (typeof options.device !== 'string') throw new Error('--device is required')
-  print(await authed(creds.base, creds, 'DELETE', `/api/mobile/v2/devices/${options.device}`), true)
+  print(await authed(creds.base, creds, 'DELETE', `/api/mobile/v1/devices/${options.device}`), true)
 }
 
 function requireWorkspace(options) {
@@ -404,14 +404,14 @@ function requireSession(options) {
 async function commandStats(options) {
   const creds = loadCreds(options)
   const session = requireSession(options)
-  print(await authed(creds.base, creds, 'GET', `/api/mobile/v2/sessions/${session}/stats`), true)
+  print(await authed(creds.base, creds, 'GET', `/api/mobile/v1/sessions/${session}/stats`), true)
 }
 
 /** Read the workspace Git summary. */
 async function commandGit(options) {
   const creds = loadCreds(options)
   const workspace = requireWorkspace(options)
-  print(await authed(creds.base, creds, 'GET', `/api/mobile/v2/workspaces/${workspace}/git`), true)
+  print(await authed(creds.base, creds, 'GET', `/api/mobile/v1/workspaces/${workspace}/git`), true)
 }
 
 /** Read one bounded diff. */
@@ -422,7 +422,7 @@ async function commandGitDiff(options) {
   const staged = options.staged === true ? '&staged=1' : ''
   print(await authed(
     creds.base, creds, 'GET',
-    `/api/mobile/v2/workspaces/${workspace}/git/diff?path=${encodeURIComponent(options.path)}${staged}`,
+    `/api/mobile/v1/workspaces/${workspace}/git/diff?path=${encodeURIComponent(options.path)}${staged}`,
   ), true)
 }
 
@@ -433,7 +433,7 @@ async function commandGitLog(options) {
   const limit = Number(options.limit ?? 20)
   print(await authed(
     creds.base, creds, 'GET',
-    `/api/mobile/v2/workspaces/${workspace}/git/log?limit=${limit}`,
+    `/api/mobile/v1/workspaces/${workspace}/git/log?limit=${limit}`,
   ), true)
 }
 
@@ -441,7 +441,7 @@ async function commandGitLog(options) {
 async function commandTerminalList(options) {
   const creds = loadCreds(options)
   const session = requireSession(options)
-  print(await authed(creds.base, creds, 'GET', `/api/mobile/v2/sessions/${session}/terminals`), true)
+  print(await authed(creds.base, creds, 'GET', `/api/mobile/v1/sessions/${session}/terminals`), true)
 }
 
 /** Open one terminal (admin only). */
@@ -450,7 +450,7 @@ async function commandTerminalOpen(options) {
   const session = requireSession(options)
   const rows = options.rows === undefined ? undefined : Number(options.rows)
   const cols = options.cols === undefined ? undefined : Number(options.cols)
-  print(await authed(creds.base, creds, 'POST', `/api/mobile/v2/sessions/${session}/terminals`, {
+  print(await authed(creds.base, creds, 'POST', `/api/mobile/v1/sessions/${session}/terminals`, {
     ...(rows === undefined ? {} : { rows }),
     ...(cols === undefined ? {} : { cols }),
   }), true)
@@ -464,7 +464,7 @@ async function commandTerminalInput(options) {
   if (typeof options.text !== 'string') throw new Error('--text is required')
   print(await authed(
     creds.base, creds, 'POST',
-    `/api/mobile/v2/sessions/${session}/terminals/${options.terminal}/input`,
+    `/api/mobile/v1/sessions/${session}/terminals/${options.terminal}/input`,
     { text: options.text, submit: options.noSubmit !== true },
   ), true)
 }
@@ -477,7 +477,7 @@ async function commandTerminalOutput(options) {
   const after = Number(options.after ?? 0)
   print(await authed(
     creds.base, creds, 'GET',
-    `/api/mobile/v2/sessions/${session}/terminals/${options.terminal}/output?after=${after}`,
+    `/api/mobile/v1/sessions/${session}/terminals/${options.terminal}/output?after=${after}`,
   ), true)
 }
 
@@ -488,7 +488,7 @@ async function commandTerminalClose(options) {
   if (typeof options.terminal !== 'string') throw new Error('--terminal is required')
   print(await authed(
     creds.base, creds, 'DELETE',
-    `/api/mobile/v2/sessions/${session}/terminals/${options.terminal}`,
+    `/api/mobile/v1/sessions/${session}/terminals/${options.terminal}`,
   ), true)
 }
 

@@ -216,7 +216,7 @@ async function openTunnelClient(server, upstream) {
 
 test('forwards HTTP through DataChannel frames', { timeout: 20_000 }, async () => {
   const upstream = await startUpstream((req, res) => {
-    if (req.url === '/api/mobile/v2/sessions') {
+    if (req.url === '/api/mobile/v1/sessions') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'X-Dsh-Test': 'yes' })
       res.end('{"ok":true,"items":[1,2,3]}')
       return
@@ -229,7 +229,7 @@ test('forwards HTTP through DataChannel frames', { timeout: 20_000 }, async () =
   client.channel.send(
     frame(FRAME.request, 1, Buffer.from(JSON.stringify({
       method: 'GET',
-      path: '/api/mobile/v2/sessions',
+      path: '/api/mobile/v1/sessions',
       headers: { Accept: ['application/json'] },
       hasBody: false,
     }))),
@@ -252,7 +252,7 @@ test('forwards HTTP through DataChannel frames', { timeout: 20_000 }, async () =
 test('reassembles POST bodies and answers binary ping', { timeout: 20_000 }, async () => {
   let received = ''
   const upstream = await startUpstream((req, res) => {
-    if (req.url !== '/api/mobile/v2/prompt') {
+    if (req.url !== '/api/mobile/v1/prompt') {
       res.writeHead(404).end()
       return
     }
@@ -271,7 +271,7 @@ test('reassembles POST bodies and answers binary ping', { timeout: 20_000 }, asy
   client.channel.send(
     frame(FRAME.request, 2, Buffer.from(JSON.stringify({
       method: 'POST',
-      path: '/api/mobile/v2/prompt',
+      path: '/api/mobile/v1/prompt',
       headers: { 'Content-Type': ['application/json'] },
       hasBody: true,
     }))),
@@ -319,7 +319,7 @@ test('streams SSE chunks before the response ends', { timeout: 20_000 }, async (
   client.channel.send(
     frame(FRAME.request, 3, Buffer.from(JSON.stringify({
       method: 'GET',
-      path: '/api/mobile/v2/stream',
+      path: '/api/mobile/v1/stream',
       headers: { Accept: ['text/event-stream'] },
       hasBody: false,
     }))),

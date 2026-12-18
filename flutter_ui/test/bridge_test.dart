@@ -111,6 +111,24 @@ void main() {
     expect(seen[4].arguments['alias'], '书房');
   });
 
+  test('loadThrough forwards the seq cursor on the bridge', () async {
+    final seen = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      seen.add(call);
+      return {'ok': true};
+    });
+    final bridge = DshBridge();
+    await bridge.loadOlder();
+    await bridge.loadThrough(123);
+    await bridge.loadPrivilegedBalance();
+    expect(seen.map((call) => call.method), [
+      'loadOlder',
+      'loadThrough',
+      'loadPrivilegedBalance',
+    ]);
+    expect(seen[1].arguments['seq'], 123);
+  });
+
   test('attachment images arrive as one-off pushes', () async {
     final bridge = DshBridge();
     bridge.setDeepLinkHandler((_) {});
@@ -203,7 +221,7 @@ void main() {
               'host': '192.168.1.20',
               'port': 51887,
               'instanceId': 'dev4001',
-              'path': '/api/mobile/v2',
+              'path': '/api/mobile/v1',
               'baseUrl': 'http://192.168.1.20:51887',
             },
           ],
@@ -424,5 +442,105 @@ void main() {
       await DshBridge().legalDoc('THIRD_PARTY_NOTICES.md'),
       'third-party notices',
     );
+  });
+
+  test('skill and goal panel commands forward their arguments', () async {
+    final seen = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      seen.add(call);
+      return {'ok': true};
+    });
+    final bridge = DshBridge();
+    await bridge.loadSkills();
+    await bridge.goalAction(
+      sessionId: 's1',
+      action: 'edit',
+      refId: 'goal-1',
+      refRevision: 3,
+      objective: 'Next',
+      maxGoalRounds: 9,
+    );
+    await bridge.clearGoalNotice();
+    expect(seen.map((call) => call.method), [
+      'loadSkills',
+      'goalAction',
+      'clearGoalNotice',
+    ]);
+    expect(seen[1].arguments, {
+      'sessionId': 's1',
+      'action': 'edit',
+      'refId': 'goal-1',
+      'refRevision': 3,
+      'objective': 'Next',
+      'maxGoalRounds': 9,
+    });
+  });
+
+  test('Cordis inspect commands forward platform, method and input', () async {
+    final seen = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      seen.add(call);
+      return {'ok': true};
+    });
+    final bridge = DshBridge();
+    await bridge.loadCordisDirectory();
+    await bridge.cordisQuery(
+      sessionId: 's1',
+      platform: 'host',
+      provider: 'Service',
+      method: 'listService',
+      inputJson: '{"service":"fs"}',
+    );
+    await bridge.cordisQuery(
+      sessionId: 's1',
+      platform: 'host',
+      provider: 'Runtime',
+      method: 'getVersion',
+    );
+    await bridge.clearCordisResult();
+    expect(seen.map((call) => call.method), [
+      'loadCordisDirectory',
+      'cordisQuery',
+      'cordisQuery',
+      'clearCordisResult',
+    ]);
+    expect(seen[1].arguments, {
+      'sessionId': 's1',
+      'platform': 'host',
+      'provider': 'Service',
+      'method': 'listService',
+      'inputJson': '{"service":"fs"}',
+    });
+    expect(seen[2].arguments, {
+      'sessionId': 's1',
+      'platform': 'host',
+      'provider': 'Runtime',
+      'method': 'getVersion',
+    });
+  });
+
+  test('LSP query commands forward coordinates and clear results', () async {
+    final seen = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      seen.add(call);
+      return {'ok': true};
+    });
+    final bridge = DshBridge();
+    await bridge.lspQuery(
+      operation: 'hover',
+      filePath: 'src/a.ts',
+      workspaceRoot: '/work',
+      line: 3,
+      character: 7,
+    );
+    await bridge.clearLspResult();
+    expect(seen.map((call) => call.method), ['lspQuery', 'clearLspResult']);
+    expect(seen[0].arguments, {
+      'operation': 'hover',
+      'filePath': 'src/a.ts',
+      'workspaceRoot': '/work',
+      'line': 3,
+      'character': 7,
+    });
   });
 }

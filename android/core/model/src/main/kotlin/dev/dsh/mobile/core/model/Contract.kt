@@ -35,7 +35,7 @@ data class ConnectionInfoResponse(
 
 @Serializable
 data class Capabilities(
-    val proto: Int = 2,
+    val proto: Int = 1,
     val contract: String? = null,
     val minApp: Int? = null,
     val features: List<String> = emptyList(),
@@ -46,6 +46,373 @@ data class Capabilities(
     val lines: List<Line> = emptyList(),
     /** Present only when the owner configured a phone-reachable desktop Web UI. */
     val webUi: WebUiInfo? = null,
+    /** Read-only diagnostic edition: remote (paired host) or local engine. */
+    val edition: String? = null,
+    /** Read-only answerer capability: stub means cards are read-only. */
+    val answererState: String? = null,
+    val bootstrapState: String? = null,
+    /** Read-only diagnostic state maps from capabilities (M5-01). */
+    val surfaceStates: Map<String, String> = emptyMap(),
+    val privilegedStates: Map<String, Map<String, String>> = emptyMap(),
+    val linesRevision: Int = 0,
+)
+
+@Serializable
+data class CommandInput(val hint: String = "")
+
+@Serializable
+data class CommandInfo(
+    val name: String = "",
+    val description: String = "",
+    val input: CommandInput? = null,
+)
+
+@Serializable
+data class CommandsResponse(
+    val ok: Boolean = true,
+    val items: List<CommandInfo> = emptyList(),
+)
+
+@Serializable
+data class SkillInfo(
+    val name: String = "",
+    val description: String = "",
+    val modelInvocable: Boolean = false,
+)
+
+@Serializable
+data class SkillsResponse(
+    val ok: Boolean = true,
+    val sessionId: String = "",
+    val skills: List<SkillInfo> = emptyList(),
+)
+
+@Serializable
+data class LspPosition(
+    val line: Int = 0,
+    val character: Int = 0,
+)
+
+@Serializable
+data class LspRange(
+    val start: LspPosition = LspPosition(),
+    val end: LspPosition = LspPosition(),
+)
+
+@Serializable
+data class LspQueryRequest(
+    val operation: String,
+    val filePath: String,
+    val workspaceRoot: String,
+    val position: LspPosition,
+)
+
+@Serializable
+data class LspLocation(
+    val uri: String = "",
+    val displayPath: String = "",
+    val range: LspRange = LspRange(),
+)
+
+@Serializable
+data class LspHover(
+    val contents: String = "",
+    val range: LspRange? = null,
+)
+
+@Serializable
+data class LspQueryResponse(
+    val ok: Boolean = true,
+    val operation: String = "",
+    val kind: String = "",
+    val locations: List<LspLocation> = emptyList(),
+    val resolvedWorkspaceUri: String = "",
+    val hover: LspHover? = null,
+)
+
+@Serializable
+data class CordisInspectMethod(
+    val name: String = "",
+    val description: String = "",
+    val inputSchema: JsonElement? = null,
+    val outputSchema: JsonElement? = null,
+)
+
+@Serializable
+data class CordisInspectProvider(
+    val platform: String = "",
+    val id: String = "",
+    val description: String = "",
+    val methods: List<CordisInspectMethod> = emptyList(),
+)
+
+@Serializable
+data class CordisInspectDirectoryResponse(
+    val ok: Boolean = true,
+    val providers: List<CordisInspectProvider> = emptyList(),
+)
+
+@Serializable
+data class CordisInspectQueryRequest(
+    val sessionId: String,
+    val platform: String,
+    val provider: String,
+    val method: String,
+    val input: JsonElement? = null,
+)
+
+@Serializable
+data class CordisInspectQueryResponse(
+    val ok: Boolean = true,
+    val platform: String = "",
+    val provider: String = "",
+    val method: String = "",
+    val data: JsonElement? = null,
+)
+
+@Serializable
+data class GoalRef(
+    val id: String = "",
+    val revision: Int = 0,
+)
+
+@Serializable
+data class GoalBlockedReason(
+    val code: String = "",
+    val message: String = "",
+)
+
+@Serializable
+data class GoalInfo(
+    val id: String = "",
+    val revision: Int = 0,
+    val objective: String = "",
+    val phase: String = "",
+    val maxGoalRounds: Int = 0,
+    val blockedReason: GoalBlockedReason? = null,
+    val roundsStarted: Int = 0,
+    val createdAt: Long = 0,
+    val updatedAt: Long = 0,
+)
+
+@Serializable
+data class GoalActionRequest(
+    val sessionId: String,
+    val action: String,
+    val ref: GoalRef,
+    val objective: String? = null,
+    val maxGoalRounds: Int? = null,
+)
+
+@Serializable
+data class GoalActionResponse(
+    val ok: Boolean = true,
+    val action: String = "",
+    val ref: GoalRef? = null,
+    val cleared: Boolean = false,
+)
+
+@Serializable
+data class FileReferenceItem(
+    val path: String = "",
+    val kind: String = "file",
+)
+
+@Serializable
+data class FileReferencesResponse(
+    val ok: Boolean = true,
+    val items: List<FileReferenceItem> = emptyList(),
+)
+
+@Serializable
+data class PermissionPresetInfo(
+    val value: String = "",
+    val name: String = "",
+    val description: String? = null,
+)
+
+@Serializable
+data class PermissionPresetsResponse(
+    val ok: Boolean = true,
+    val available: Boolean = false,
+    val default: String? = null,
+    val items: List<PermissionPresetInfo> = emptyList(),
+)
+
+@Serializable
+data class ScheduleTarget(
+    val kind: String = "session",
+    val sessionId: String? = null,
+)
+
+@Serializable
+data class ScheduleLastDelivery(
+    val scheduledAt: String? = null,
+    val deliveredAt: String? = null,
+    val messageId: String? = null,
+    val targetSessionId: String? = null,
+)
+
+@Serializable
+data class ScheduleEntry(
+    val id: String = "",
+    val sessionId: String = "",
+    val kind: String = "",
+    val title: String = "",
+    val prompt: String = "",
+    val state: String = "",
+    val status: String = "",
+    val involvedSessionIds: List<String> = emptyList(),
+    val target: ScheduleTarget? = null,
+    val targetSessionId: String? = null,
+    val createdAt: String? = null,
+    val scheduledAt: String? = null,
+    val afterSeconds: Double? = null,
+    val everySeconds: Double? = null,
+    val time: String? = null,
+    val timeZone: String? = null,
+    val weekdays: List<Int> = emptyList(),
+    val expression: String? = null,
+    val rrule: String? = null,
+    val updatedAt: String? = null,
+    val executionActive: Boolean = false,
+    val deliveryFloorEndsAt: String? = null,
+    val lastDelivery: ScheduleLastDelivery? = null,
+)
+
+@Serializable
+data class ScheduleCatalogResponse(
+    val ok: Boolean = true,
+    val records: List<ScheduleEntry> = emptyList(),
+    val serverNow: Long = 0,
+)
+
+@Serializable
+data class ScheduleListResponse(
+    val ok: Boolean = true,
+    val records: List<ScheduleEntry> = emptyList(),
+    val brief: Boolean = false,
+    val count: Int = 0,
+    val firstTaskId: String? = null,
+    val serverNow: Long = 0,
+)
+
+@Serializable
+data class ScheduleViewResponse(
+    val ok: Boolean = true,
+    val record: ScheduleEntry? = null,
+    val serverNow: Long = 0,
+)
+
+@Serializable
+data class ScheduleHistoryRecord(
+    val messageId: String = "",
+    val scheduledAt: String? = null,
+    val deliveredAt: String? = null,
+    val prompt: String? = null,
+    val targetSessionId: String? = null,
+)
+
+@Serializable
+data class ScheduleRetention(
+    val days: Int = 0,
+    val records: Int = 0,
+)
+
+@Serializable
+data class ScheduleIdRequest(
+    val id: String,
+    val expectedUpdatedAt: String? = null,
+)
+
+@Serializable
+data class ScheduleCreateRequest(
+    val title: String,
+    val prompt: String,
+    val timing: JsonElement,
+    val target: JsonElement? = null,
+    val sessionId: String? = null,
+)
+
+@Serializable
+data class ScheduleUpdateRequest(
+    val id: String,
+    val patch: JsonElement,
+    val expectedUpdatedAt: String? = null,
+)
+
+@Serializable
+data class ScheduleDeleteRequest(
+    val id: String,
+    val sessionId: String? = null,
+    val expectedUpdatedAt: String? = null,
+)
+
+@Serializable
+data class ScheduleMutationResponse(
+    val ok: Boolean = true,
+    val record: ScheduleEntry? = null,
+    val id: String = "",
+    val ran: Boolean = false,
+    val deleted: Boolean = false,
+    val code: String? = null,
+)
+
+@Serializable
+data class ScheduleHistoryResponse(
+    val ok: Boolean = true,
+    val id: String = "",
+    val records: List<ScheduleHistoryRecord> = emptyList(),
+    val earlierRecordsUnavailable: Boolean = false,
+    val earlierRecordsPruned: Boolean = false,
+    val retention: ScheduleRetention = ScheduleRetention(),
+    val nextBefore: String? = null,
+)
+
+@Serializable
+data class MessageFeedbackItem(
+    val messageId: String = "",
+    val rating: String = "",
+    val note: String? = null,
+    val version: String = "",
+    val createdAt: Long = 0,
+    val updatedAt: Long = 0,
+)
+
+@Serializable
+data class MessageFeedbackListResponse(
+    val ok: Boolean = true,
+    val sessionId: String = "",
+    val items: List<MessageFeedbackItem> = emptyList(),
+)
+
+@Serializable
+data class MessageFeedbackResponse(
+    val ok: Boolean = true,
+    val item: MessageFeedbackItem? = null,
+    val sessionId: String = "",
+    val messageId: String = "",
+    val absent: Boolean = false,
+    val recorded: Boolean = false,
+)
+
+@Serializable
+data class PrivilegedProvidersResponse(
+    val ok: Boolean = true,
+    val value: JsonElement? = null,
+)
+
+@Serializable
+data class PrivilegedValueResponse(
+    val ok: Boolean = true,
+    val value: JsonElement? = null,
+)
+
+@Serializable
+data class PrivilegedBalanceResponse(
+    val ok: Boolean = true,
+    val supported: Boolean = false,
+    val snapshot: JsonElement? = null,
 )
 
 @Serializable
@@ -58,7 +425,7 @@ data class WebUiInfo(
  * One way to reach the host.
  *
  * A line only answers "how do I get to the host"; handshake, auth and
- * encryption are the same v2 envelope on every line. `source=host` lines are
+ * encryption are the same v1 envelope on every line. `source=host` lines are
  * runtime facts and cannot be edited or renamed on the phone.
  */
 @Serializable
@@ -69,6 +436,14 @@ data class Line(
     val transport: String = "http",
     /** `pair`, `host` or `user`. */
     val source: String = "user",
+    /** Read-only host channel: lan/cloudflared/tailnet/zeronews/iepose-map/iepose-mesh. */
+    val channel: String = "lan",
+    val accessLayer: List<String> = emptyList(),
+    val rotates: Boolean = false,
+    val quota: JsonObject? = null,
+    val state: String = "",
+    val reason: String? = null,
+    val p2p: Boolean = false,
 )
 
 @Serializable
@@ -101,7 +476,7 @@ data class ApiErrorEnvelope(val ok: Boolean = false, val error: ApiError? = null
 @Serializable
 data class PairPayload(
     val v: Int = 1,
-    val proto: Int = 2,
+    val proto: Int = 1,
     val instanceId: String,
     val ticket: String,
     val urls: List<String>? = null,
@@ -115,7 +490,7 @@ data class PairClaimRequest(val instanceId: String, val sealed: String)
 @Serializable
 data class PairClaimPayload(
     val ok: Boolean = false,
-    val proto: Int = 2,
+    val proto: Int = 1,
     val instanceId: String = "",
     val token: String = "",
     val cookie: String? = null,
@@ -147,13 +522,15 @@ data class Credentials(
     val lines: List<Line> = emptyList(),
     /** When true, startup/resume/network changes pick a reachable origin. */
     val autoTransport: Boolean = true,
-    /** Route v2 HTTP/SSE through the gateway's WebRTC tunnel when available. */
+    /** Route v1 HTTP/SSE through the gateway's WebRTC tunnel when available. */
     val tunnelEnabled: Boolean = false,
     /**
      * Keep the embedded tsnet node running. Origins in the tailnet CGNAT range
      * are then reached through its loopback SOCKS5 listener.
      */
     val tailnetEnabled: Boolean = false,
+    /** Pinned leaf SPKI (`sha256/<base64>`) captured when pairing over HTTPS. */
+    val tlsPin: String? = null,
 )
 
 // ── sessions ──────────────────────────────────────────────────────────────
@@ -397,6 +774,7 @@ data class ToolNode(
     val summary: String? = null,
     val output: String? = null,
     val meta: ToolMeta? = null,
+    val attachments: List<MessageAttachment> = emptyList(),
     val turn: Int? = null,
     val step: Int? = null,
     override val seq: Long,
@@ -528,6 +906,7 @@ data class Workspace(
     val title: String = "",
     val path: String = "",
     val sessionIds: List<String> = emptyList(),
+    val targetKey: String = "",
     val createdAt: String? = null,
     val updatedAt: String? = null,
 )
@@ -541,14 +920,33 @@ data class WorkspaceEntry(
     val type: String = "file",
     val size: Long? = null,
     val modifiedAt: String? = null,
+    val targetKey: String = "",
+    val displayPath: String = "",
 )
 
 @Serializable
 data class WorkspaceListing(
     val ok: Boolean = true,
+    val workspaceId: String = "",
     val path: String = "",
+    val targetKey: String = "",
+    val parentTargetKey: String = "",
+    val displayPath: String = "",
     val entries: List<WorkspaceEntry> = emptyList(),
     val truncated: Boolean = false,
+)
+
+@Serializable
+data class WorkspacePreview(
+    val ok: Boolean = true,
+    val targetKey: String = "",
+    val kind: String = "text",
+    val mediaType: String = "text/plain",
+    val displayPath: String = "",
+    val size: Long = 0,
+    val encoding: String = "utf8",
+    val text: String = "",
+    val data: String = "",
 )
 
 @Serializable
@@ -563,7 +961,77 @@ data class WorkspaceFilePage(
 )
 
 @Serializable
-data class FileUploadRequest(val data: String, val name: String? = null)
+data class FileUploadRequest(
+    val data: String? = null,
+    val name: String? = null,
+    val fileId: String? = null,
+)
+
+@Serializable
+data class FileChunkRequest(
+    val uploadId: String,
+    val totalBytes: Long,
+    val sha256: String,
+    val chunkSize: Int,
+    val index: Int,
+    val name: String? = null,
+    val data: String,
+)
+
+@Serializable
+data class FileChunkResponse(
+    val ok: Boolean = true,
+    val uploadId: String = "",
+    val duplicate: Boolean = false,
+    val received: Int = 0,
+    val totalChunks: Int = 0,
+    val receivedBytes: Long = 0,
+    val totalBytes: Long = 0,
+    val missing: List<Int> = emptyList(),
+)
+
+@Serializable
+data class FileCompleteRequest(val uploadId: String, val sha256: String)
+
+@Serializable
+data class FileCompleteResponse(
+    val ok: Boolean = true,
+    val replayed: Boolean = false,
+    val fileId: String = "",
+    val uploadId: String = "",
+    val name: String = "",
+    val size: Long = 0,
+    val sha256: String = "",
+    val chunkSize: Int = 0,
+    val totalChunks: Int = 0,
+)
+
+@Serializable
+data class FileChunkData(
+    val ok: Boolean = true,
+    val fileId: String = "",
+    val index: Int = 0,
+    val totalChunks: Int = 0,
+    val chunkSize: Int = 0,
+    val size: Long = 0,
+    val bytes: Int = 0,
+    val sha256: String = "",
+    val encoding: String = "",
+    val data: String = "",
+)
+
+@Serializable
+data class FileInfoResponse(
+    val ok: Boolean = true,
+    val fileId: String = "",
+    val uploadId: String = "",
+    val name: String = "",
+    val size: Long = 0,
+    val sha256: String = "",
+    val chunkSize: Int = 0,
+    val totalChunks: Int = 0,
+    val createdAt: Long = 0,
+)
 
 @Serializable
 data class WorkspaceAttachmentRequest(
@@ -900,12 +1368,38 @@ data class PluginPlan(
 )
 
 @Serializable
+data class PluginWorkflowMember(
+    val seq: Int = 0,
+    val label: String = "",
+    val status: String = "running",
+    val childId: String? = null,
+)
+
+@Serializable
+data class PluginWorkflowPhase(
+    val phase: String? = null,
+    val members: List<PluginWorkflowMember> = emptyList(),
+)
+
+@Serializable
+data class PluginWorkflow(
+    val id: String = "",
+    val name: String = "",
+    val status: String = "running",
+    val seq: Long? = null,
+    val phases: List<PluginWorkflowPhase> = emptyList(),
+)
+
+@Serializable
 data class PluginContentSections(
     val deliverables: PluginSection<PluginDeliverable> = PluginSection(),
     val subagents: PluginSection<PluginSubagent> = PluginSection(),
     val tasks: PluginSection<PluginTask> = PluginSection(),
     val jobs: PluginSection<PluginJob> = PluginSection(),
     val plan: PluginPlan = PluginPlan(),
+    val goal: GoalInfo? = null,
+    val skills: PluginSection<SkillInfo> = PluginSection(),
+    val workflows: PluginSection<PluginWorkflow> = PluginSection(),
     val others: PluginSection<PluginOther> = PluginSection(),
 )
 

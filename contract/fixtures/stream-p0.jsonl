@@ -11,3 +11,6 @@
 {"type":"question/resolved","seq":111,"time":1765502318000,"data":{"rpcId":"rpc_2"}}
 {"type":"session/heartbeat","time":1765502333000,"data":{}}
 {"type":"turn/end","seq":112,"time":1765502340000,"data":{"turn":3,"reason":"completed"}}
+{"type":"approval/expired","seq":113,"time":1765502345000,"data":{"approvalId":"ap_2","rpcId":"rpc_3","sessionId":"sess_01J8Z3K4M5N6P7Q8R9S0T1U2V3"}}
+{"type":"stale-cursor","seq":113,"time":1765502350000,"data":{"code":"STALE_CURSOR","resumeFrom":108,"lastSeq":113}}
+{"type":"baseline","seq":0,"time":1765502350000,"data":{"lastSeq":0,"sessions":[{"sessionId":"sess_01J8Z3K4M5N6P7Q8R9S0T1U2V3","lastSeq":113,"running":false,"pendingInteractions":[]},{"sessionId":"sess_01J8Z3K4M5N6P7Q8R9S0T1U2V4","lastSeq":7,"running":true,"pendingInteractions":[]}],"pendingApprovals":0,"pendingInteractions":[]}}

@@ -5,10 +5,26 @@ import dev.dsh.mobile.core.model.ApiErrorEnvelope
 import dev.dsh.mobile.core.model.AttachmentRequest
 import dev.dsh.mobile.core.model.AttachmentResponse
 import dev.dsh.mobile.core.model.Capabilities
+import dev.dsh.mobile.core.model.CommandsResponse
+import dev.dsh.mobile.core.model.CordisInspectDirectoryResponse
+import dev.dsh.mobile.core.model.CordisInspectQueryRequest
+import dev.dsh.mobile.core.model.CordisInspectQueryResponse
+import dev.dsh.mobile.core.model.GoalActionRequest
+import dev.dsh.mobile.core.model.GoalActionResponse
+import dev.dsh.mobile.core.model.LspQueryRequest
+import dev.dsh.mobile.core.model.LspQueryResponse
+import dev.dsh.mobile.core.model.SkillsResponse
 import dev.dsh.mobile.core.model.ConnectionInfoResponse
 import dev.dsh.mobile.core.model.Credentials
 import dev.dsh.mobile.core.model.DevicesResponse
 import dev.dsh.mobile.core.model.DeviceResponse
+import dev.dsh.mobile.core.model.FileChunkData
+import dev.dsh.mobile.core.model.FileChunkRequest
+import dev.dsh.mobile.core.model.FileChunkResponse
+import dev.dsh.mobile.core.model.FileCompleteRequest
+import dev.dsh.mobile.core.model.FileCompleteResponse
+import dev.dsh.mobile.core.model.FileInfoResponse
+import dev.dsh.mobile.core.model.FileReferencesResponse
 import dev.dsh.mobile.core.model.FileUploadRequest
 import dev.dsh.mobile.core.model.FileUploadResponse
 import dev.dsh.mobile.core.model.GitDiff
@@ -17,10 +33,17 @@ import dev.dsh.mobile.core.model.GitSummary
 import dev.dsh.mobile.core.model.Health
 import dev.dsh.mobile.core.model.ImageAttachmentRef
 import dev.dsh.mobile.core.model.MessagesPage
+import dev.dsh.mobile.core.model.MultiplexSseFrame
+import dev.dsh.mobile.core.model.MessageFeedbackListResponse
+import dev.dsh.mobile.core.model.MessageFeedbackResponse
 import dev.dsh.mobile.core.model.ModelsResponse
 import dev.dsh.mobile.core.model.OkResponse
 import dev.dsh.mobile.core.model.PairClaimPayload
 import dev.dsh.mobile.core.model.PairPayload
+import dev.dsh.mobile.core.model.PermissionPresetsResponse
+import dev.dsh.mobile.core.model.PrivilegedBalanceResponse
+import dev.dsh.mobile.core.model.PrivilegedProvidersResponse
+import dev.dsh.mobile.core.model.PrivilegedValueResponse
 import dev.dsh.mobile.core.model.PluginContentResponse
 import dev.dsh.mobile.core.model.PluginDeliverableFile
 import dev.dsh.mobile.core.model.PluginJobOutputResponse
@@ -41,6 +64,15 @@ import dev.dsh.mobile.core.model.SessionModeResponse
 import dev.dsh.mobile.core.model.SessionPinRequest
 import dev.dsh.mobile.core.model.SessionSearchResponse
 import dev.dsh.mobile.core.model.SessionStatsResponse
+import dev.dsh.mobile.core.model.ScheduleCatalogResponse
+import dev.dsh.mobile.core.model.ScheduleCreateRequest
+import dev.dsh.mobile.core.model.ScheduleDeleteRequest
+import dev.dsh.mobile.core.model.ScheduleIdRequest
+import dev.dsh.mobile.core.model.ScheduleMutationResponse
+import dev.dsh.mobile.core.model.ScheduleUpdateRequest
+import dev.dsh.mobile.core.model.ScheduleHistoryResponse
+import dev.dsh.mobile.core.model.ScheduleListResponse
+import dev.dsh.mobile.core.model.ScheduleViewResponse
 import dev.dsh.mobile.core.model.SseEvent
 import dev.dsh.mobile.core.model.WorkspaceAttachmentRequest
 import dev.dsh.mobile.core.model.SessionsResponse
@@ -54,6 +86,7 @@ import dev.dsh.mobile.core.model.CreateSessionRequest
 import dev.dsh.mobile.core.model.CreateSessionResponse
 import dev.dsh.mobile.core.model.WorkspaceFilePage
 import dev.dsh.mobile.core.model.WorkspaceListing
+import dev.dsh.mobile.core.model.WorkspacePreview
 import dev.dsh.mobile.core.model.WorkspacesResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -64,7 +97,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -90,7 +125,7 @@ class ApiException(
     val retryable: Boolean = false,
 ) : IOException(message)
 
-/** Thin sealed client over the v2 contract. */
+/** Thin sealed client over the v1 contract. */
 class DshApi(
     baseClient: OkHttpClient = defaultClient(),
     /**
@@ -115,18 +150,35 @@ class DshApi(
 
     private val client = baseClient
 
+    /** Copy of this client enforcing the host's leaf SPKI pin when present. */
+    fun withTlsPin(pin: String?): DshApi =
+        DshApi(TlsPinning.pinnedClient(client, pin), originOverride = originOverride)
+
+    /** Capture the leaf SPKI pin from a healthy HTTPS host (null for HTTP). */
+    suspend fun captureTlsPin(baseUrl: String): String? = withContext(Dispatchers.IO) {
+        val parsed = runCatching { baseUrl.toHttpUrl() }.getOrNull() ?: return@withContext null
+        if (parsed.scheme != "https") return@withContext null
+        val (captureClient, manager) = TlsPinning.capturingClient(client)
+        captureClient.newCall(Request.Builder().url(url(baseUrl, "/api/mobile/v1/health")).build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw ApiException(response.code, errorCode(response.body?.string().orEmpty()), "无法读取宿主证书")
+            }
+        }
+        manager.pin
+    }
+
     suspend fun health(baseUrl: String): Health =
-        getJson(baseUrl, "/api/mobile/v2/health", Health.serializer())
+        getJson(baseUrl, "/api/mobile/v1/health", Health.serializer())
 
     suspend fun capabilities(baseUrl: String): Capabilities =
-        getJson(baseUrl, "/api/mobile/v2/capabilities", Capabilities.serializer())
+        getJson(baseUrl, "/api/mobile/v1/capabilities", Capabilities.serializer())
 
     /** Re-authenticate and fetch fresh server time without side effects. */
     suspend fun rehandshake(
         credentials: Credentials,
         baseUrl: String = credentials.baseUrl,
     ): ConnectionInfoResponse {
-        val body = authed(credentials, "POST", "/api/mobile/v2/connection/rehandshake", baseUrl = baseUrl)
+        val body = authed(credentials, "POST", "/api/mobile/v1/connection/rehandshake", baseUrl = baseUrl)
         return json.decodeFromString(ConnectionInfoResponse.serializer(), body)
     }
 
@@ -138,7 +190,7 @@ class DshApi(
         credentials: Credentials,
         baseUrl: String = credentials.baseUrl,
     ): ConnectionInfoResponse {
-        val body = authed(credentials, "GET", "/api/mobile/v2/connection", baseUrl = baseUrl)
+        val body = authed(credentials, "GET", "/api/mobile/v1/connection", baseUrl = baseUrl)
         return json.decodeFromString(ConnectionInfoResponse.serializer(), body)
     }
 
@@ -179,7 +231,7 @@ class DshApi(
         }.toString().toRequestBody(JSON_MEDIA)
         val response = execute(
             Request.Builder()
-                .url(url(baseUrl, "/api/mobile/v2/pair/claim"))
+                .url(url(baseUrl, "/api/mobile/v1/pair/claim"))
                 .post(wire)
                 .build(),
         )
@@ -198,7 +250,7 @@ class DshApi(
         archived: Boolean = false,
         baseUrl: String = credentials.baseUrl,
     ): SessionsResponse {
-        val target = if (archived) "/api/mobile/v2/sessions?archived=true" else "/api/mobile/v2/sessions"
+        val target = if (archived) "/api/mobile/v1/sessions?archived=true" else "/api/mobile/v1/sessions"
         val body = authed(credentials, "GET", target, baseUrl = baseUrl)
         return json.decodeFromString(SessionsResponse.serializer(), body)
     }
@@ -209,7 +261,7 @@ class DshApi(
         pinned: Boolean,
     ): SessionLifecycleResponse {
         val payload = json.encodeToString(SessionPinRequest.serializer(), SessionPinRequest(pinned))
-        val body = authed(credentials, "POST", "/api/mobile/v2/sessions/$sessionId/pin", payload)
+        val body = authed(credentials, "POST", "/api/mobile/v1/sessions/$sessionId/pin", payload)
         return json.decodeFromString(SessionLifecycleResponse.serializer(), body)
     }
 
@@ -219,7 +271,7 @@ class DshApi(
         archived: Boolean,
     ): SessionLifecycleResponse {
         val payload = json.encodeToString(SessionArchiveRequest.serializer(), SessionArchiveRequest(archived))
-        val body = authed(credentials, "POST", "/api/mobile/v2/sessions/$sessionId/archive", payload)
+        val body = authed(credentials, "POST", "/api/mobile/v1/sessions/$sessionId/archive", payload)
         return json.decodeFromString(SessionLifecycleResponse.serializer(), body)
     }
 
@@ -237,7 +289,7 @@ class DshApi(
         val body = authed(
             credentials,
             "POST",
-            "/api/mobile/v2/sessions",
+            "/api/mobile/v1/sessions",
             payload,
             extraHeaders = idempotencyHeaders(idempotencyKey),
         )
@@ -245,7 +297,7 @@ class DshApi(
     }
 
     suspend fun agentPresets(credentials: Credentials): AgentPresetsResponse {
-        val body = authed(credentials, "GET", "/api/mobile/v2/agent-presets")
+        val body = authed(credentials, "GET", "/api/mobile/v1/agent-presets")
         return json.decodeFromString(AgentPresetsResponse.serializer(), body)
     }
 
@@ -262,7 +314,7 @@ class DshApi(
         val body = authed(
             credentials,
             "POST",
-            "/api/mobile/v2/sessions/${encodePath(sessionId)}/mode",
+            "/api/mobile/v1/sessions/${encodePath(sessionId)}/mode",
             payload,
             extraHeaders = idempotencyHeaders(idempotencyKey),
         )
@@ -281,7 +333,7 @@ class DshApi(
             if (before != null) append("&before=").append(before)
             if (after != null) append("&after=").append(after)
         }
-        val body = authed(credentials, "GET", "/api/mobile/v2/sessions/$sessionId/messages$query")
+        val body = authed(credentials, "GET", "/api/mobile/v1/sessions/$sessionId/messages$query")
         return json.decodeFromString(MessagesPage.serializer(), body)
     }
 
@@ -315,14 +367,14 @@ class DshApi(
         val body = authed(
             credentials,
             "POST",
-            "/api/mobile/v2/sessions/$sessionId/prompt",
+            "/api/mobile/v1/sessions/$sessionId/prompt",
             json.encodeToString(PromptRequest.serializer(), request),
         )
         return json.decodeFromString(PromptResponse.serializer(), body)
     }
 
     suspend fun cancel(credentials: Credentials, sessionId: String): CancelResponse {
-        val body = authed(credentials, "POST", "/api/mobile/v2/sessions/$sessionId/cancel")
+        val body = authed(credentials, "POST", "/api/mobile/v1/sessions/$sessionId/cancel")
         return json.decodeFromString(CancelResponse.serializer(), body)
     }
 
@@ -331,18 +383,258 @@ class DshApi(
             RenameSessionRequest.serializer(),
             RenameSessionRequest(title),
         )
-        val body = authed(credentials, "POST", "/api/mobile/v2/sessions/$sessionId/rename", payload)
+        val body = authed(credentials, "POST", "/api/mobile/v1/sessions/$sessionId/rename", payload)
         return json.decodeFromString(RenameSessionResponse.serializer(), body)
+    }
+
+    suspend fun fileReferences(credentials: Credentials, sessionId: String, query: String): FileReferencesResponse {
+        val body = authed(
+            credentials,
+            "GET",
+            "/api/mobile/v1/file-references?sessionId=${encodeQuery(sessionId)}&query=${encodeQuery(query)}",
+        )
+        return json.decodeFromString(FileReferencesResponse.serializer(), body)
+    }
+
+    suspend fun commands(credentials: Credentials, sessionId: String? = null): CommandsResponse {
+        val query = if (sessionId.isNullOrBlank()) "" else "?sessionId=${encodeQuery(sessionId)}"
+        val body = authed(credentials, "GET", "/api/mobile/v1/commands$query")
+        return json.decodeFromString(CommandsResponse.serializer(), body)
+    }
+
+    suspend fun skills(credentials: Credentials, sessionId: String): SkillsResponse {
+        val body = authed(
+            credentials,
+            "GET",
+            "/api/mobile/v1/skills?sessionId=${encodeQuery(sessionId)}",
+        )
+        return json.decodeFromString(SkillsResponse.serializer(), body)
+    }
+
+    suspend fun goalAction(credentials: Credentials, request: GoalActionRequest): GoalActionResponse {
+        val payload = json.encodeToString(GoalActionRequest.serializer(), request)
+        val body = authed(credentials, "POST", "/api/mobile/v1/session/goal", payload)
+        return json.decodeFromString(GoalActionResponse.serializer(), body)
+    }
+
+    suspend fun lspQuery(credentials: Credentials, request: LspQueryRequest): LspQueryResponse {
+        val payload = json.encodeToString(LspQueryRequest.serializer(), request)
+        val body = authed(credentials, "POST", "/api/mobile/v1/lsp/query", payload)
+        return json.decodeFromString(LspQueryResponse.serializer(), body)
+    }
+
+    suspend fun cordisInspectDirectory(credentials: Credentials): CordisInspectDirectoryResponse {
+        val body = authed(credentials, "GET", "/api/mobile/v1/cordis/inspect")
+        return json.decodeFromString(CordisInspectDirectoryResponse.serializer(), body)
+    }
+
+    suspend fun cordisInspectQuery(
+        credentials: Credentials,
+        request: CordisInspectQueryRequest,
+    ): CordisInspectQueryResponse {
+        val payload = json.encodeToString(CordisInspectQueryRequest.serializer(), request)
+        val body = authed(credentials, "POST", "/api/mobile/v1/cordis/inspect", payload)
+        return json.decodeFromString(CordisInspectQueryResponse.serializer(), body)
+    }
+
+    suspend fun permissionPresets(credentials: Credentials, sessionId: String? = null): PermissionPresetsResponse {
+        val query = if (sessionId.isNullOrBlank()) "" else "?sessionId=${encodeQuery(sessionId)}"
+        val body = authed(credentials, "GET", "/api/mobile/v1/permission-presets$query")
+        return json.decodeFromString(PermissionPresetsResponse.serializer(), body)
+    }
+
+    suspend fun scheduleCatalog(credentials: Credentials): ScheduleCatalogResponse {
+        val body = authed(credentials, "GET", "/api/mobile/v1/schedule/catalog")
+        return json.decodeFromString(ScheduleCatalogResponse.serializer(), body)
+    }
+
+    suspend fun scheduleList(credentials: Credentials, sessionId: String): ScheduleListResponse {
+        val body = authed(credentials, "GET", "/api/mobile/v1/schedule/list?sessionId=${encodeQuery(sessionId)}")
+        return json.decodeFromString(ScheduleListResponse.serializer(), body)
+    }
+
+    suspend fun scheduleView(credentials: Credentials, id: String): ScheduleViewResponse {
+        val body = authed(credentials, "GET", "/api/mobile/v1/schedule/view?id=${encodeQuery(id)}")
+        return json.decodeFromString(ScheduleViewResponse.serializer(), body)
+    }
+
+    suspend fun scheduleHistory(
+        credentials: Credentials,
+        id: String,
+        limit: Int = 20,
+        before: String? = null,
+        sessionId: String? = null,
+    ): ScheduleHistoryResponse {
+        val query = buildString {
+            append("?id=").append(encodeQuery(id))
+            append("&limit=").append(limit.coerceIn(1, 100))
+            if (!before.isNullOrBlank()) append("&before=").append(encodeQuery(before))
+            if (!sessionId.isNullOrBlank()) append("&sessionId=").append(encodeQuery(sessionId))
+        }
+        val body = authed(credentials, "GET", "/api/mobile/v1/schedule/history$query")
+        return json.decodeFromString(ScheduleHistoryResponse.serializer(), body)
+    }
+
+    suspend fun scheduleCreate(
+        credentials: Credentials,
+        request: ScheduleCreateRequest,
+    ): ScheduleMutationResponse {
+        val payload = json.encodeToString(ScheduleCreateRequest.serializer(), request)
+        val body = authed(credentials, "POST", "/api/mobile/v1/schedule/create", payload)
+        return json.decodeFromString(ScheduleMutationResponse.serializer(), body)
+    }
+
+    suspend fun scheduleUpdate(
+        credentials: Credentials,
+        request: ScheduleUpdateRequest,
+    ): ScheduleMutationResponse {
+        val payload = json.encodeToString(ScheduleUpdateRequest.serializer(), request)
+        val body = authed(credentials, "POST", "/api/mobile/v1/schedule/update", payload)
+        return json.decodeFromString(ScheduleMutationResponse.serializer(), body)
+    }
+
+    suspend fun schedulePause(
+        credentials: Credentials,
+        id: String,
+        expectedUpdatedAt: String? = null,
+    ): ScheduleMutationResponse {
+        val payload = json.encodeToString(
+            ScheduleIdRequest.serializer(),
+            ScheduleIdRequest(id = id, expectedUpdatedAt = expectedUpdatedAt),
+        )
+        val body = authed(credentials, "POST", "/api/mobile/v1/schedule/pause", payload)
+        return json.decodeFromString(ScheduleMutationResponse.serializer(), body)
+    }
+
+    suspend fun scheduleResume(
+        credentials: Credentials,
+        id: String,
+        expectedUpdatedAt: String? = null,
+    ): ScheduleMutationResponse {
+        val payload = json.encodeToString(
+            ScheduleIdRequest.serializer(),
+            ScheduleIdRequest(id = id, expectedUpdatedAt = expectedUpdatedAt),
+        )
+        val body = authed(credentials, "POST", "/api/mobile/v1/schedule/resume", payload)
+        return json.decodeFromString(ScheduleMutationResponse.serializer(), body)
+    }
+
+    suspend fun scheduleRun(credentials: Credentials, id: String): ScheduleMutationResponse {
+        val payload = json.encodeToString(ScheduleIdRequest.serializer(), ScheduleIdRequest(id = id))
+        val body = authed(credentials, "POST", "/api/mobile/v1/schedule/run", payload)
+        return json.decodeFromString(ScheduleMutationResponse.serializer(), body)
+    }
+
+    suspend fun scheduleDelete(
+        credentials: Credentials,
+        id: String,
+        sessionId: String? = null,
+        expectedUpdatedAt: String? = null,
+    ): ScheduleMutationResponse {
+        val payload = json.encodeToString(
+            ScheduleDeleteRequest.serializer(),
+            ScheduleDeleteRequest(id = id, sessionId = sessionId, expectedUpdatedAt = expectedUpdatedAt),
+        )
+        val body = authed(credentials, "POST", "/api/mobile/v1/schedule/delete", payload)
+        return json.decodeFromString(ScheduleMutationResponse.serializer(), body)
+    }
+
+    suspend fun messageFeedbackList(
+        credentials: Credentials,
+        sessionId: String,
+    ): MessageFeedbackListResponse {
+        val body = authed(credentials, "GET", "/api/mobile/v1/feedback/messages?sessionId=${encodeQuery(sessionId)}")
+        return json.decodeFromString(MessageFeedbackListResponse.serializer(), body)
+    }
+
+    suspend fun messageFeedbackPut(
+        credentials: Credentials,
+        sessionId: String,
+        messageId: String,
+        rating: String,
+        note: String? = null,
+        ifVersion: String? = null,
+    ): MessageFeedbackResponse {
+        val payload = buildJsonObject {
+            put("sessionId", sessionId)
+            put("messageId", messageId)
+            put("rating", rating)
+            if (note != null) put("note", note)
+            put("ifVersion", ifVersion?.let { JsonPrimitive(it) } ?: JsonNull)
+        }.toString()
+        val body = authed(credentials, "POST", "/api/mobile/v1/feedback/messages/put", payload)
+        return json.decodeFromString(MessageFeedbackResponse.serializer(), body)
+    }
+
+    suspend fun messageFeedbackDelete(
+        credentials: Credentials,
+        sessionId: String,
+        messageId: String,
+        ifVersion: String,
+    ): MessageFeedbackResponse {
+        val payload = buildJsonObject {
+            put("sessionId", sessionId)
+            put("messageId", messageId)
+            put("ifVersion", ifVersion)
+        }.toString()
+        val body = authed(credentials, "POST", "/api/mobile/v1/feedback/messages/delete", payload)
+        return json.decodeFromString(MessageFeedbackResponse.serializer(), body)
+    }
+
+    suspend fun sessionFeedbackRecord(
+        credentials: Credentials,
+        sessionId: String,
+        text: String? = null,
+        category: String? = null,
+    ): MessageFeedbackResponse {
+        val payload = buildJsonObject {
+            put("sessionId", sessionId)
+            if (!text.isNullOrEmpty()) put("text", text)
+            if (!category.isNullOrEmpty()) put("category", category)
+        }.toString()
+        val body = authed(credentials, "POST", "/api/mobile/v1/feedback/session", payload)
+        return json.decodeFromString(MessageFeedbackResponse.serializer(), body)
+    }
+
+    /** Read the Host's provider catalog through the privileged readonly BFF endpoint. */
+    suspend fun privilegedProviders(credentials: Credentials): PrivilegedProvidersResponse {
+        val body = authed(credentials, "GET", "/api/mobile/v1/privileged/providers")
+        return json.decodeFromString(PrivilegedProvidersResponse.serializer(), body)
+    }
+
+    private suspend fun privilegedValue(
+        credentials: Credentials,
+        path: String,
+        query: String = "",
+    ): PrivilegedValueResponse {
+        val suffix = if (query.isBlank()) "" else "?$query"
+        val body = authed(credentials, "GET", "/api/mobile/v1/privileged/$path$suffix")
+        return json.decodeFromString(PrivilegedValueResponse.serializer(), body)
+    }
+
+    suspend fun privilegedSettingsRead(credentials: Credentials): PrivilegedValueResponse =
+        privilegedValue(credentials, "settings/read")
+
+    suspend fun privilegedAgentPresetRead(
+        credentials: Credentials,
+        agentPreset: String,
+    ): PrivilegedValueResponse =
+        privilegedValue(credentials, "presets/read", "agentPreset=${encodeQuery(agentPreset)}")
+
+    /** BFF-side balance snapshot projection (never calls the removed `llm.balance` RPC). */
+    suspend fun privilegedBalance(credentials: Credentials): PrivilegedBalanceResponse {
+        val body = authed(credentials, "GET", "/api/mobile/v1/privileged/balance")
+        return json.decodeFromString(PrivilegedBalanceResponse.serializer(), body)
     }
 
     suspend fun searchSessions(credentials: Credentials, query: String): SessionSearchResponse {
         val encoded = java.net.URLEncoder.encode(query, "UTF-8").replace("+", "%20")
-        val body = authed(credentials, "GET", "/api/mobile/v2/sessions/search?q=$encoded")
+        val body = authed(credentials, "GET", "/api/mobile/v1/sessions/search?q=$encoded")
         return json.decodeFromString(SessionSearchResponse.serializer(), body)
     }
 
     suspend fun sessionModels(credentials: Credentials, sessionId: String): ModelsResponse {
-        val body = authed(credentials, "GET", "/api/mobile/v2/sessions/$sessionId/models")
+        val body = authed(credentials, "GET", "/api/mobile/v1/sessions/$sessionId/models")
         return json.decodeFromString(ModelsResponse.serializer(), body)
     }
 
@@ -357,18 +649,18 @@ class DshApi(
             SelectModelRequest.serializer(),
             SelectModelRequest(provider = provider, model = model, reasoningEffort = reasoningEffort),
         )
-        val body = authed(credentials, "POST", "/api/mobile/v2/sessions/$sessionId/model", payload)
+        val body = authed(credentials, "POST", "/api/mobile/v1/sessions/$sessionId/model", payload)
         return json.decodeFromString(SelectModelResponse.serializer(), body)
     }
 
     suspend fun workspaces(credentials: Credentials): WorkspacesResponse {
-        val body = authed(credentials, "GET", "/api/mobile/v2/workspaces")
+        val body = authed(credentials, "GET", "/api/mobile/v1/workspaces")
         return json.decodeFromString(WorkspacesResponse.serializer(), body)
     }
 
     suspend fun plugins(credentials: Credentials, refresh: Boolean = false): PluginsResponse {
         val query = if (refresh) "?refresh=1" else ""
-        val body = authed(credentials, "GET", "/api/mobile/v2/plugins$query")
+        val body = authed(credentials, "GET", "/api/mobile/v1/plugins$query")
         return json.decodeFromString(PluginsResponse.serializer(), body)
     }
 
@@ -386,7 +678,7 @@ class DshApi(
         val body = authed(
             credentials,
             "POST",
-            "/api/mobile/v2/plugins/${encodePath(id)}/enabled",
+            "/api/mobile/v1/plugins/${encodePath(id)}/enabled",
             payload,
             extraHeaders = idempotencyHeaders(idempotencyKey),
         )
@@ -407,7 +699,7 @@ class DshApi(
         val body = authed(
             credentials,
             "POST",
-            "/api/mobile/v2/plugins/bundles/${encodePath(groupId)}/enabled",
+            "/api/mobile/v1/plugins/bundles/${encodePath(groupId)}/enabled",
             payload,
             extraHeaders = idempotencyHeaders(idempotencyKey),
         )
@@ -418,7 +710,7 @@ class DshApi(
         val body = authed(
             credentials,
             "GET",
-            "/api/mobile/v2/sessions/${encodePath(sessionId)}/plugin-content",
+            "/api/mobile/v1/sessions/${encodePath(sessionId)}/plugin-content",
         )
         return json.decodeFromString(PluginContentResponse.serializer(), body)
     }
@@ -432,7 +724,7 @@ class DshApi(
         val body = authed(
             credentials,
             "GET",
-            "/api/mobile/v2/sessions/${encodePath(sessionId)}/plugin-content/jobs/${encodePath(jobId)}/output?from=$from",
+            "/api/mobile/v1/sessions/${encodePath(sessionId)}/plugin-content/jobs/${encodePath(jobId)}/output?from=$from",
         )
         return json.decodeFromString(PluginJobOutputResponse.serializer(), body)
     }
@@ -445,7 +737,7 @@ class DshApi(
         val body = authed(
             credentials,
             "POST",
-            "/api/mobile/v2/sessions/${encodePath(sessionId)}/plugin-content/jobs/${encodePath(jobId)}/stop",
+            "/api/mobile/v1/sessions/${encodePath(sessionId)}/plugin-content/jobs/${encodePath(jobId)}/stop",
             "{}",
         )
         return json.decodeFromString(PluginJobStopResponse.serializer(), body)
@@ -459,7 +751,7 @@ class DshApi(
         val body = authed(
             credentials,
             "GET",
-            "/api/mobile/v2/sessions/${encodePath(sessionId)}/plugin-content/files?path=${encodeQuery(path)}",
+            "/api/mobile/v1/sessions/${encodePath(sessionId)}/plugin-content/files?path=${encodeQuery(path)}",
         )
         return json.decodeFromString(PluginDeliverableFile.serializer(), body)
     }
@@ -469,9 +761,36 @@ class DshApi(
         val body = authed(
             credentials,
             "GET",
-            "/api/mobile/v2/workspaces/${encodePath(workspaceId)}/files$query",
+            "/api/mobile/v1/workspaces/${encodePath(workspaceId)}/files$query",
         )
         return json.decodeFromString(WorkspaceListing.serializer(), body)
+    }
+
+    suspend fun workspaceTree(
+        credentials: Credentials,
+        workspaceId: String,
+        targetKey: String,
+    ): WorkspaceListing {
+        val query = if (targetKey.isEmpty()) "" else "?targetKey=${encodeQuery(targetKey)}"
+        val body = authed(
+            credentials,
+            "GET",
+            "/api/mobile/v1/workspaces/${encodePath(workspaceId)}/tree$query",
+        )
+        return json.decodeFromString(WorkspaceListing.serializer(), body)
+    }
+
+    suspend fun workspacePreview(
+        credentials: Credentials,
+        workspaceId: String,
+        targetKey: String,
+    ): WorkspacePreview {
+        val body = authed(
+            credentials,
+            "GET",
+            "/api/mobile/v1/workspaces/${encodePath(workspaceId)}/preview?targetKey=${encodeQuery(targetKey)}",
+        )
+        return json.decodeFromString(WorkspacePreview.serializer(), body)
     }
 
     suspend fun workspaceFile(
@@ -485,13 +804,13 @@ class DshApi(
         val body = authed(
             credentials,
             "GET",
-            "/api/mobile/v2/workspaces/${encodePath(workspaceId)}/file$query",
+            "/api/mobile/v1/workspaces/${encodePath(workspaceId)}/file$query",
         )
         return json.decodeFromString(WorkspaceFilePage.serializer(), body)
     }
 
     suspend fun gitSummary(credentials: Credentials, workspaceId: String): GitSummary {
-        val body = authed(credentials, "GET", "/api/mobile/v2/workspaces/${encodePath(workspaceId)}/git")
+        val body = authed(credentials, "GET", "/api/mobile/v1/workspaces/${encodePath(workspaceId)}/git")
         return json.decodeFromString(GitSummary.serializer(), body)
     }
 
@@ -508,7 +827,7 @@ class DshApi(
         val body = authed(
             credentials,
             "GET",
-            "/api/mobile/v2/workspaces/${encodePath(workspaceId)}/git/diff$query",
+            "/api/mobile/v1/workspaces/${encodePath(workspaceId)}/git/diff$query",
         )
         return json.decodeFromString(GitDiff.serializer(), body)
     }
@@ -517,18 +836,18 @@ class DshApi(
         val body = authed(
             credentials,
             "GET",
-            "/api/mobile/v2/workspaces/${encodePath(workspaceId)}/git/log?limit=$limit",
+            "/api/mobile/v1/workspaces/${encodePath(workspaceId)}/git/log?limit=$limit",
         )
         return json.decodeFromString(GitLog.serializer(), body)
     }
 
     suspend fun sessionStats(credentials: Credentials, sessionId: String): SessionStatsResponse {
-        val body = authed(credentials, "GET", "/api/mobile/v2/sessions/$sessionId/stats")
+        val body = authed(credentials, "GET", "/api/mobile/v1/sessions/$sessionId/stats")
         return json.decodeFromString(SessionStatsResponse.serializer(), body)
     }
 
     suspend fun terminals(credentials: Credentials, sessionId: String): TerminalList {
-        val body = authed(credentials, "GET", "/api/mobile/v2/sessions/$sessionId/terminals")
+        val body = authed(credentials, "GET", "/api/mobile/v1/sessions/$sessionId/terminals")
         return json.decodeFromString(TerminalList.serializer(), body)
     }
 
@@ -542,7 +861,7 @@ class DshApi(
             put("cols", cols)
             put("rows", rows)
         }.toString()
-        val body = authed(credentials, "POST", "/api/mobile/v2/sessions/$sessionId/terminals", payload)
+        val body = authed(credentials, "POST", "/api/mobile/v1/sessions/$sessionId/terminals", payload)
         return json.decodeFromString(TerminalCreateResponse.serializer(), body)
     }
 
@@ -560,7 +879,7 @@ class DshApi(
         val body = authed(
             credentials,
             "POST",
-            "/api/mobile/v2/sessions/$sessionId/terminals/${encodePath(terminalId)}/input",
+            "/api/mobile/v1/sessions/$sessionId/terminals/${encodePath(terminalId)}/input",
             payload,
         )
         return json.decodeFromString(OkResponse.serializer(), body)
@@ -575,7 +894,7 @@ class DshApi(
         val body = authed(
             credentials,
             "GET",
-            "/api/mobile/v2/sessions/$sessionId/terminals/${encodePath(terminalId)}/output?after=$after",
+            "/api/mobile/v1/sessions/$sessionId/terminals/${encodePath(terminalId)}/output?after=$after",
         )
         return json.decodeFromString(TerminalOutput.serializer(), body)
     }
@@ -588,7 +907,7 @@ class DshApi(
         val body = authed(
             credentials,
             "DELETE",
-            "/api/mobile/v2/sessions/$sessionId/terminals/${encodePath(terminalId)}",
+            "/api/mobile/v1/sessions/$sessionId/terminals/${encodePath(terminalId)}",
         )
         return json.decodeFromString(OkResponse.serializer(), body)
     }
@@ -606,8 +925,75 @@ class DshApi(
                 name = name,
             ),
         )
-        val body = authed(credentials, "POST", "/api/mobile/v2/sessions/$sessionId/upload", payload)
+        val body = authed(credentials, "POST", "/api/mobile/v1/sessions/$sessionId/upload", payload)
         return json.decodeFromString(FileUploadResponse.serializer(), body)
+    }
+
+    /** Stage one completed chunked transfer as a prompt attachment receipt. */
+    suspend fun stageTransferFile(
+        credentials: Credentials,
+        sessionId: String,
+        fileId: String,
+        name: String? = null,
+    ): FileUploadResponse {
+        val payload = json.encodeToString(
+            FileUploadRequest.serializer(),
+            FileUploadRequest(fileId = fileId, name = name),
+        )
+        val body = authed(credentials, "POST", "/api/mobile/v1/sessions/$sessionId/upload", payload)
+        return json.decodeFromString(FileUploadResponse.serializer(), body)
+    }
+
+    suspend fun uploadChunk(
+        credentials: Credentials,
+        request: FileChunkRequest,
+    ): FileChunkResponse {
+        val payload = json.encodeToString(FileChunkRequest.serializer(), request)
+        val body = authed(credentials, "POST", "/api/mobile/v1/files/chunks", payload)
+        return json.decodeFromString(FileChunkResponse.serializer(), body)
+    }
+
+    suspend fun completeFile(
+        credentials: Credentials,
+        uploadId: String,
+        sha256: String,
+    ): FileCompleteResponse {
+        val payload = json.encodeToString(
+            FileCompleteRequest.serializer(),
+            FileCompleteRequest(uploadId = uploadId, sha256 = sha256),
+        )
+        val body = authed(credentials, "POST", "/api/mobile/v1/files/complete", payload)
+        return json.decodeFromString(FileCompleteResponse.serializer(), body)
+    }
+
+    suspend fun cancelTransfer(credentials: Credentials, uploadId: String): OkResponse {
+        val body = authed(
+            credentials,
+            "DELETE",
+            "/api/mobile/v1/files/chunks/${encodePath(uploadId)}?uploadId=${encodeQuery(uploadId)}",
+        )
+        return json.decodeFromString(OkResponse.serializer(), body)
+    }
+
+    suspend fun fileInfo(
+        credentials: Credentials,
+        fileId: String,
+    ): FileInfoResponse {
+        val body = authed(credentials, "GET", "/api/mobile/v1/files/${encodePath(fileId)}")
+        return json.decodeFromString(FileInfoResponse.serializer(), body)
+    }
+
+    suspend fun downloadFileChunk(
+        credentials: Credentials,
+        fileId: String,
+        index: Int,
+    ): FileChunkData {
+        val body = authed(
+            credentials,
+            "GET",
+            "/api/mobile/v1/files/chunks/${encodePath(fileId)}?index=$index",
+        )
+        return json.decodeFromString(FileChunkData.serializer(), body)
     }
 
     suspend fun attachWorkspaceFile(
@@ -623,7 +1009,7 @@ class DshApi(
         val body = authed(
             credentials,
             "POST",
-            "/api/mobile/v2/sessions/$sessionId/attach-workspace",
+            "/api/mobile/v1/sessions/$sessionId/attach-workspace",
             payload,
         )
         return json.decodeFromString(FileUploadResponse.serializer(), body)
@@ -638,7 +1024,7 @@ class DshApi(
             AttachmentRequest.serializer(),
             AttachmentRequest(attachment),
         )
-        val body = authed(credentials, "POST", "/api/mobile/v2/sessions/$sessionId/attachment", payload)
+        val body = authed(credentials, "POST", "/api/mobile/v1/sessions/$sessionId/attachment", payload)
         return json.decodeFromString(AttachmentResponse.serializer(), body)
     }
 
@@ -653,7 +1039,7 @@ class DshApi(
             put("sessionId", sessionId)
             put("outcome", outcome)
         }.toString()
-        val body = authed(credentials, "POST", "/api/mobile/v2/approvals/$rpcId", payload)
+        val body = authed(credentials, "POST", "/api/mobile/v1/approvals/$rpcId", payload)
         return json.decodeFromString(OkResponse.serializer(), body)
     }
 
@@ -670,12 +1056,12 @@ class DshApi(
                 answer = dev.dsh.mobile.core.model.QuestionAnswer(answers),
             ),
         )
-        val body = authed(credentials, "POST", "/api/mobile/v2/questions/$rpcId", payload)
+        val body = authed(credentials, "POST", "/api/mobile/v1/questions/$rpcId", payload)
         return json.decodeFromString(OkResponse.serializer(), body)
     }
 
     suspend fun devices(credentials: Credentials): DevicesResponse {
-        val body = authed(credentials, "GET", "/api/mobile/v2/devices")
+        val body = authed(credentials, "GET", "/api/mobile/v1/devices")
         return json.decodeFromString(DevicesResponse.serializer(), body)
     }
 
@@ -689,7 +1075,7 @@ class DshApi(
         } else {
             client
         }
-        val body = authed(credentials, "DELETE", "/api/mobile/v2/devices/$deviceId", httpClient = http)
+        val body = authed(credentials, "DELETE", "/api/mobile/v1/devices/$deviceId", httpClient = http)
         return json.decodeFromString(OkResponse.serializer(), body)
     }
 
@@ -703,7 +1089,7 @@ class DshApi(
             UpdateDeviceRequest.serializer(),
             UpdateDeviceRequest(scope = scope, name = name),
         )
-        val body = authed(credentials, "PATCH", "/api/mobile/v2/devices/$deviceId", payload)
+        val body = authed(credentials, "PATCH", "/api/mobile/v1/devices/$deviceId", payload)
         return json.decodeFromString(DeviceResponse.serializer(), body)
     }
 
@@ -716,11 +1102,56 @@ class DshApi(
      * [after] is the local watermark. The gateway echoes it in `baseline.data`
      * (`resumeFrom`); the client reconciles any gap through `/messages?after=`.
      */
-    fun stream(credentials: Credentials, sessionId: String, after: Long? = null): Flow<SseEvent> = callbackFlow {
+    fun stream(credentials: Credentials, sessionId: String, after: Long? = null): Flow<SseEvent> {
         val target = buildString {
-            append("/api/mobile/v2/sessions/").append(sessionId).append("/stream")
+            append("/api/mobile/v1/sessions/").append(sessionId).append("/stream")
             if (after != null) append("?after=").append(after)
         }
+        return streamSse(credentials, target, after) { signed, path, frameSeq, data ->
+            openFrame(signed, path, frameSeq, data)
+        }
+    }
+
+    /**
+     * Open one multiplexed SSE connection for 1–16 sessions.
+     *
+     * Frames carry the connection-wide `seq`, the owning `sessionId` and
+     * `sessionSeq`; baseline frames list each session's watermark in
+     * `BaselineData.sessions`. Cancellation cancels the physical connection.
+     */
+    fun streamMultiplex(
+        credentials: Credentials,
+        sessionIds: List<String>,
+        after: Long? = null,
+    ): Flow<MultiplexSseFrame> {
+        require(sessionIds.isNotEmpty() && sessionIds.size <= 16) { "sessionIds must contain 1..16 sessions" }
+        require(sessionIds.distinct().size == sessionIds.size) { "sessionIds must be unique" }
+        require(sessionIds.all { it.isNotBlank() }) { "sessionIds must not contain blanks" }
+        val ids = sessionIds.joinToString(",") { java.net.URLEncoder.encode(it, Charsets.UTF_8.name()) }
+        val target = buildString {
+            append("/api/mobile/v1/stream?sessionIds=").append(ids)
+            if (after != null) append("&after=").append(after)
+        }
+        return streamSse(credentials, target, after) { signed, path, frameSeq, data ->
+            val raw = openFrameJson(signed, path, frameSeq, data) ?: return@streamSse null
+            val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return@streamSse null
+            val event = runCatching { json.decodeFromString(SseEvent.serializer(), raw) }.getOrNull()
+                ?: return@streamSse null
+            MultiplexSseFrame(
+                connectionSeq = (root["seq"] as? JsonPrimitive)?.content?.toLongOrNull() ?: event.seq,
+                sessionId = (root["sessionId"] as? JsonPrimitive)?.content,
+                sessionSeq = (root["sessionSeq"] as? JsonPrimitive)?.content?.toLongOrNull(),
+                event = event,
+            )
+        }
+    }
+
+    private fun <T> streamSse(
+        credentials: Credentials,
+        target: String,
+        after: Long?,
+        decode: (Signed, String, Int, String) -> T?,
+    ): Flow<T> = callbackFlow {
         val url = url(credentials.baseUrl, target)
         val signed = sign(credentials, "GET", url, ByteArray(0))
         val request = Request.Builder().url(url).headers(signed.headers).get().apply {
@@ -756,7 +1187,7 @@ class DshApi(
                                 if (line.isEmpty()) {
                                     if (data.isNotEmpty()) {
                                         frameSeq += 1
-                                        val event = openFrame(signed, url.encodedPath, frameSeq, data.toString())
+                                        val event = decode(signed, url.encodedPath, frameSeq, data.toString())
                                         data.setLength(0)
                                         if (event != null) trySend(event)
                                     }
@@ -878,12 +1309,17 @@ class DshApi(
     }
 
     private fun openFrame(signed: Signed, path: String, frameSeq: Int, data: String): SseEvent? {
+        val raw = openFrameJson(signed, path, frameSeq, data) ?: return null
+        return json.decodeFromString(SseEvent.serializer(), raw)
+    }
+
+    private fun openFrameJson(signed: Signed, path: String, frameSeq: Int, data: String): String? {
         val envelope = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return null
         val noncePart = envelope["n"]?.jsonPrimitive?.content ?: return null
         val cipherPart = envelope["c"]?.jsonPrimitive?.content ?: return null
         val sealed = E2ee.unb64url(noncePart) + E2ee.unb64(cipherPart)
         val opened = E2ee.open(signed.keys.down, sealed, E2ee.sseAad(path, signed.ts, signed.nonce, frameSeq))
-        return json.decodeFromString(SseEvent.serializer(), opened.toString(Charsets.UTF_8))
+        return opened.toString(Charsets.UTF_8)
     }
 
     private fun url(baseUrl: String, target: String): HttpUrl =

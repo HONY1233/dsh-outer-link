@@ -127,6 +127,11 @@ void main() {
     );
     await tester.pump();
 
+    await tester.tap(find.text('请选择工作区'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Project'));
+    await tester.pumpAndSettle();
+
     expect(find.text('标准模式'), findsOneWidget);
 
     await tester.tap(find.text('标准模式'));
@@ -148,6 +153,7 @@ void main() {
     await tester.pump();
 
     final create = calls.lastWhere((call) => call.method == 'createSession');
+    expect(create.arguments['workspaceId'], 'w1');
     expect(create.arguments['agentPreset'], 'ptc');
   });
 

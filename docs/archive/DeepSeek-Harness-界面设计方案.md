@@ -1,8 +1,8 @@
 # DeepSeek Harness 移动端界面设计方案
 
-> 版本：v3 · 2026-12-14（历史对照；现行 UI 以 0.5.0 [`界面布局重构方案-v1.1`](../../DeepSeek-Harness-界面布局重构方案-v1.1.md) 与 [`总体规格书`](../../DeepSeek-Harness-插件与APK总体规格书.md) 为准）
+> 版本：v3 · 2026-12-14（历史对照；现行 UI 以 0.5.0 [`界面布局重构方案-v1.1`](DeepSeek-Harness-界面布局重构方案-v1.1.md) 与 [`总体规格书`](../spec/DeepSeek-Harness-插件与APK总体规格书.md) 为准）
 > 范围：Flutter 前端的信息架构、抽屉与输入区交互。
-> 视觉令牌（颜色、玻璃、圆角、动效）以 [`DeepSeek-Harness-手机端美化开发文档.md`](../../DeepSeek-Harness-手机端美化开发文档.md) 为准；本文只定义“什么内容放在哪里、为什么”。
+> 视觉令牌（颜色、玻璃、圆角、动效）以 [`DeepSeek-Harness-手机端美化开发文档.md`](../dev/DeepSeek-Harness-手机端美化开发文档.md) 为准；本文只定义“什么内容放在哪里、为什么”。
 > 状态：**已实现**。输入区模型选择、左右抽屉、插件清单/开关与 AppBar `⋮` 均已落地，并有 widget 测试、golden 与真机验证。
 > 后续演进：v4 主界面极简化方案见 [`DeepSeek-Harness-界面设计方案-v4.md`](DeepSeek-Harness-界面设计方案-v4.md)（主界面只保留对话页，本文部分信息架构将被其取代）。
 
@@ -259,8 +259,8 @@ Git 只在打开右抽屉时按 `workspaceId` 懒加载一次；失败显示 `�
 ### 6.1 宿主接口
 
 ```http
-GET  /api/mobile/v2/plugins                 # operator
-POST /api/mobile/v2/plugins/{id}/enabled    # admin, {"enabled": bool}
+GET  /api/mobile/v1/plugins                 # operator
+POST /api/mobile/v1/plugins/{id}/enabled    # admin, {"enabled": bool}
 ```
 
 - 只返回带 `meta.title` 的条目；字段：`id`、`title`、`description`、`icon`（仅 `data:image/...`）、`enabled`、`phase`、`readOnly`。

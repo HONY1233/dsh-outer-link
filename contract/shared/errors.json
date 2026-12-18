@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "singleMapping": true,
+  "codes": [
+    {
+      "code": "FORBIDDEN_ORIGIN",
+      "category": "official-fence",
+      "httpStatus": 403,
+      "textKey": "error.forbidden_origin",
+      "button": "check-source",
+      "landing": "stability-panel"
+    },
+    {
+      "code": "UNAUTHORIZED",
+      "category": "unauthenticated",
+      "httpStatus": 401,
+      "textKey": "error.unauthorized",
+      "button": "rehandshake",
+      "landing": "thin-status-bar"
+    },
+    {
+      "code": "SCOPE_DENIED",
+      "category": "locked-reason",
+      "httpStatus": 403,
+      "textKey": "error.scope_denied",
+      "button": "explain",
+      "landing": "entry-subtitle"
+    },
+    {
+      "code": "ACTIVATING",
+      "category": "generation-window",
+      "httpStatus": 503,
+      "textKey": "error.activating",
+      "button": "retry-same-request-id",
+      "landing": "thin-status-bar"
+    },
+    {
+      "code": "STALE_CURSOR",
+      "category": "sse-frame",
+      "httpStatus": 200,
+      "textKey": "error.stale_cursor",
+      "button": "wait",
+      "landing": "top-thin-bar"
+    },
+    {
+      "code": "SANDBOX_UNAVAILABLE",
+      "category": "platform-unavailable",
+      "httpStatus": 503,
+      "textKey": "error.sandbox_unavailable",
+      "button": "actionable-exit",
+      "landing": "local-edition-diagnostics"
+    },
+    {
+      "code": "409",
+      "category": "conflict",
+      "httpStatus": 409,
+      "textKey": "error.conflict",
+      "button": "retry",
+      "landing": "thin-status-bar-or-entry"
+    }
+  ],
+  "hostSideOnly": [
+    "ASSET_MISSING",
+    "CHECKSUM_MISMATCH",
+    "PLATFORM_MISMATCH",
+    "SUPERVISOR_FAILED",
+    "PORT_CONFLICT",
+    "MANIFEST_MISMATCH"
+  ]
+}

@@ -92,7 +92,7 @@ void main() {
               'host': '192.168.1.20',
               'port': 51887,
               'instanceId': 'dev4001',
-              'path': '/api/mobile/v2',
+              'path': '/api/mobile/v1',
               'baseUrl': 'http://192.168.1.20:51887',
             },
           ],

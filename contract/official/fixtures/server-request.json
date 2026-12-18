@@ -1,0 +1,8 @@
+{
+  "type": "server-request",
+  "rpcId": "q1",
+  "method": "userQuestions.ask",
+  "payload": {
+    "marker": "bff-projection"
+  }
+}

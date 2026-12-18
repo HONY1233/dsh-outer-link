@@ -1,0 +1,35 @@
+{
+  "proto": 2,
+  "contract": "2026-12-12",
+  "features": [
+    "sessions",
+    "prompt",
+    "cancel",
+    "approvals",
+    "questions",
+    "tools",
+    "stream",
+    "create",
+    "rename",
+    "search",
+    "models",
+    "workspaces",
+    "files",
+    "attachments",
+    "stats",
+    "git",
+    "terminal",
+    "plugins",
+    "pluginContent",
+    "agentPresets"
+  ],
+  "limits": {
+    "messagePage": 50,
+    "attachmentBytes": 26214400,
+    "eventBatch": 200
+  },
+  "host": {
+    "instanceId": "a1b2c3d4",
+    "name": "DSH Host"
+  }
+}

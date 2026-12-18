@@ -4,58 +4,266 @@
   "title": "DSH Mobile SSE Event",
   "description": "解开 SSE 信封后的逻辑帧。线上每帧是 {v:2,n,c} 信封，AAD 见 PROTOCOL.md §2。",
   "oneOf": [
-    { "$ref": "#/$defs/Baseline" },
-    { "$ref": "#/$defs/UserMessage" },
-    { "$ref": "#/$defs/ContextMessage" },
-    { "$ref": "#/$defs/AssistantMessage" },
-    { "$ref": "#/$defs/AssistantChunk" },
-    { "$ref": "#/$defs/TurnStart" },
-    { "$ref": "#/$defs/TurnEnd" },
-    { "$ref": "#/$defs/ToolCall" },
-    { "$ref": "#/$defs/ToolUpdate" },
-    { "$ref": "#/$defs/ToolResult" },
-    { "$ref": "#/$defs/ApprovalRequested" },
-    { "$ref": "#/$defs/ApprovalResolved" },
-    { "$ref": "#/$defs/QuestionRequested" },
-    { "$ref": "#/$defs/QuestionResolved" },
-    { "$ref": "#/$defs/Heartbeat" },
-    { "$ref": "#/$defs/ResyncRequired" },
-    { "$ref": "#/$defs/StreamError" }
+    {
+      "$ref": "#/$defs/Baseline"
+    },
+    {
+      "$ref": "#/$defs/MultiplexBaseline"
+    },
+    {
+      "$ref": "#/$defs/UserMessage"
+    },
+    {
+      "$ref": "#/$defs/ContextMessage"
+    },
+    {
+      "$ref": "#/$defs/AssistantMessage"
+    },
+    {
+      "$ref": "#/$defs/AssistantChunk"
+    },
+    {
+      "$ref": "#/$defs/TurnStart"
+    },
+    {
+      "$ref": "#/$defs/TurnEnd"
+    },
+    {
+      "$ref": "#/$defs/ToolCall"
+    },
+    {
+      "$ref": "#/$defs/ToolUpdate"
+    },
+    {
+      "$ref": "#/$defs/ToolResult"
+    },
+    {
+      "$ref": "#/$defs/ApprovalRequested"
+    },
+    {
+      "$ref": "#/$defs/ApprovalResolved"
+    },
+    {
+      "$ref": "#/$defs/ApprovalExpired"
+    },
+    {
+      "$ref": "#/$defs/QuestionRequested"
+    },
+    {
+      "$ref": "#/$defs/QuestionResolved"
+    },
+    {
+      "$ref": "#/$defs/Heartbeat"
+    },
+    {
+      "$ref": "#/$defs/ResyncRequired"
+    },
+    {
+      "$ref": "#/$defs/StaleCursor"
+    },
+    {
+      "$ref": "#/$defs/StreamError"
+    }
   ],
   "$defs": {
     "Frame": {
       "type": "object",
-      "required": ["type", "time"],
+      "required": [
+        "type",
+        "time"
+      ],
       "properties": {
-        "type": { "type": "string" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
-        "data": { "type": "object" }
+        "type": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "object"
+        }
       }
     },
     "Baseline": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "baseline" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "baseline"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "required": ["lastSeq", "running", "pendingInteractions"],
+          "required": [
+            "lastSeq",
+            "running",
+            "pendingInteractions"
+          ],
           "properties": {
-            "lastSeq": { "type": "integer", "minimum": 0 },
-            "resumeFrom": { "type": "integer", "minimum": 0 },
-            "generation": { "type": "string" },
-            "running": { "type": "boolean" },
-            "status": { "type": "string", "enum": ["idle", "running", "failed", "interrupted"] },
+            "lastSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "resumeFrom": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cursorState": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "stale"
+              ]
+            },
+            "generation": {
+              "type": "string"
+            },
+            "running": {
+              "type": "boolean"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "running",
+                "failed",
+                "interrupted"
+              ]
+            },
+            "pendingApprovals": {
+              "type": "integer",
+              "minimum": 0
+            },
             "pendingInteractions": {
               "type": "array",
               "items": {
                 "oneOf": [
-                  { "$ref": "#/$defs/ApprovalData" },
-                  { "$ref": "#/$defs/QuestionData" }
+                  {
+                    "$ref": "#/$defs/ApprovalData"
+                  },
+                  {
+                    "$ref": "#/$defs/QuestionData"
+                  }
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "MultiplexBaseline": {
+      "type": "object",
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
+      "properties": {
+        "type": {
+          "const": "baseline"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "lastSeq",
+            "sessions",
+            "pendingInteractions",
+            "pendingApprovals"
+          ],
+          "properties": {
+            "lastSeq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "resumeFrom": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cursorState": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "stale"
+              ]
+            },
+            "pendingApprovals": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pendingInteractions": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ApprovalData"
+                  },
+                  {
+                    "$ref": "#/$defs/QuestionData"
+                  }
+                ]
+              }
+            },
+            "sessions": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "required": [
+                  "sessionId",
+                  "lastSeq",
+                  "running",
+                  "pendingInteractions"
+                ],
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "lastSeq": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "running": {
+                    "type": "boolean"
+                  },
+                  "pendingInteractions": {
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/ApprovalData"
+                        },
+                        {
+                          "$ref": "#/$defs/QuestionData"
+                        }
+                      ]
+                    }
+                  }
+                }
               }
             }
           }
@@ -64,18 +272,39 @@
     },
     "UserMessage": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "user/message" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "user/message"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "required": ["id", "text"],
+          "required": [
+            "id",
+            "text"
+          ],
           "properties": {
-            "id": { "type": "string" },
-            "text": { "type": "string" },
-            "clientMessageId": { "type": "string" }
+            "id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "clientMessageId": {
+              "type": "string"
+            }
           }
         }
       }
@@ -83,93 +312,209 @@
     "ContextMessage": {
       "description": "注入的上下文（runtime/time/skill 等），不是用户说的话；客户端默认折叠。",
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "context" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "context"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "required": ["kind", "id", "sourceKind", "text"],
+          "required": [
+            "kind",
+            "id",
+            "sourceKind",
+            "text"
+          ],
           "properties": {
-            "kind": { "const": "context" },
-            "id": { "type": "string" },
-            "sourceKind": { "type": "string" },
-            "form": { "type": "string" },
-            "text": { "type": "string" },
-            "truncated": { "type": "boolean" }
+            "kind": {
+              "const": "context"
+            },
+            "id": {
+              "type": "string"
+            },
+            "sourceKind": {
+              "type": "string"
+            },
+            "form": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            }
           }
         }
       }
     },
     "AssistantMessage": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "assistant/message" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "assistant/message"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "required": ["id", "text"],
+          "required": [
+            "id",
+            "text"
+          ],
           "properties": {
-            "id": { "type": "string" },
-            "text": { "type": "string" },
-            "reasoning": { "type": "string" },
-            "turn": { "type": "integer" },
-            "step": { "type": "integer" }
+            "id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "reasoning": {
+              "type": "string"
+            },
+            "turn": {
+              "type": "integer"
+            },
+            "step": {
+              "type": "integer"
+            }
           }
         }
       }
     },
     "AssistantChunk": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "assistant/chunk" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "assistant/chunk"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "required": ["text"],
+          "required": [
+            "text"
+          ],
           "properties": {
-            "text": { "type": "string" },
-            "reasoning": { "type": "string" },
-            "turn": { "type": "integer" },
-            "step": { "type": "integer" }
+            "text": {
+              "type": "string"
+            },
+            "reasoning": {
+              "type": "string"
+            },
+            "turn": {
+              "type": "integer"
+            },
+            "step": {
+              "type": "integer"
+            }
           }
         }
       }
     },
     "TurnStart": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "turn/start" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "turn/start"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "required": ["turn"],
-          "properties": { "turn": { "type": "integer" } }
+          "required": [
+            "turn"
+          ],
+          "properties": {
+            "turn": {
+              "type": "integer"
+            }
+          }
         }
       }
     },
     "TurnEnd": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "turn/end" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "turn/end"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "required": ["turn", "reason"],
+          "required": [
+            "turn",
+            "reason"
+          ],
           "properties": {
-            "turn": { "type": "integer" },
+            "turn": {
+              "type": "integer"
+            },
             "reason": {
               "type": "string",
-              "enum": ["completed", "cancelled", "failed", "interrupted"]
+              "enum": [
+                "completed",
+                "cancelled",
+                "failed",
+                "interrupted"
+              ]
             },
             "error": {
               "type": "string",
@@ -181,74 +526,214 @@
     },
     "ToolCall": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "tool/call" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "tool/call"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "required": ["callId", "name"],
+          "required": [
+            "callId",
+            "name"
+          ],
           "properties": {
-            "callId": { "type": "string" },
-            "name": { "type": "string" },
+            "callId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
             "title": {
               "type": "string",
               "description": "BFF 计算的一行业务摘要；客户端优先显示它，缺失时回退到 name"
             },
-            "arguments": { "type": "object", "additionalProperties": true },
-            "turn": { "type": "integer" },
-            "step": { "type": "integer" }
+            "arguments": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "turn": {
+              "type": "integer"
+            },
+            "step": {
+              "type": "integer"
+            }
           }
         }
       }
     },
     "ToolUpdate": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "tool/update" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "tool/update"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "required": ["callId", "chunk"],
+          "required": [
+            "callId",
+            "chunk"
+          ],
           "properties": {
-            "callId": { "type": "string" },
-            "stream": { "type": "string", "enum": ["stdout", "stderr", "progress"] },
-            "chunk": { "type": "string" }
+            "callId": {
+              "type": "string"
+            },
+            "stream": {
+              "type": "string",
+              "enum": [
+                "stdout",
+                "stderr",
+                "progress"
+              ]
+            },
+            "chunk": {
+              "type": "string"
+            }
           }
         }
       }
     },
     "ToolResult": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "tool/result" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "tool/result"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "required": ["callId", "isError"],
+          "required": [
+            "callId",
+            "isError"
+          ],
           "properties": {
-            "callId": { "type": "string" },
-            "isError": { "type": "boolean" },
-            "summary": { "type": "string", "description": "BFF 计算的结果摘要" },
-            "output": { "type": "string", "description": "完整输出；过大时由宿主截断并在 meta.truncated 标注" },
+            "callId": {
+              "type": "string"
+            },
+            "isError": {
+              "type": "boolean"
+            },
+            "summary": {
+              "type": "string",
+              "description": "BFF 计算的结果摘要"
+            },
+            "output": {
+              "type": "string",
+              "description": "完整输出；过大时由宿主截断并在 meta.truncated 标注"
+            },
+            "attachments": {
+              "type": "array",
+              "description": "工具结果携带的持久图片/文件引用（例如 read_image 的图片块）",
+              "items": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "attachmentId"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "image",
+                      "file"
+                    ]
+                  },
+                  "attachmentId": {
+                    "type": "string"
+                  },
+                  "mediaType": {
+                    "type": "string",
+                    "enum": [
+                      "image/png",
+                      "image/jpeg",
+                      "image/webp",
+                      "image/gif"
+                    ]
+                  },
+                  "bytes": {
+                    "type": "integer"
+                  },
+                  "width": {
+                    "type": "integer"
+                  },
+                  "height": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
             "meta": {
               "type": "object",
               "additionalProperties": true,
               "properties": {
                 "kind": {
                   "type": "string",
-                  "enum": ["terminal", "diff", "read", "search", "web", "subagent", "image", "other"]
+                  "enum": [
+                    "terminal",
+                    "diff",
+                    "read",
+                    "search",
+                    "web",
+                    "subagent",
+                    "image",
+                    "other"
+                  ]
                 },
-                "truncated": { "type": "boolean" },
-                "exitCode": { "type": "integer" },
-                "path": { "type": "string" },
-                "additions": { "type": "integer" },
-                "deletions": { "type": "integer" }
+                "truncated": {
+                  "type": "boolean"
+                },
+                "exitCode": {
+                  "type": "integer"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "additions": {
+                  "type": "integer"
+                },
+                "deletions": {
+                  "type": "integer"
+                }
               }
             }
           }
@@ -257,139 +742,405 @@
     },
     "ApprovalData": {
       "type": "object",
-      "required": ["kind", "rpcId", "sessionId", "approvalId"],
+      "required": [
+        "kind",
+        "rpcId",
+        "sessionId",
+        "approvalId"
+      ],
       "properties": {
-        "kind": { "const": "approval" },
-        "rpcId": { "type": "string" },
-        "sessionId": { "type": "string" },
-        "approvalId": { "type": "string" },
-        "toolName": { "type": "string" },
-        "reason": { "type": "string" },
-        "fact": { "type": "string" },
-        "factHighlight": { "type": "boolean" },
-        "command": { "type": "string" }
+        "kind": {
+          "const": "approval"
+        },
+        "rpcId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "approvalId": {
+          "type": "string"
+        },
+        "toolName": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "fact": {
+          "type": "string"
+        },
+        "factHighlight": {
+          "type": "boolean"
+        },
+        "command": {
+          "type": "string"
+        }
       }
     },
     "ApprovalRequested": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "approval/requested" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
-        "data": { "$ref": "#/$defs/ApprovalData" }
+        "type": {
+          "const": "approval/requested"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
+        "data": {
+          "$ref": "#/$defs/ApprovalData"
+        }
       }
     },
     "ApprovalResolved": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "approval/resolved" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "approval/resolved"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "required": ["approvalId", "outcome"],
+          "required": [
+            "approvalId",
+            "outcome"
+          ],
           "properties": {
-            "approvalId": { "type": "string" },
-            "outcome": { "type": "string", "enum": ["allowed-once", "rejected", "expired"] }
+            "approvalId": {
+              "type": "string"
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "allowed-once",
+                "rejected",
+                "expired"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "ApprovalExpired": {
+      "description": "审批到期或会话归档后的收敛帧；卡片原位弱化，不留在 pendingApprovals 计数里。",
+      "type": "object",
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
+      "properties": {
+        "type": {
+          "const": "approval/expired"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "approvalId"
+          ],
+          "properties": {
+            "approvalId": {
+              "type": "string"
+            },
+            "rpcId": {
+              "type": "string"
+            },
+            "sessionId": {
+              "type": "string"
+            }
           }
         }
       }
     },
     "QuestionOption": {
       "type": "object",
-      "required": ["label"],
+      "required": [
+        "label"
+      ],
       "properties": {
-        "label": { "type": "string" },
-        "description": { "type": "string" }
+        "label": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
       }
     },
     "QuestionPrompt": {
       "type": "object",
-      "required": ["id", "question"],
+      "required": [
+        "id",
+        "question"
+      ],
       "properties": {
-        "id": { "type": "string" },
-        "question": { "type": "string" },
-        "header": { "type": "string" },
-        "detail": { "type": "string" },
-        "options": { "type": "array", "items": { "$ref": "#/$defs/QuestionOption" } },
-        "multiSelect": { "type": "boolean" },
-        "intentKind": { "type": "string" },
-        "approveLabel": { "type": "string" }
+        "id": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "header": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QuestionOption"
+          }
+        },
+        "multiSelect": {
+          "type": "boolean"
+        },
+        "intentKind": {
+          "type": "string"
+        },
+        "approveLabel": {
+          "type": "string"
+        }
       }
     },
     "QuestionData": {
       "type": "object",
-      "required": ["kind", "rpcId", "sessionId", "questions"],
+      "required": [
+        "kind",
+        "rpcId",
+        "sessionId",
+        "questions"
+      ],
       "properties": {
-        "kind": { "const": "question" },
-        "rpcId": { "type": "string" },
-        "sessionId": { "type": "string" },
-        "questions": { "type": "array", "items": { "$ref": "#/$defs/QuestionPrompt" } }
+        "kind": {
+          "const": "question"
+        },
+        "rpcId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QuestionPrompt"
+          }
+        }
       }
     },
     "QuestionRequested": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "question/requested" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
-        "data": { "$ref": "#/$defs/QuestionData" }
+        "type": {
+          "const": "question/requested"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
+        "data": {
+          "$ref": "#/$defs/QuestionData"
+        }
       }
     },
     "QuestionResolved": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "question/resolved" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "question/resolved"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "required": ["rpcId"],
-          "properties": { "rpcId": { "type": "string" } }
+          "required": [
+            "rpcId"
+          ],
+          "properties": {
+            "rpcId": {
+              "type": "string"
+            }
+          }
         }
       }
     },
     "Heartbeat": {
       "type": "object",
-      "required": ["type", "time", "data"],
+      "required": [
+        "type",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "session/heartbeat" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
-        "data": { "type": "object" }
+        "type": {
+          "const": "session/heartbeat"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "object"
+        }
       }
     },
     "ResyncRequired": {
       "type": "object",
-      "required": ["type", "seq", "time", "data"],
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "session/resync-required" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "session/resync-required"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "properties": { "reason": { "type": "string" } }
+          "properties": {
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "StaleCursor": {
+      "description": "续传水位落后于当前水位且网关无事件日志可补发时的帧内流控信号；HTTP 仍为 200，客户端重拉 history 后按新 baseline 补缝。",
+      "type": "object",
+      "required": [
+        "type",
+        "seq",
+        "time",
+        "data"
+      ],
+      "properties": {
+        "type": {
+          "const": "stale-cursor"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "code"
+          ],
+          "properties": {
+            "code": {
+              "const": "STALE_CURSOR"
+            },
+            "resumeFrom": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "lastSeq": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
         }
       }
     },
     "StreamError": {
       "type": "object",
-      "required": ["type", "time", "data"],
+      "required": [
+        "type",
+        "time",
+        "data"
+      ],
       "properties": {
-        "type": { "const": "error" },
-        "seq": { "type": "integer", "minimum": 0 },
-        "time": { "type": "integer" },
+        "type": {
+          "const": "error"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time": {
+          "type": "integer"
+        },
         "data": {
           "type": "object",
-          "required": ["code", "message"],
+          "required": [
+            "code",
+            "message"
+          ],
           "properties": {
-            "code": { "type": "string" },
-            "message": { "type": "string" },
-            "retryable": { "type": "boolean" }
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "retryable": {
+              "type": "boolean"
+            }
           }
         }
       }

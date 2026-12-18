@@ -1,0 +1,11 @@
+{
+  "caseId": "X1-official-rpc-rel-0123456789abcdef-linux-x64",
+  "releaseId": "rel-0123456789abcdef",
+  "status": "pass",
+  "assertionIds": ["X1", "X4"],
+  "evidence": ["npm run test:v1"],
+  "dimensions": {
+    "edition": "remote",
+    "channel": "lan"
+  }
+}

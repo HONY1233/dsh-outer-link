@@ -3,7 +3,7 @@
  *
  * The signaling route lives at `/rtc/ws` on the same server the phone already
  * uses for v2, so no extra port or Go sidecar is needed. Upgrades must present
- * a live device credential; the tunnelled requests carry the full v2 signature
+ * a live device credential; the tunnelled requests carry the full v1 signature
  * and envelope as before.
  */
 import { DeviceStore } from '../store.js'

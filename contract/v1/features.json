@@ -1,0 +1,266 @@
+{
+  "contract": "v1",
+  "status": "frozen",
+  "decisionDate": "2026-12-18",
+  "basis": "Closed vocabulary of the 28 feature names already published in contract/openapi.yaml (Capabilities.features enum). No new capability names are invented; unimplemented names stay staged/mapped/dynamic and out of defaultEnabled.",
+  "vocabularySource": "contract/openapi.yaml#/components/schemas/Capabilities/properties/features/items/enum",
+  "features": [
+    {
+      "name": "sessions",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "GET /sessions",
+        "GET /sessions/{id}",
+        "PATCH/DELETE /sessions/{id}"
+      ]
+    },
+    {
+      "name": "prompt",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "POST /sessions/{id}/prompt",
+        "GET /file-references",
+        "GET /session-references"
+      ]
+    },
+    {
+      "name": "cancel",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "POST /sessions/{id}/cancel",
+        "POST /sessions/{id}/stop"
+      ]
+    },
+    {
+      "name": "approvals",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "POST /approvals/{rpcId}"
+      ]
+    },
+    {
+      "name": "questions",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "POST /questions/{rpcId}"
+      ]
+    },
+    {
+      "name": "tools",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "GET /commands",
+        "GET /skills",
+        "POST /session/goal",
+        "POST /lsp/query",
+        "GET/POST /cordis/inspect",
+        "/schedule/*",
+        "/feedback/*",
+        "GET /permission-presets"
+      ]
+    },
+    {
+      "name": "stream",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "GET /stream",
+        "GET /sessions/{id}/stream"
+      ]
+    },
+    {
+      "name": "queue",
+      "status": "staged",
+      "defaultEnabled": false,
+      "phase": "M3/M5",
+      "target": "会话队列写动作按目标协议补齐"
+    },
+    {
+      "name": "attachments",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "POST /sessions/{id}/upload",
+        "POST /sessions/{id}/attachment",
+        "POST /sessions/{id}/attach-workspace"
+      ]
+    },
+    {
+      "name": "workspaces",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "GET /workspaces",
+        "POST /workspaces/{id}/attach"
+      ]
+    },
+    {
+      "name": "models",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "GET /sessions/{id}/models",
+        "POST /sessions/{id}/model",
+        "GET /privileged/providers",
+        "GET /privileged/providers/configurable",
+        "GET /privileged/models/discover"
+      ]
+    },
+    {
+      "name": "search",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "GET /sessions/search"
+      ]
+    },
+    {
+      "name": "terminal",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "/sessions/{id}/terminals*"
+      ]
+    },
+    {
+      "name": "files",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "POST /files/chunks",
+        "GET/DELETE /files/chunks/{id}",
+        "POST /files/complete",
+        "GET /workspaces/{id}/tree|preview|files|file"
+      ]
+    },
+    {
+      "name": "push",
+      "status": "staged",
+      "defaultEnabled": false,
+      "phase": "M3",
+      "target": "通知/推送面按 M3 迁移"
+    },
+    {
+      "name": "create",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "POST /sessions"
+      ]
+    },
+    {
+      "name": "rename",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "POST /sessions/{id}/rename"
+      ]
+    },
+    {
+      "name": "stats",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "GET /sessions/{id}/stats"
+      ]
+    },
+    {
+      "name": "git",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "GET /workspaces/{id}/git",
+        "GET /workspaces/{id}/git/diff",
+        "GET /workspaces/{id}/git/log"
+      ]
+    },
+    {
+      "name": "plugins",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "GET /plugins",
+        "POST /plugins/{id}/enabled"
+      ]
+    },
+    {
+      "name": "pluginContent",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "GET /sessions/{id}/plugin-content",
+        "/sessions/{id}/plugin-content/jobs/{jobId}/output|stop",
+        "GET /sessions/{id}/plugin-content/files"
+      ]
+    },
+    {
+      "name": "sessionLifecycle",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "POST /sessions/{id}/pin",
+        "POST /sessions/{id}/archive"
+      ]
+    },
+    {
+      "name": "agentPresets",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "GET /privileged/presets/read",
+        "POST /privileged/presets/copy",
+        "POST /privileged/presets/open-document",
+        "POST /privileged/presets/remove"
+      ]
+    },
+    {
+      "name": "pluginGroups",
+      "status": "staged",
+      "defaultEnabled": false,
+      "phase": "M5",
+      "target": "插件分组/包开关在 /plugins 投影中补齐"
+    },
+    {
+      "name": "connectionSummary",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "GET /connection"
+      ]
+    },
+    {
+      "name": "sessionRepair",
+      "status": "mapped",
+      "defaultEnabled": false,
+      "targetFeature": "stream",
+      "endpoints": [
+        "GET /stream",
+        "GET /sessions/{id}/stream"
+      ],
+      "note": "stale-cursor 与缺口修复走统一 stream"
+    },
+    {
+      "name": "rehandshake",
+      "status": "active",
+      "defaultEnabled": true,
+      "endpoints": [
+        "POST /connection/rehandshake"
+      ]
+    },
+    {
+      "name": "p2p",
+      "status": "dynamic",
+      "defaultEnabled": false,
+      "condition": "rtc.enabled",
+      "endpoints": [
+        "/rtc/ws"
+      ]
+    }
+  ]
+}

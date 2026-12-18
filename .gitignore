@@ -4,6 +4,11 @@ android/.kotlin/
 android/build/
 android/app/build/
 android/core/*/build/
+android/engine/build/
+android/engine/.cxx/
+android/engine/src/main/jniLibs/
+android/app/src/main/assets/local-engine/
+android/.cache/
 android/flutter/build/
 flutter_ui/.dart_tool/
 flutter_ui/build/
@@ -24,13 +29,15 @@ android/keystore.properties
 *.p12
 
 # Node / Go build outputs
-node_modules/
-host-plugin/node_modules/
+node_modules
+host-plugin/node_modules
 npm-debug.log*
 gateway/mobile-gateway
 gateway/*.test
 
 # Editor / OS
+__pycache__/
+*.pyc
 .DS_Store
 .idea/
 *.iml

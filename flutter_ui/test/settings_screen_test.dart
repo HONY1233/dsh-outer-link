@@ -589,6 +589,95 @@ void main() {
     expect(rehandshook?.method, 'rehandshake');
   });
 
+  testWidgets('about exports local sessions only from an explicit path', (
+    tester,
+  ) async {
+    MethodCall? exported;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'exportLocalSessions') {
+        exported = call;
+        return {'ok': true, 'saved': 'dsh-local-sessions.json', 'sessions': 2};
+      }
+      return {'ok': true};
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDshTheme(),
+        home: SettingsScreen(bridge: DshBridge(), state: _state()),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('关于'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('导出本地会话'), 300);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导出本地会话'));
+    await tester.pumpAndSettle();
+    expect(find.text('导出本地会话'), findsWidgets);
+    await tester.enterText(
+      find.byType(TextField),
+      '/home/example/explicit-sessions',
+    );
+    await tester.tap(find.text('选择保存位置'));
+    await tester.pumpAndSettle();
+
+    expect(exported?.method, 'exportLocalSessions');
+    expect(
+      exported?.arguments['sessionRoot'],
+      '/home/example/explicit-sessions',
+    );
+    expect(find.textContaining('已导出本地会话到 dsh-local-sessions.json'), findsOneWidget);
+  });
+
+  testWidgets('connection diagnostics can be saved as a redacted package', (
+    tester,
+  ) async {
+    MethodCall? saved;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'saveDiagnosticPackage') {
+        saved = call;
+        return {'ok': true, 'saved': 'dsh-diagnostics.json'};
+      }
+      return {'ok': true};
+    });
+    final state = DshAppState.fromMap({
+      'revision': 1,
+      'credentials': {
+        'baseUrl': 'http://127.0.0.1:3091',
+        'instanceId': 'dev4001',
+        'deviceId': 'd1',
+      },
+      'features': ['connectionSummary'],
+      'connection': {
+        'mode': 'p2p',
+        'label': 'P2P 直连',
+        'connected': true,
+        'phase': 'connected',
+        'contract': '2026-12-01',
+      },
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDshTheme(),
+        home: SettingsScreen(bridge: DshBridge(), state: state),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('保存诊断包'), 200);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存诊断包'));
+    await tester.pumpAndSettle();
+
+    expect(saved?.method, 'saveDiagnosticPackage');
+    final content = saved?.arguments['content'] as String;
+    expect(content, contains('"contract":"2026-12-01"'));
+    expect(find.textContaining('已保存诊断包到 dsh-diagnostics.json'), findsOneWidget);
+  });
+
   testWidgets('about shows the host version and bundled license', (
     tester,
   ) async {
@@ -690,5 +779,366 @@ void main() {
     await tester.tap(find.text('高级诊断'));
     await tester.pumpAndSettle();
     expect(find.text('测试隧道'), findsOneWidget);
+  });
+  testWidgets('surface and privileged diagnostics render read-only states', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async => {'ok': true});
+    final state = DshAppState.fromMap({
+      'revision': 1,
+      'credentials': {
+        'baseUrl': 'http://127.0.0.1:3090',
+        'instanceId': 'dev4001',
+        'deviceId': 'd1',
+      },
+      'myScope': 'operator',
+      'surfaceStates': {
+        'commands': 'available',
+        'askUser': 'locked',
+        'nativeNotifications': 'absent',
+      },
+      'privilegedStates': {
+        'readonly': {'llm.listProviders': 'available'},
+        'interactive': {'host.pickDirectory': 'locked'},
+      },
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDshTheme(),
+        home: SettingsScreen(bridge: DshBridge(), state: state),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('功能入口与特权（只读）'), 200);
+    await tester.tap(find.text('功能入口与特权（只读）'));
+    await tester.pumpAndSettle();
+    expect(find.text('斜杠命令'), findsOneWidget);
+    expect(find.text('提问'), findsOneWidget);
+    expect(find.text('可用'), findsNWidgets(2));
+    expect(find.text('锁定'), findsNWidgets(2));
+    expect(find.text('不可用'), findsWidgets);
+    expect(find.text('llm.listProviders'), findsOneWidget);
+    expect(find.text('host.pickDirectory'), findsOneWidget);
+  });
+
+  testWidgets('absent iepose-mesh entry explains client requirement', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async => {'ok': true});
+    final state = DshAppState.fromMap({
+      'revision': 1,
+      'credentials': {
+        'baseUrl': 'http://127.0.0.1:3090',
+        'instanceId': 'dev4001',
+        'deviceId': 'd1',
+      },
+      'myScope': 'operator',
+      'transports': [
+        {
+          'url': 'http://127.0.0.1:3090',
+          'current': true,
+          'reachable': true,
+          'latencyMs': 11,
+          'source': 'host',
+          'readOnly': true,
+          'channel': 'lan',
+        },
+      ],
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDshTheme(),
+        home: SettingsScreen(bridge: DshBridge(), state: state),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('节点小宝组网'), 200);
+    expect(find.textContaining('未检测到 100.x 线路'), findsOneWidget);
+    await tester.tap(find.text('节点小宝组网'));
+    await tester.pumpAndSettle();
+    expect(find.text('节点小宝组网未检测到入口'), findsOneWidget);
+    expect(find.textContaining('不放宽可信 Host'), findsOneWidget);
+  });
+
+  testWidgets('locked external channel shows explanation without changing phase', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return {'ok': true};
+    });
+    final state = DshAppState.fromMap({
+      'revision': 1,
+      'credentials': {
+        'baseUrl': 'http://127.0.0.1:3090',
+        'instanceId': 'dev4001',
+        'deviceId': 'd1',
+      },
+      'myScope': 'operator',
+      'connection': {
+        'mode': 'loopback',
+        'label': '本机转发',
+        'signal': 3,
+        'latencyMs': 11,
+        'connected': true,
+        'phase': 'connected',
+        'peerState': 'valid',
+        'linkState': 'up',
+        'streamState': 'live',
+      },
+      'transports': [
+        {
+          'url': 'http://127.0.0.1:3090',
+          'current': true,
+          'reachable': true,
+          'latencyMs': 11,
+        },
+        {
+          'url': 'https://zero.example',
+          'current': false,
+          'reachable': null,
+          'name': 'ZeroNews',
+          'source': 'host',
+          'readOnly': true,
+          'channel': 'zeronews',
+          'locked': true,
+          'reason': 'quota-exhausted',
+        },
+      ],
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDshTheme(),
+        home: SettingsScreen(bridge: DshBridge(), state: state),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已锁定 · quota-exhausted'), findsOneWidget);
+    expect(state.connection.phase, 'connected');
+    expect(state.connection.connected, isTrue);
+  });
+
+
+  testWidgets('privileged provider read is explicit and rendered', (
+    tester,
+  ) async {
+    MethodCall? loaded;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'loadPrivilegedProviders') loaded = call;
+      return {'ok': true};
+    });
+    final state = DshAppState.fromMap({
+      'revision': 1,
+      'credentials': {
+        'baseUrl': 'http://127.0.0.1:3090',
+        'instanceId': 'dev4001',
+        'deviceId': 'd1',
+      },
+      'myScope': 'viewer',
+      'privilegedStates': {
+        'readonly': {'llm.listProviders': 'available'},
+      },
+      'privilegedProviders': [
+        {'id': 'deepseek', 'name': 'DeepSeek'},
+      ],
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDshTheme(),
+        home: SettingsScreen(bridge: DshBridge(), state: state),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('功能入口与特权（只读）'), 200);
+    await tester.tap(find.text('功能入口与特权（只读）'));
+    await tester.pumpAndSettle();
+    expect(find.text('宿主提供方（只读）'), findsOneWidget);
+    expect(find.text('DeepSeek'), findsOneWidget);
+    expect(find.text('deepseek'), findsOneWidget);
+    await tester.ensureVisible(find.text('读取提供方列表'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('读取提供方列表'));
+    await tester.pump();
+    expect(loaded?.method, 'loadPrivilegedProviders');
+  });
+
+  testWidgets('settings exposes workspace, permission, and model subpages', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return {'ok': true};
+    });
+    final state = DshAppState.fromMap({
+      'revision': 1,
+      'credentials': {
+        'baseUrl': 'http://127.0.0.1:3090',
+        'instanceId': 'dev4001',
+        'deviceId': 'd1',
+      },
+      'myScope': 'admin',
+      'conversation': {
+        'sessionId': 's1',
+        'title': 'demo',
+        'items': <Object>[],
+        'outgoing': <Object>[],
+        'pending': <Object>[],
+        'connected': true,
+      },
+      'permissionPresets': [
+        {'value': 'workspace-write', 'name': 'Workspace Write'},
+        {'value': 'danger-full-access', 'name': 'Full access'},
+      ],
+      'permissionPresetsAvailable': true,
+      'permissionPresetDefault': 'workspace-write',
+      'permissionPresetsCurrent': 'workspace-write',
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDshTheme(),
+        home: SettingsScreen(bridge: DshBridge(), state: state),
+      ),
+    );
+    await tester.pump();
+    await tester.scrollUntilVisible(find.text('权限预设'), 200);
+    expect(find.text('工作区与文件'), findsOneWidget);
+    expect(find.text('模型与推理'), findsOneWidget);
+
+    await tester.tap(find.text('权限预设'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('切换仅对当前会话生效'), findsOneWidget);
+    await tester.tap(find.text('Full access'));
+    await tester.pumpAndSettle();
+    expect(find.text('切换到完全访问？'), findsOneWidget);
+    await tester.tap(find.text('确认切换'));
+    await tester.pumpAndSettle();
+    final set = calls.lastWhere((call) => call.method == 'setPermissionPreset');
+    expect(set.arguments['value'], 'danger-full-access');
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('模型与推理'), 200);
+    await tester.tap(find.text('模型与推理'));
+    await tester.pumpAndSettle();
+    expect(find.text('当前会话模型'), findsOneWidget);
+    expect(find.text('选择模型'), findsOneWidget);
+  });
+
+  testWidgets('transfer download page sends fileId and shows saved state', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return {'ok': true};
+    });
+    final state = DshAppState.fromMap({
+      'revision': 1,
+      'credentials': {
+        'baseUrl': 'http://127.0.0.1:3090',
+        'instanceId': 'dev4001',
+        'deviceId': 'd1',
+      },
+      'myScope': 'viewer',
+      'transferDownload': {
+        'fileId': 'file_${'a' * 24}',
+        'name': 'archive.zip',
+        'progress': 1.0,
+        'receivedBytes': 10,
+        'totalBytes': 10,
+        'savedName': '下载/DSH/archive.zip',
+      },
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDshTheme(),
+        home: SettingsScreen(bridge: DshBridge(), state: state),
+      ),
+    );
+    await tester.pump();
+    await tester.scrollUntilVisible(find.text('文件下载'), 300);
+    await tester.tap(find.text('文件下载'));
+    await tester.pumpAndSettle();
+    expect(find.text('archive.zip'), findsOneWidget);
+    expect(find.textContaining('已保存：下载/DSH/archive.zip'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'file_${'b' * 24}');
+    await tester.tap(find.text('开始下载'));
+    await tester.pump();
+    final download = calls.lastWhere(
+      (call) => call.method == 'downloadTransferFile',
+    );
+    expect(download.arguments['fileId'], 'file_${'b' * 24}');
+  });
+
+  testWidgets('privileged settings and preset reads are explicit key summaries', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return {'ok': true};
+    });
+    final state = DshAppState.fromMap({
+      'revision': 1,
+      'credentials': {
+        'baseUrl': 'http://127.0.0.1:3090',
+        'instanceId': 'dev4001',
+        'deviceId': 'd1',
+      },
+      'myScope': 'viewer',
+      'conversation': {
+        'sessionId': 's1',
+        'title': 'demo',
+        'agentPreset': 'review',
+        'items': <Object>[],
+        'outgoing': <Object>[],
+        'pending': <Object>[],
+        'connected': true,
+      },
+      'privilegedStates': {
+        'readonly': {
+          'settings.read': 'available',
+          'agentPreset.read': 'available',
+        },
+      },
+      'privilegedSettingsKeys': ['revision', 'items'],
+      'privilegedPresetKeys': ['name'],
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDshTheme(),
+        home: SettingsScreen(bridge: DshBridge(), state: state),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('连接与线路'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('功能入口与特权（只读）'), 200);
+    await tester.tap(find.text('功能入口与特权（只读）'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('读取设置摘要'), 200);
+    expect(find.textContaining('设置字段：revision、items'), findsOneWidget);
+    await tester.tap(find.text('读取设置摘要'));
+    await tester.pump();
+    expect(
+      calls.lastWhere((call) => call.method == 'loadPrivilegedSettingsRead'),
+      isNotNull,
+    );
+    await tester.scrollUntilVisible(find.text('读取当前模式预设'), 200);
+    expect(find.textContaining('模式预设字段：name'), findsOneWidget);
+    await tester.tap(find.text('读取当前模式预设'));
+    await tester.pump();
+    final preset = calls.lastWhere(
+      (call) => call.method == 'loadPrivilegedAgentPresetRead',
+    );
+    expect(preset.arguments['agentPreset'], 'review');
   });
 }

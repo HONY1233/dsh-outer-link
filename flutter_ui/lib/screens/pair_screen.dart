@@ -259,7 +259,7 @@ class _PairScreenState extends State<PairScreen> {
                     if (_discovering && _lanHosts.isEmpty) ...[
                       const SizedBox(height: 8),
                       const Text(
-                        '需要与电脑处于同一局域网，且宿主已开启 v2 局域网入口与 mDNS。',
+                        '需要与电脑处于同一局域网，且宿主已开启 v1 局域网入口与 mDNS。',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: DshColors.textMuted,

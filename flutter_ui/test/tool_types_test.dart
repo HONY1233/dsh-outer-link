@@ -150,6 +150,48 @@ void main() {
     expect(find.text('/tmp/shot.png'), findsWidgets);
   });
 
+  testWidgets('read_image tool result shows and loads its image attachment', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return {'ok': true};
+    });
+    await pumpTool(tester, {
+      'kind': 'tool',
+      'callId': 'c1',
+      'name': 'read_image',
+      'title': 'Read image',
+      'status': 'ok',
+      'output': 'Read image shot.png',
+      'time': 0,
+      'seq': 1,
+      'meta': {'kind': 'read', 'path': '/work/shot.png'},
+      'attachments': [
+        {
+          'type': 'image',
+          'attachmentId': 'a-9',
+          'mediaType': 'image/png',
+          'bytes': 68,
+          'width': 1,
+          'height': 1,
+          'name': 'shot.png',
+        },
+      ],
+    });
+
+    expect(find.text('shot.png'), findsOneWidget);
+    await tester.tap(find.text('shot.png'));
+    await tester.pump();
+    final load = calls.firstWhere(
+      (call) => call.method == 'loadAttachment',
+    );
+    expect(load.arguments['attachmentId'], 'a-9');
+    expect(load.arguments['mediaType'], 'image/png');
+    expect(load.arguments['name'], 'shot.png');
+  });
+
   testWidgets('assistant text, tool and context share one turn rail', (
     tester,
   ) async {

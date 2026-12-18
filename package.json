@@ -1,0 +1,147 @@
+{
+  "name": "dsh-mobile-plugin",
+  "version": "0.5.183",
+  "description": "Mobile API (/api/mobile/v1) and relay client for the DSH mobile app — desktop profile build (dsh 0.2.x / 0.3.x, peers resolved by the host)",
+  "license": "MIT",
+  "icon": "./icon.png",
+  "engines": {
+    "dsh": ">=0.2.0-0 || ^0.3.0-alpha.1"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "bin": {
+    "dsh-mobile-plugin": "host.js",
+    "dsh-mobile-plugin-pair": "lib/cli/pair.cjs",
+    "dsh-mobile-v1": "lib/cli/mobile-v1.cjs"
+  },
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WNLUO/dsh-mobile-plugin.git"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "deepseek-harness-plugin",
+    "cordis-plugin",
+    "plugin",
+    "mobile",
+    "remote-control",
+    "headless",
+    "relay",
+    "tunnel",
+    "lan",
+    "android",
+    "ios"
+  ],
+  "files": [
+    "host.js",
+    "cordis.patch.yml",
+    "cordis.mobile-host.yml",
+    "config/**/*.yml",
+    "config/**/skills/**",
+    "lib/**/*.js",
+    "lib/**/*.cjs",
+    "lib/**/*.html",
+    "lib/**/package.json",
+    "native/**",
+    "dsh-mobile-credentials",
+    "locale/*.json",
+    "icon.png",
+    "skills/**",
+    "extensions/**",
+    "extension-registry/index.json",
+    "docs/extension-authoring.md",
+    "docs/chat-embed.md",
+    "docs/extension-distribution.md",
+    "docs/extension-balance-cutover.md",
+    "docs/extension-sample/**",
+    "README.md"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "scripts": {
+    "start": "node host.js",
+    "test": "node --test --test-concurrency=1 test/*.test.cjs && node test/lan-direct-e2e.cjs && node test/sidecar-facade.cjs",
+    "test:v1": "node --test --test-concurrency=1 test/mobile-v1/*.test.js",
+    "test:all": "npm test && npm run test:v1",
+    "sync:author-docs": "node scripts/sync-author-docs.mjs",
+    "check:author-docs": "node scripts/sync-author-docs.mjs --check",
+    "release:check": "node scripts/preflight-release.mjs"
+  },
+  "dependencies": {
+    "bonjour-service": "1.4.4",
+    "multicast-dns": "^7.2.5",
+    "qrcode": "1.5.4",
+    "werift": "^0.29.4",
+    "ws": "8.23.1"
+  },
+  "optionalDependencies": {
+    "dsh-mobile-shell-darwin-arm64": "0.1.3",
+    "dsh-mobile-shell-darwin-x64": "0.1.3",
+    "dsh-mobile-shell-linux-arm64": "0.1.3",
+    "dsh-mobile-shell-linux-x64": "0.1.3",
+    "dsh-mobile-shell-win32-x64": "0.1.3",
+    "dsh-mobile-tailcat-darwin-arm64": "1.1.12",
+    "dsh-mobile-tailcat-darwin-x64": "1.1.12",
+    "dsh-mobile-tailcat-linux-arm64": "1.1.12",
+    "dsh-mobile-tailcat-linux-x64": "1.1.12",
+    "dsh-mobile-tailcat-win32-x64": "1.1.12",
+    "dsh-mobile-tailcat-win32-arm64": "1.1.12"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.0.1 || >=4.0.1-rc.1 <4.0.2-0 || >=4.0.5-alpha.1 <4.0.6-0 || >=4.0.6-alpha.1 <4.0.7-0 || >=4.2.0-alpha.1 <4.2.1-0",
+    "@deepseek-ai/dsh-client-locale": "^0.1.1-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.2.2-rc.1 || ^0.2.3-alpha.1 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-settings": "^0.1.1-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.2.2-rc.1 || ^0.2.3-alpha.1 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-tools": "^0.1.1-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.2.2-rc.1 || ^0.2.3-alpha.1 || ^0.3.0-alpha.1",
+    "@deepseek-ai/schemastery": ">=3.18.1 || >=3.18.1-rc.1 <3.18.2-0 || >=3.18.5-alpha.1 <3.18.6-0 || >=3.18.6-alpha.1 <3.18.7-0 || >=3.20.0-alpha.1 <3.20.1-0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-host-directory-picker-browse": "^0.2.1-rc.3 || ^0.2.2-rc.1 || ^0.2.3-alpha.1 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-tool-ask-user": "^0.2.1-rc.3 || ^0.2.2-rc.1 || ^0.2.3-alpha.1 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-tool-present": "^0.2.1-rc.3 || ^0.2.2-rc.1 || ^0.2.3-alpha.1 || ^0.3.0-alpha.1",
+    "yaml": "2.9.1"
+  },
+  "dshMobileReleaseNotes": {
+    "version": "0.5.183",
+    "kinds": [
+      "feature",
+      "fix",
+      "other"
+    ],
+    "notes": {
+      "zh-Hans": "- 增加持久化回执功能，支持插件重启后查找已收下的回执\n- 水位接口不再串掉正文里的图片编号\n- 同一道题重发按已接收回执处理\n- 配对自检里 MQTT 线路不再当可拨地址，也不计进汇总\n- 新版 emit 抛错时也读取已经收集到的入口令牌\n- 补二维码两分钟一次性窗口与「取一次作废上一张」的规则文档",
+      "zh-Hant": "- 新增持久化回執功能，外掛重啟後仍能查詢已收下的回執。\n- 水位介面不再錯掉正文裡的圖片編號。\n- 同一題重送現在依照已接收的回執處理。\n- 配對自檢裡 MQTT 線路不再當作可撥地址，也不計入彙總。\n- 新版 emit 拋錯時仍會讀取已收集的入口令牌。\n- 補上 QR 碼兩分鐘一次性視窗與「取一次作廢上一張」的規則文件。",
+      "en": "- Accepted receipts are now stored persistently and stay searchable after a plugin restart.\n- The watermark endpoint no longer shifts image indexes inside message bodies.\n- Resending the same question now follows the receipt that was already accepted.\n- Pairing self-check no longer treats the MQTT line as a dialable address or counts it in the summary.\n- Entry tokens already collected are still read when a newer emit implementation throws.\n- Documented the two-minute one-time QR window and that fetching a new code invalidates the previous one.",
+      "ja": "- 受領済みのレシートを永続化し、プラグイン再起動後も検索できるようにしました。\n- ウォーターマーク API が本文内の画像番号をずらさなくなりました。\n- 同じ質問の再送は、受領済みのレシートに従って処理されるようになりました。\n- ペアリング自己診断で MQTT 回線をダイヤル可能なアドレスとして扱わず、集計にも含めないようにしました。\n- 新しい emit が例外を投げた場合でも、収集済みのエントリトークンを読み込みます。\n- QR コードの 2 分間の使い捨て有効期限と、新しく取得すると前のコードが無効になる規則を文書化しました。",
+      "ko": "- 수락한 영수증을 영구 저장해 플러그인 재시작 후에도 조회할 수 있도록 했습니다.\n- 워터마크 API가 본문의 이미지 번호를 더 이상 밀지 않습니다.\n- 같은 질문을 다시 보내면 이미 수락된 영수증을 기준으로 처리합니다.\n- 페어링 자체 검사에서 MQTT 회로를 연결 가능한 주소로 취급하지 않고 요약에도 포함하지 않습니다.\n- 새 emit이 오류를 던질 때도 이미 수집한 엔트리 토큰을 읽습니다.\n- QR 코드의 2분 일회용 유효 기간과 새로 가져오면 이전 코드가 무효가 되는 규칙을 문서화했습니다.",
+      "de": "- Akzeptierte Quittungen werden jetzt dauerhaft gespeichert und bleiben nach einem Plugin-Neustart auffindbar.\n- Der Wasserzeichen-Endpunkt verschiebt die Bildnummern in Nachrichtentexten nicht mehr.\n- Erneutes Senden derselben Frage richtet sich jetzt nach der bereits akzeptierten Quittung.\n- Die MQTT-Leitung gilt bei der Kopplungsprüfung nicht mehr als wählbare Adresse und wird nicht mehr in die Zusammenfassung gezählt.\n- Bereits gesammelte Einstiegs-Tokens werden auch gelesen, wenn ein neueres emit eine Ausnahme wirft.\n- Das zweiminütige Einmal-Fenster für QR-Codes und die Regel, dass ein neuer Code den vorherigen ungültig macht, sind jetzt dokumentiert.",
+      "es": "- Los recibos aceptados ahora se guardan de forma persistente y se pueden consultar tras reiniciar el plugin.\n- El endpoint de marca de agua ya no desplaza los números de imagen dentro del cuerpo del mensaje.\n- Reenviar la misma pregunta ahora se rige por el recibo ya aceptado.\n- La comprobación de emparejamiento ya no trata la línea MQTT como una dirección marcable ni la incluye en el resumen.\n- Los tokens de entrada ya recopilados se leen incluso cuando una implementación nueva de emit lanza un error.\n- Se documentó la ventana única de dos minutos del código QR y la regla de que al obtener uno nuevo se invalida el anterior.",
+      "fr": "- Les reçus acceptés sont désormais persistés et restent consultables après un redémarrage du plugin.\n- Le point d'accès au filigrane ne décale plus les numéros d'image dans le corps des messages.\n- Le renvoi de la même question suit désormais le reçu déjà accepté.\n- La vérification de jumelage ne considère plus la ligne MQTT comme une adresse composable et ne la compte plus dans le récapitulatif.\n- Les jetons d'entrée déjà collectés sont tout de même lus lorsqu'une nouvelle implémentation de emit lève une erreur.\n- La fenêtre unique de deux minutes du QR code et la règle selon laquelle un nouveau code invalide le précédent sont désormais documentées.",
+      "pt": "- Os recibos aceitos agora são persistidos e podem ser consultados após reiniciar o plugin.\n- O endpoint de marca d'água não desloca mais os números de imagem no corpo das mensagens.\n- Reenviar a mesma pergunta agora segue o recibo já aceito.\n- A verificação de pareamento não trata mais a linha MQTT como um endereço discável nem a conta no resumo.\n- Os tokens de entrada já coletados ainda são lidos quando uma implementação mais nova de emit lança um erro.\n- Documentada a janela única de dois minutos do QR code e a regra de que um novo código invalida o anterior.",
+      "ru": "- Подтверждения теперь сохраняются постоянно и остаются доступны после перезапуска плагина.\n- Endpoint водяного знака больше не сдвигает номера изображений в тексте сообщений.\n- Повторная отправка того же вопроса теперь опирается на уже принятое подтверждение.\n- Проверка сопряжения больше не считает линию MQTT адресом для дозвона и не включает её в сводку.\n- Уже собранные входные токены читаются, даже если новая реализация emit выбрасывает ошибку.\n- Документировано однократное окно QR-кода в две минуты и правило: получение нового кода делает предыдущий недействительным.",
+      "tr": "- Alınan makbuzlar artık kalıcı olarak saklanıyor ve eklenti yeniden başlatıldıktan sonra da aranabiliyor.\n- Filigrane uç noktası artık mesaj gövdesindeki görsel numaralarını kaydırmıyor.\n- Aynı sorunun yeniden gönderilmesi artık alınmış makbuza göre işleniyor.\n- Eşleştirme kontrolü MQTT hattını artık aranabilir bir adres saymıyor ve özete dahil etmiyor.\n- Yeni emit uygulaması hata fırlattığında da toplanmış giriş belirteçleri okunuyor.\n- QR kodunun iki dakikalık tek kullanımlık penceresi ve yeni bir kod alındığında öncekinin geçersiz olması kuralı belgelendi."
+    }
+  }
+}

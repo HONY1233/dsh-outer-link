@@ -23,6 +23,30 @@ jobs:
           python-version: "3.12"
       - run: pip install jsonschema
       - run: python3 contract/validate.py
+      - name: P-04 traceability matrix and M0 artifacts
+        run: python3 tools/validate_traceability.py
+      - name: P-04 target contract schemas and fixtures
+        run: python3 tools/validate_target_contract.py
+      - name: P-04 gate evidence ledger and host JSON fields
+        run: python3 tools/validate_gate_evidence.py
+      - name: Release hygiene scan (personal paths, TLS bypass, private keys)
+        run: python3 tools/scan_release_hygiene.py
+
+  upstream-host:
+    name: Upstream host plugin and v1 subtree
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: npm test
+      - run: npm run test:v1
 
   host:
     name: Host plugin
@@ -79,10 +103,15 @@ jobs:
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
+      - name: Prepare local engine closure and Node AAR inputs
+        run: node scripts/build-local-engine.mjs
       - name: Install Android SDK packages
         run: |
           SDKMANAGER=$(command -v sdkmanager || true)

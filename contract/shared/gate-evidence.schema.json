@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dsh-mobile.invalid/contract/shared/gate-evidence.schema.json",
+  "title": "Gate evidence line",
+  "type": "object",
+  "required": [
+    "caseId",
+    "releaseId",
+    "status",
+    "evidence"
+  ],
+  "properties": {
+    "caseId": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "releaseId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": [
+        "pass",
+        "fail",
+        "skipped",
+        "blocked",
+        "waived"
+      ]
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1
+    },
+    "assertionIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(F([0-9]+)|A([0-9]+)|J([0-9]+)|X([0-9]+))$"
+      }
+    },
+    "dimensions": {
+      "type": "object",
+      "properties": {
+        "edition": {
+          "enum": [
+            "remote",
+            "local"
+          ]
+        },
+        "surface": {
+          "type": "string"
+        },
+        "privilege": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string"
+        },
+        "panel": {
+          "type": "string"
+        },
+        "bootstrap": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "waiverReason": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "waived"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "waiverReason"
+        ],
+        "properties": {
+          "waiverReason": {
+            "minLength": 1
+          }
+        }
+      }
+    }
+  ]
+}

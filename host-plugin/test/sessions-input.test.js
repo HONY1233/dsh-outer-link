@@ -13,7 +13,7 @@ process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-mobile-gateway-input-'))
 const { apply } = await import('../src/index.js')
 const { DeviceStore } = await import('../src/store.js')
 
-const BASE = '/api/mobile/v2'
+const BASE = '/api/mobile/v1'
 const INSTANCE = 'input1'
 
 /** Minimal ServerResponse double. */
@@ -60,7 +60,7 @@ function pairedDevice(scope = 'operator') {
   return { deviceKey, keyId, token }
 }
 
-/** Build one signed v2 request. */
+/** Build one signed v1 request. */
 function signed(device, { method, path, body }) {
   const keys = e2ee.deriveSessionKeys(Buffer.from(device.deviceKey, 'base64url'))
   const ts = Date.now()

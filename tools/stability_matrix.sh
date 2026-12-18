@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Orchestrate the four v2 stability scenarios and write JSON evidence.
+# Orchestrate the four v1 stability scenarios and write JSON evidence.
 #
 #   tools/stability_matrix.sh [options]
 #

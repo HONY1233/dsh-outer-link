@@ -24,7 +24,7 @@ class DshApiIntegrationTest {
 
         val api = DshApi()
         val capabilities = api.capabilities(base)
-        assertEquals(2, capabilities.proto)
+        assertEquals(1, capabilities.proto)
 
         val payload = PairingUri.parse(pairUri!!)
         val deviceKey = E2ee.randomBytes(32)
@@ -59,6 +59,15 @@ class DshApiIntegrationTest {
                 val first = withTimeout(15_000) { api.stream(credentials, row.sessionId).first() }
                 assertTrue("first frame must be baseline, got $first", first is BaselineEvent)
                 assertTrue((first as BaselineEvent).data.lastSeq >= page.lastSeq)
+
+                val mux = withTimeout(15_000) {
+                    api.streamMultiplex(credentials, listOf(row.sessionId)).first()
+                }
+                assertTrue("first multiplex frame must be baseline, got $mux", mux.event is BaselineEvent)
+                assertTrue((mux.event as BaselineEvent).data.sessions.any { it.sessionId == row.sessionId })
+
+                val presets = api.permissionPresets(credentials, row.sessionId)
+                assertTrue(presets.ok)
             }
         } finally {
             api.revoke(credentials, credentials.deviceId)

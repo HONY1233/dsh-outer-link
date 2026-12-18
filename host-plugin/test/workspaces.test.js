@@ -14,7 +14,7 @@ process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-mobile-gateway-workspaces
 const { apply } = await import('../src/index.js')
 const { DeviceStore } = await import('../src/store.js')
 
-const BASE = '/api/mobile/v2'
+const BASE = '/api/mobile/v1'
 const INSTANCE = 'ws1'
 
 function mockResponse() {
@@ -55,7 +55,7 @@ function pairedDevice(scope = 'viewer') {
   return { deviceKey, keyId, token }
 }
 
-/** Build one signed v2 GET request, including a query string in canonical form. */
+/** Build one signed v1 GET request, including a query string in canonical form. */
 function signed(device, { path, query = '' }) {
   const keys = e2ee.deriveSessionKeys(Buffer.from(device.deviceKey, 'base64url'))
   const ts = Date.now()

@@ -10,7 +10,7 @@ has one stable origin.
 | Route | Behavior |
 |---|---|
 | `GET /gateway/health` | Local health + upstream URL |
-| `/api/mobile/v2/*` | Transparent HTTP/SSE proxy to the DeepSeek Harness host |
+| `/api/mobile/v1/*` | Transparent HTTP/SSE proxy to the DeepSeek Harness host |
 | `GET /ws` | WebSocket control channel (`ping` → `pong`) |
 | `GET /rtc/ws` | WebRTC signaling (offer/answer/ICE) + `dsh` DataChannel: ping and framed HTTP/SSE tunneling |
 
@@ -67,8 +67,8 @@ go vet ./...
 ## Not here yet
 
 - ICE restart, congestion/backpressure, multi-stream fairness.
-- DTLS fingerprint pinning and signaling auth (the v2 credential still guards
+- DTLS fingerprint pinning and signaling auth (the v1 credential still guards
   every proxied request).
-- Auth at the gateway; it currently relies on the v2 device credential and
+- Auth at the gateway; it currently relies on the v1 device credential and
   E2EE passing through unchanged.
 - Multi-user routing/HA; this is a single-user deployment.
